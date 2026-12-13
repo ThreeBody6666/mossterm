@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Codex Mobile</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-engine="codex">
+
+<header class="top">
+  <button class="tb" id="btnDrawer" aria-label="打开会话列表">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+  </button>
+  <button class="engine" id="btnEngine" aria-label="切换引擎">
+    <span class="edot" aria-hidden="true"></span>
+    <span class="ename" id="engName">Codex</span>
+    <svg class="echev" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+  </button>
+  <button class="tb" id="btnNew" aria-label="新对话">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+</header>
+
+<main class="feed" id="feed">
+  <div class="hero" id="hero">
+    <div class="hero-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3M13 5l-2 14"/></svg>
+    </div>
+    <p class="hero-kicker">现场笔记 <span>·</span> CODEX MOBILE</p>
+    <h1>从工作区开始。</h1>
+    <p class="sub">读写文件、执行命令、修改代码。两个引擎，共用一个工作区。</p>
+    <div class="suggests" aria-label="快速开始">
+      <button class="sg" data-prompt="看看当前工作区有什么文件，简单说明结构">
+        <span class="sgi" aria-hidden="true">01</span>
+        <span class="sgcopy"><span class="sgt">浏览工作区</span><span class="sgd">看看现有文件与目录</span></span>
+        <svg class="sga" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+      </button>
+      <button class="sg" data-prompt="解释一下这个项目的目录结构和主要模块">
+        <span class="sgi" aria-hidden="true">02</span>
+        <span class="sgcopy"><span class="sgt">读懂项目</span><span class="sgd">梳理结构与主要模块</span></span>
+        <svg class="sga" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+      </button>
+      <button class="sg" data-prompt="跑一下测试，把失败的用例列出来">
+        <span class="sgi" aria-hidden="true">03</span>
+        <span class="sgcopy"><span class="sgt">运行测试</span><span class="sgd">执行并列出失败用例</span></span>
+        <svg class="sga" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+      </button>
+      <button class="sg" data-prompt="帮我看下最近的改动，用 git diff 说明改了什么">
+        <span class="sgi" aria-hidden="true">04</span>
+        <span class="sgcopy"><span class="sgt">查看改动</span><span class="sgd">用 git diff 汇总近期变化</span></span>
+        <svg class="sga" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+      </button>
+    </div>
+  </div>
+</main>
+
+<div class="composer" id="composer">
+  <div class="cwrap">
+    <textarea id="inp" rows="1" aria-label="输入消息" placeholder="输入指令，开始处理工作区"></textarea>
+    <button class="send" id="btnSend" aria-label="发送">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+    </button>
+  </div>
+  <div class="cfoot"><span class="cnt" id="cnt"></span><span class="hint">Enter 发送 · Shift+Enter 换行</span></div>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer">
+  <div class="dhead"><span>会话记录</span><button class="tb sm" id="btnCloseDrawer" aria-label="关闭会话列表"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <button class="dnew" id="btnNew2"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> 新对话</button>
+  <div class="dlist" id="sessionList"></div>
+  <div class="dfoot">
+    <button class="dfitem" id="btnTerm"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M8 10l3 2-3 2M13 15h4"/></svg> 终端</button>
+    <button class="dfitem" id="btnAbout"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 8v.5"/></svg> 关于</button>
+  </div>
+</aside>
+
+<div class="scrim" id="scrim2"></div>
+<div class="sheet" id="sheet">
+  <div class="grab"></div>
+  <h2>选择引擎</h2>
+  <p class="shsub">独立登录与模型，共用工作区和终端。</p>
+  <button class="opt" data-eng="codex"><span class="oic"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3"/></svg></span><span class="otxt"><b>Codex</b><i>codex-acp · 本地沙箱</i></span><svg class="ocheck" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></button>
+  <button class="opt" data-eng="antigravity"><span class="oic"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l8 15H4z"/></svg></span><span class="otxt"><b>反重力</b><i>Antigravity CLI · Google 登录</i></span><svg class="ocheck" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></button>
+  <button class="opt" data-eng="both"><span class="oic"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8h7v8H4zM13 8h7v8h-7z"/></svg></span><span class="otxt"><b>双引擎</b><i>Codex 优先，失败自动回退</i></span><svg class="ocheck" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></button>
+  <button class="done" id="btnSheetDone">完成</button>
+</div>
+
+<div class="termwrap" id="termwrap">
+  <div class="thead"><span class="ttitle">终端 / WORKSPACE</span><button class="tb sm" id="btnTermClose" aria-label="关闭终端"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="tout" id="tout"></div>
+  <div class="tin"><span class="tps">$</span><input id="tinp" aria-label="终端命令" autocomplete="off" spellcheck="false" placeholder="输入命令"></div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

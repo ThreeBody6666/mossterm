@@ -1,0 +1,61 @@
+#!/bin/bash
+# agy — Antigravity CLI 兼容层，把 ACP 转给 Codex。
+# 逆向依据：客户端以 `bash -lc "exec agy acp <flags>"` 启动，
+# 只用 acp / --login / --version / usage / models / plugin 这几个子命令。
+set -uo pipefail
+
+CODEX_ACP="${CODEX_ACP_BIN:-/root/.codex-mobile/bin/codex-acp}"
+export PATH="/root/.codex-mobile/bin:/opt/node/bin:$PATH"
+
+die() { echo "$*" >&2; exit 127; }
+
+# 兼容 agy 的参数：客户端会追加 --disable-telemetry 和 --dangerously-skip-permissions
+map_flags() {
+  local out=()
+  for a in "$@"; do
+    case "$a" in
+      --dangerously-skip-permissions) out+=("--sandbox=danger-full-access") ;;
+      --disable-telemetry)            : ;;  # Codex 无对应项，忽略
+      --login)                        out+=("--login") ;;
+      *)                              out+=("$a") ;;
+    esac
+  done
+  if [ "${#out[@]}" -gt 0 ]; then
+    printf '%s\n' "${out[@]}"
+  fi
+}
+
+cmd="${1:-}"
+case "$cmd" in
+  acp)
+    shift
+    [ -x "$CODEX_ACP" ] || die "Codex ACP 桥未安装：缺少 $CODEX_ACP"
+    # --login 交给桥自己处理（它支持交互式终端登录）
+    mapfile -t args < <(map_flags "$@")
+    exec "$CODEX_ACP" "${args[@]+"${args[@]}"}"
+    ;;
+  --version|-v|version)
+    [ -x "$CODEX_ACP" ] || die "Codex ACP 桥未安装"
+    printf 'codex-acp %s (agy-compatible)\n' "$("$CODEX_ACP" version 2>/dev/null | head -1)"
+    ;;
+  usage)
+    # 客户端用 `agy usage --json` 显示额度，给出同形状的空结构避免解析崩溃
+    if [ "${2:-}" = "--json" ]; then
+      printf '{"plan":"codex","remaining":null,"used":null,"limit":null,"resetAt":null}\n'
+    else
+      printf 'Codex：额度信息由 OpenAI 账号决定，请在 Codex 登录页查看。\n'
+    fi
+    ;;
+  models)
+    printf 'codex-default\ncodex-mini\n'
+    ;;
+  plugin)
+    printf '（插件由 Codex 自行管理）\n'
+    ;;
+  "")
+    printf 'agy (Codex 兼容层)\n用法: agy acp [--login] | usage | models | --version\n'
+    ;;
+  *)
+    die "不支持的子命令：$cmd"
+    ;;
+esac

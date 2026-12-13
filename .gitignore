@@ -1,0 +1,10 @@
+﻿out/
+classes/
+dexout/
+*.apk
+*.keystore
+*.jks
+*.log
+*.bak*
+node_modules/
+src/www-backups/
