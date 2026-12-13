@@ -61,6 +61,12 @@
 
 APK 是约 242 MB 的本地产物，不提交到仓库；可通过本地 `out/` 或 Release 分发。
 
+0.3.7 Release：
+`https://github.com/ThreeBody6666/codexmobile/releases/tag/v0.3.7`
+
+APK 资产：
+`https://github.com/ThreeBody6666/codexmobile/releases/download/v0.3.7/CodexUI-0.3.7-signed.apk`
+
 ## 5. 关键修复
 
 ### 5.1 反射 runtime 选错对象
