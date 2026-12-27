@@ -1,0 +1,208 @@
+/* MossTerm Plugin Center, Obsidian Prism Optical Theme, Quota Vial & Effort Slider.
+ * 100% original MIT CSS — GPU-light (no backdrop-filter blur jank on Android WebView). */
+
+/* ===== 1. Obsidian Prism Optical Theme (Light Crystal & Dark Obsidian) ===== */
+:root[data-tone=prism] {
+  --paper:#f5f6fc; --surface:#ffffff; --muted:#eceef9; --line:#dcdef0;
+  --ink:#14162b; --body:#323654; --hint:#616789; --faint:#858cae;
+  --accent:#5b46e8; --green:#5541df; --wash:#ebe8ff; --on-accent:#ffffff;
+  --shadow:rgba(66,52,168,.10);
+  --prism-grad:linear-gradient(135deg,#4f46e5 0%,#0ea5e9 52%,#a855f7 100%);
+  --prism-rim:rgba(91,70,232,.26);
+}
+:root[data-theme=dark][data-tone=prism] {
+  --paper:#090b12; --surface:#111524; --muted:#181e33; --line:#272f4d;
+  --ink:#f3f5ff; --body:#cfd6f4; --hint:#959fc4; --faint:#7a84ab;
+  --accent:#8f7dff; --green:#7de2ff; --wash:#1e2242; --on-accent:#0a0d18;
+  --bad:#ff9ea8; --warn:#371f2d; --shadow:rgba(4,6,16,.48);
+  --prism-grad:linear-gradient(135deg,#6366f1 0%,#38bdf8 52%,#c084fc 100%);
+  --prism-rim:rgba(125,226,255,.32);
+}
+:root[data-tone=prism] .mark { background:var(--prism-grad); color:#ffffff }
+:root[data-tone=prism] .composer { border-color:var(--line); box-shadow:0 2px 12px var(--shadow), inset 0 1px 0 var(--prism-rim) }
+:root[data-tone=prism] .composer:focus-within { border-color:var(--accent); box-shadow:0 3px 16px var(--shadow), 0 0 0 1px var(--prism-rim) }
+:root[data-tone=prism] .picker,
+:root[data-tone=prism] .sheet { border-top-color:var(--prism-rim) }
+:root[data-tone=prism] .send:not(:disabled) { background:var(--prism-grad); color:#ffffff }
+:root[data-tone=prism] .code { background:#0c1020; border-color:#232b4a }
+:root[data-tone=prism] .code .bar { border-bottom-color:#232b4a; color:#b8c7ff }
+.tones [data-tone=prism] i { background:linear-gradient(135deg,#6366f1,#38bdf8,#c084fc) }
+
+/* ===== 2. Top-Bar Quota Vial Pill & Quick Sheet ===== */
+.quota-pill {
+  display:flex; align-items:center; gap:5px; flex:none;
+  height:32px; padding:0 9px 0 7px; border-radius:99px;
+  background:var(--muted); border:1px solid var(--line);
+  font-size:11.5px; font-weight:620; color:var(--body);
+  font-variant-numeric:tabular-nums; margin-right:2px;
+}
+.quota-pill:active { background:var(--wash) }
+.quota-vial {
+  position:relative; width:8px; height:16px; border-radius:4px;
+  background:var(--line); overflow:hidden; flex:none;
+}
+.quota-vial-fill {
+  position:absolute; left:0; right:0; bottom:0; height:100%;
+  background:var(--green); border-radius:3px;
+  transition:height 260ms var(--ease-out), background-color 200ms ease-out;
+}
+.quota-pill[data-level=warn] .quota-vial-fill { background:#d7983c }
+.quota-pill[data-level=low] .quota-vial-fill { background:var(--bad) }
+.quota-pill[data-level=low] { color:var(--bad); border-color:color-mix(in srgb,var(--bad) 35%,var(--line)) }
+.quota-pill[data-loading=true] .quota-vial-fill { opacity:.55; animation:pulse-dot 1.2s ease-in-out infinite }
+@media(max-width:360px) { .quota-pill { padding:0 7px 0 6px; font-size:11px; height:30px } }
+@media(max-width:345px) { #quotaPillText { display:none } .quota-pill { padding:0 6px; gap:0 } }
+
+.quota-sheet { padding:14px 18px 18px }
+.quota-sheet .pick-head { margin-bottom:10px }
+.quota-sheet-plan {
+  font-size:11.5px; font-weight:600; padding:2px 8px; border-radius:99px;
+  background:var(--wash); color:var(--green); flex:none; margin-right:4px;
+}
+.quota-sheet-body { display:flex; flex-direction:column; gap:10px; font-size:13px; color:var(--body); max-height:52vh; overflow:auto }
+.quota-sheet-foot { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:12px; padding-top:10px; border-top:1px solid var(--line) }
+.quota-sheet-foot .note { font-size:12px }
+
+/* Model row inline quota badge */
+.model-quota {
+  flex:none; font-size:11px; font-weight:620; font-variant-numeric:tabular-nums;
+  padding:2px 7px; border-radius:99px; background:var(--muted); color:var(--hint);
+}
+.model-quota.ok { background:var(--wash); color:var(--green) }
+.model-quota.warn { background:rgba(215,152,60,.16); color:#b7791f }
+.model-quota.low { background:var(--warn); color:var(--bad) }
+.model-tier-tag {
+  display:inline-flex; align-items:center; gap:3px; margin-left:6px;
+  font-size:10.5px; font-weight:600; padding:1px 6px; border-radius:6px;
+  background:var(--wash); color:var(--green); vertical-align:1px;
+}
+
+/* ===== 3. Composer Effort Pill + Codex Official Sheet + Antigravity Prism Slider ===== */
+.effort-btn {
+  display:flex; align-items:center; gap:4px; flex:none;
+  height:36px; padding:0 9px; border-radius:12px;
+  background:var(--muted); color:var(--body);
+  font-size:12px; font-weight:600; white-space:nowrap; max-width:96px;
+}
+.effort-btn:active { background:var(--wash) }
+.effort-btn .effort-dot {
+  width:7px; height:7px; border-radius:50%; flex:none; background:var(--green);
+}
+.effort-btn[data-tier=low] .effort-dot,
+.effort-btn[data-tier=minimal] .effort-dot { background:#38bdf8 }
+.effort-btn[data-tier=medium] .effort-dot,
+.effort-btn[data-tier=auto] .effort-dot { background:#22c55e }
+.effort-btn[data-tier=high] .effort-dot { background:#f59e0b }
+.effort-btn[data-tier=xhigh] .effort-dot,
+.effort-btn[data-tier=max] .effort-dot { background:#a855f7 }
+.effort-btn span { overflow:hidden; text-overflow:ellipsis }
+@media(max-width:360px) { .effort-btn { padding:0 7px; font-size:11.5px; max-width:74px } }
+
+/* Codex official-style Effort Picker Sheet */
+.effort-sheet { padding:14px 18px 18px }
+.effort-cards { display:flex; flex-direction:column; gap:7px }
+.effort-card {
+  display:flex; align-items:center; gap:12px; width:100%;
+  padding:12px 14px; border-radius:15px; border:1px solid var(--line);
+  background:var(--surface); text-align:left;
+}
+.effort-card[aria-pressed=true] { background:var(--wash); border-color:var(--accent); color:var(--green) }
+.effort-card .ec-dot { width:10px; height:10px; border-radius:50%; flex:none }
+.effort-card[data-tier=minimal] .ec-dot,
+.effort-card[data-tier=low] .ec-dot { background:#38bdf8 }
+.effort-card[data-tier=medium] .ec-dot,
+.effort-card[data-tier=auto] .ec-dot { background:#22c55e }
+.effort-card[data-tier=high] .ec-dot { background:#f59e0b }
+.effort-card[data-tier=xhigh] .ec-dot,
+.effort-card[data-tier=max] .ec-dot { background:#a855f7 }
+.effort-card .ec-text { flex:1; min-width:0 }
+.effort-card b { display:block; font-size:14.5px; font-weight:630 }
+.effort-card small { display:block; font-size:12px; color:var(--hint); margin-top:2px; line-height:1.4 }
+.effort-card[aria-pressed=true] small { color:var(--green) }
+
+/* Antigravity Prism Detent Effort Slider (Plugin) */
+#reasonList.prism-slider-host { display:block; background:none; padding:0; overflow:visible }
+.prism-slider-wrap {
+  --tier-color:#22c55e;
+  background:var(--muted); border:1px solid var(--line);
+  border-radius:16px; padding:11px 13px 10px;
+  display:flex; flex-direction:column; gap:8px;
+}
+:root[data-theme=dark] .prism-slider-wrap {
+  background:linear-gradient(180deg,color-mix(in srgb,var(--surface) 88%,var(--tier-color) 12%),var(--surface));
+  border-color:color-mix(in srgb,var(--line) 65%,var(--tier-color) 35%);
+}
+.prism-slider-wrap[data-tier=minimal],
+.prism-slider-wrap[data-tier=low] { --tier-color:#38bdf8 }
+.prism-slider-wrap[data-tier=medium],
+.prism-slider-wrap[data-tier=auto] { --tier-color:#22c55e }
+.prism-slider-wrap[data-tier=high] { --tier-color:#f59e0b }
+.prism-slider-wrap[data-tier=xhigh],
+.prism-slider-wrap[data-tier=max] { --tier-color:#a855f7 }
+
+.prism-slider-head { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12.5px }
+.prism-slider-head b { font-weight:640; color:var(--ink); display:flex; align-items:center; gap:6px }
+.prism-slider-badge {
+  font-size:11.5px; font-weight:650; padding:2px 9px; border-radius:99px;
+  background:color-mix(in srgb,var(--tier-color) 18%,var(--surface));
+  color:var(--tier-color);
+}
+.prism-track-box { position:relative; height:28px; display:flex; align-items:center }
+.prism-track {
+  position:relative; width:100%; height:7px; border-radius:99px;
+  background:var(--line); overflow:hidden;
+}
+.prism-track-fill {
+  height:100%; border-radius:99px;
+  background:linear-gradient(90deg,#38bdf8,var(--tier-color));
+  transition:width 150ms var(--ease-out);
+}
+.prism-range {
+  position:absolute; inset:0; width:100%; height:100%; margin:0;
+  opacity:0; cursor:pointer; z-index:2;
+}
+.prism-thumb {
+  position:absolute; top:50%; width:18px; height:18px; border-radius:50%;
+  background:var(--surface); border:3px solid var(--tier-color);
+  box-shadow:0 1px 6px var(--shadow);
+  transform:translate(-50%,-50%); pointer-events:none;
+  transition:left 150ms var(--ease-out), border-color 150ms ease-out;
+}
+.prism-ticks { display:flex; justify-content:space-between; gap:4px }
+.prism-ticks button {
+  flex:1; min-height:28px; padding:2px 4px; border-radius:8px;
+  font-size:12px; font-weight:540; color:var(--hint); text-align:center;
+}
+.prism-ticks button[aria-pressed=true] {
+  color:var(--tier-color); background:color-mix(in srgb,var(--tier-color) 14%,transparent); font-weight:680;
+}
+.prism-slider-desc { font-size:11.5px; color:var(--hint); line-height:1.45 }
+.prism-locked {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding:9px 12px; border-radius:13px;
+  background:linear-gradient(90deg,var(--wash),var(--muted));
+  border:1px solid var(--line); font-size:12.5px; color:var(--body);
+}
+.prism-locked b { color:var(--green); font-weight:640 }
+
+/* ===== 4. Plugin Center Cards ===== */
+.plugin-list { display:flex; flex-direction:column; gap:10px }
+.plugin-card {
+  display:flex; align-items:flex-start; gap:12px; padding:13px 14px;
+  border-radius:16px; background:var(--surface); border:1px solid var(--line);
+}
+.plugin-card .pl-body { flex:1; min-width:0 }
+.plugin-card .pl-title { display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-bottom:4px }
+.plugin-card .pl-title b { font-size:14.5px; font-weight:650; color:var(--ink) }
+.plugin-card .pl-tag {
+  font-size:10.5px; font-weight:620; padding:1px 7px; border-radius:99px;
+  background:var(--muted); color:var(--hint);
+}
+.plugin-card[data-on=true] .pl-tag { background:var(--wash); color:var(--green) }
+.plugin-card p { font-size:12.5px; color:var(--hint); line-height:1.5 }
+.plugin-switch {
+  flex:none; min-width:56px; min-height:34px; padding:0 11px; border-radius:99px;
+  font-size:12px; font-weight:640; background:var(--muted); color:var(--hint);
+  margin-top:2px;
+}
+.plugin-switch[aria-pressed=true] { background:var(--accent); color:var(--on-accent) }

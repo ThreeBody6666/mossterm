@@ -1,0 +1,215 @@
+#!/usr/bin/env node
+/** Offline Playwright test for v0.9.2:
+ *  - Plugin Center & toggles
+ *  - Codex Official-Style Effort Pill + Sheet
+ *  - Antigravity Effort Slider Plugin (variant grouping + detent slider + Orchestrator locked + disable fallback)
+ *  - Top-bar Quota Vial Pill + Quick Sheet + Model Picker quota badges
+ *  - Obsidian Prism Optical Theme (Light & Dark)
+ *  - Redesigned Virtual Screen Console (orientation, wireless ADB inputs, app chips, swipe)
+ */
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const home = pathToFileURL(path.resolve(process.env.WEB_ASSETS || path.join(__dirname, '../src/www'), 'index.html')).href;
+const engines = fs.readFileSync(path.join(__dirname, 'test-engines.js'), 'utf8');
+const baseFixture = '(' + engines.slice(engines.indexOf('function install()'), engines.indexOf('async function main()')) + ')();';
+
+const pluginFixture = `
+(() => {
+  const lab = window.pluginLab = { quotaCalls: [], adbCalls: [], swipeCalls: [] };
+  Codex.queryQuota = eng => {
+    lab.quotaCalls.push(eng);
+    setTimeout(() => {
+      const items = eng === 'antigravity'
+        ? [{ label: 'Gemini Neon', remaining: 76, resetText: '2h 15m' }, { label: 'Orchestrator', remaining: 42, resetText: '5h' }]
+        : [{ label: '5小时额度', remaining: 84, resetText: '3h 10m' }, { label: '周额度', remaining: 91, resetText: '6d' }];
+      onNative('quota', 'result', JSON.stringify({
+        ok: true, engine: eng, plan: eng === 'antigravity' ? 'Ultra' : 'Plus',
+        items, credits: '可用积分 1200', fetchedAt: Date.now(),
+      }));
+    }, 15);
+    return 'started';
+  };
+  Codex.vscreenApps = () => JSON.stringify([
+    { pkg: 'com.codexmobile.terminalapp', label: 'MossTerm 本应用' },
+    { pkg: 'com.example.demo', label: '示例浏览器' },
+  ]);
+  Codex.vscreenAdbPair = (host, code) => {
+    lab.adbCalls.push(['pair', host, code]);
+    return JSON.stringify({ ok: true, output: 'paired' });
+  };
+  Codex.vscreenAdbConnect = host => {
+    lab.adbCalls.push(['connect', host]);
+    return JSON.stringify({ ok: true, adbTarget: host });
+  };
+  let customAntiOpts = null;
+  const origConfigure = Codex.acpConfigure;
+  Codex.acpConfigure = (conn, id, value) => {
+    if (customAntiOpts && state.engine === 'antigravity') {
+      const target = customAntiOpts.find(o => o.id === id);
+      if (target) {
+        target.currentValue = value;
+        setTimeout(() => onNative('acp', 'acp_config', JSON.stringify({ configOptions: customAntiOpts }), conn), 15);
+        return 'sent';
+      }
+    }
+    return origConfigure(conn, id, value);
+  };
+  window.__injectAntigravityVariants = () => {
+    const conn = ACP.connectionId;
+    customAntiOpts = [
+      {
+        id: 'model', category: 'model', currentValue: 'gemini-neon-high',
+        options: [
+          { value: 'gemini-neon-low', name: 'Gemini Neon (Low)', description: '快速轻量' },
+          { value: 'gemini-neon-medium', name: 'Gemini Neon (Medium)', description: '均衡默认' },
+          { value: 'gemini-neon-high', name: 'Gemini Neon (High)', description: '深度推理' },
+          { value: 'gemini-neon-xhigh', name: 'Gemini Neon (XHigh)', description: '极限攻坚' },
+          { value: 'orchestrator-neon', name: 'Orchestrator', description: '多代理总控' },
+        ],
+      },
+    ];
+    onNative('acp', 'acp_options', JSON.stringify({ configOptions: customAntiOpts }), conn);
+  };
+})();
+`;
+
+async function main() {
+  const browser = await chromium.launch({ args: ['--disable-gpu', '--disable-dev-shm-usage'] });
+  const errors = [];
+  let passed = 0;
+  const check = (ok, title, detail = '') => {
+    assert.ok(ok, title + ' ' + JSON.stringify(detail));
+    passed++;
+    console.log('PASS ', title);
+  };
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 }, deviceScaleFactor: 2,
+    isMobile: true, hasTouch: true, locale: 'zh-CN', reducedMotion: 'reduce', colorScheme: 'light',
+  });
+  page.setDefaultTimeout(6000);
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('request', r => { if (!r.url().startsWith('file:')) errors.push(r.url()); });
+  await page.addInitScript({ content: baseFixture + pluginFixture });
+
+  try {
+    await page.goto(home);
+    await page.waitForFunction(() => window.__cmReady && ACP.phase === 'ready');
+    const tap = s => page.locator(s).first().tap();
+    const frame = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+    // 1. Top-bar Quota Vial Pill visible & opens Quota Quick-Glance Sheet
+    check(await page.evaluate(() => !document.querySelector('#btnQuotaPill').hidden),
+      '顶栏额度液位胶囊默认展示');
+    await tap('#btnQuotaPill');
+    await page.waitForSelector('#quotaSheet:not([hidden])');
+    await page.waitForFunction(() => document.querySelector('#quotaPillText').textContent.includes('84%'));
+    check(await page.evaluate(() =>
+      document.querySelector('#quotaSheetBody').textContent.includes('5小时额度') &&
+      document.querySelector('#quotaSheetPlan').textContent === 'Plus'),
+      '点顶栏胶囊一键查询并展示 Codex 官方额度与套餐');
+    await tap('#quotaSheetClose');
+
+    // 2. Codex Official-Style Effort Pill + Sheet
+    check(await page.evaluate(() => !document.querySelector('#btnEffort').hidden),
+      '输入框旁展示 Codex 推理强度快捷胶囊');
+    await tap('#btnEffort');
+    await page.waitForSelector('#effortSheet:not([hidden])');
+    check(await page.evaluate(() => document.querySelectorAll('#effortSheetBody .effort-card').length >= 3),
+      'Codex 推理强度以官方风格分档卡片呈现');
+    await page.locator('#effortSheetBody .effort-card[data-effort-val="high"]').tap();
+    await page.waitForFunction(() => !ACP.configPending && modelValue('reasoning_effort') === 'high');
+    check(await page.evaluate(() => document.querySelector('#effortPillLabel').textContent === '高'),
+      '选择 Codex 推理档位后胶囊即时同步');
+
+    // 3. Switch to Antigravity & verify Effort Slider Plugin collapses variants + renders slider
+    await tap('#btnEngine');
+    await tap('#engineChoices [data-engine=antigravity]');
+    await page.waitForFunction(() => state.engine === 'antigravity' && ACP.phase === 'ready');
+    await page.evaluate(() => window.__injectAntigravityVariants());
+    await frame();
+    // Query Antigravity quota so model picker shows inline % badges
+    await tap('#btnQuotaPill');
+    await page.waitForFunction(() => document.querySelector('#quotaPillText').textContent.includes('42%'));
+    await tap('#quotaSheetClose');
+
+    await tap('#btnModel');
+    await page.waitForSelector('#modelPicker:not([hidden])');
+    check(await page.evaluate(() => {
+      const opts = [...document.querySelectorAll('#modelList .model-option')];
+      return opts.length === 2 &&
+        opts[0].textContent.includes('Gemini Neon') &&
+        opts[0].textContent.includes('4 档可调') &&
+        opts[0].textContent.includes('76%') &&
+        !!document.querySelector('#reasonList .prism-slider-wrap');
+    }), 'Antigravity 滑条插件聚合 4 档模型为单行、挂余量角标并渲染棱镜刻度滑条');
+
+    // Click XHigh tick on slider
+    await page.locator('#reasonList .prism-ticks button[data-step-value="gemini-neon-xhigh"]').tap();
+    await page.waitForFunction(() => !ACP.configPending && modelValue('model') === 'gemini-neon-xhigh');
+    check(await page.evaluate(() => document.querySelector('#effortPillLabel').textContent === '超高'),
+      '点击 Antigravity 思考滑条刻度可切换模型变体');
+
+    // Switch to Orchestrator -> locked crystal bar
+    await page.locator('#modelList .model-option[data-value="orchestrator-neon"]').tap();
+    await page.waitForFunction(() => !ACP.configPending && modelValue('model') === 'orchestrator-neon');
+    check(await page.evaluate(() => !!document.querySelector('#reasonList .prism-locked')),
+      '不可调档模型（Orchestrator）自动显示固定调度晶条');
+    await tap('#modelClose');
+
+    // 4. Open Plugin Center: toggle Obsidian Prism theme ON, toggle Effort Slider OFF
+    await tap('#btnState');
+    await tap('#btnPlugins');
+    await page.waitForSelector('#pluginCatalog');
+    await page.locator('[data-toggle-plugin="prismTheme"]').tap();
+    check(await page.evaluate(() => document.documentElement.dataset.tone === 'prism'),
+      '插件中心一键开启「黑曜棱镜」光学主题');
+    await page.locator('[data-toggle-plugin="effortSlider"]').tap();
+    await tap('#workClose');
+
+    await tap('#btnModel');
+    await page.waitForSelector('#modelPicker:not([hidden])');
+    check(await page.evaluate(() =>
+      document.querySelectorAll('#modelList .model-option').length === 5 &&
+      !document.querySelector('#reasonList .prism-slider-wrap')),
+      '关闭思考滑条插件后立即还原 Antigravity 原生 5 项列表');
+    await tap('#modelClose');
+
+    // 5. Narrow viewport 320x568 with Prism theme + Quota Vial + Effort Pill
+    await page.setViewportSize({ width: 320, height: 568 });
+    await frame();
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      '320×568 窄屏下黑曜棱镜 + 额度胶囊 + 推理胶囊无横向溢出');
+
+    // 6. Redesigned Virtual Screen Console: orientation + wireless ADB + app chips
+    await page.setViewportSize({ width: 390, height: 844 });
+    await tap('#btnState');
+    await tap('#btnVscreen');
+    await page.waitForSelector('#vscreenPanel:not([hidden])');
+    await tap('#vsOrient');
+    check(await page.evaluate(() => document.querySelector('#vsDevice').dataset.orient === 'landscape'),
+      '虚拟屏支持竖屏与横屏机身切换');
+    await page.fill('#vsAdbHost', '127.0.0.1:41234');
+    await page.fill('#vsAdbCode', '123456');
+    await tap('#vsAdbPair');
+    await tap('#vsAdbConnect');
+    check(await page.evaluate(() =>
+      pluginLab.adbCalls.some(c => c[0] === 'pair' && c[1] === '127.0.0.1:41234' && c[2] === '123456') &&
+      pluginLab.adbCalls.some(c => c[0] === 'connect' && c[1] === '127.0.0.1:41234')),
+      '虚拟屏通道面板支持无线 ADB 配对与直连');
+    await page.locator('#vsTabs button[data-tab="apps"]').tap();
+    check(await page.evaluate(() => document.querySelectorAll('#vsAppChips .vs-app-chip').length === 2),
+      '虚拟屏「应用与输入」标签渲染快捷投屏应用芯片');
+    await tap('#vsClose');
+
+    check(!errors.length, '插件、棱镜主题、额度胶囊与虚拟屏测试无异常', errors);
+    console.log('ALL PASS', passed);
+  } finally {
+    await browser.close();
+  }
+}
+
+main().catch(err => { console.error(err); process.exit(1); });

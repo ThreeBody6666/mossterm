@@ -1259,13 +1259,36 @@ const Workbench = (() => {
   }
   function applyPrefs() {
     const html=document.documentElement;
-    html.dataset.tone=['blue','violet','amber'].includes(prefs.tone)?prefs.tone:'forest';
+    html.dataset.tone=['blue','violet','amber','prism'].includes(prefs.tone)?prefs.tone:'forest';
     html.dataset.size=['small','large','xl'].includes(prefs.size)?prefs.size:'normal';
     $('#inp').setAttribute('enterkeyhint',prefs.enter===false?'enter':'send');
+    if (typeof Plugins !== 'undefined') Plugins.syncToneFromPrefs(html.dataset.tone);
+    if (typeof scheduleChrome === 'function') scheduleChrome();
+  }
+  function setTone(tone) {
+    prefs.tone = ['blue','violet','amber','prism'].includes(tone) ? tone : 'forest';
+    write('ui', prefs);
+    applyPrefs();
+  }
+  function openPlugins() {
+    if (typeof Plugins === 'undefined') return;
+    page('扩展插件', {
+      body: `<div id="pluginCatalog">${Plugins.renderCatalogHtml()}</div>` +
+        note('所有内置插件均为纯 MIT 原创模块，关闭后零界面侵入，随时可在「扩展插件」中一键开关。'),
+      back: openSettings,
+    });
+    const host = $('#pluginCatalog');
+    if (host) host.onclick = e => {
+      const btn = e.target.closest('[data-toggle-plugin]');
+      if (!btn) return;
+      const id = btn.dataset.togglePlugin;
+      Plugins.setEnabled(id, !Plugins.isEnabled(id));
+      host.innerHTML = Plugins.renderCatalogHtml();
+    };
   }
   function appearance() {
     const select=(key,label,values)=>`<label class="row">${label}<select id="pref-${key}" aria-label="${label}">${Object.entries(values).map(([v,t])=>`<option value="${v}">${t}</option>`).join('')}</select></label>`;
-    const colors=[['forest','松绿'],['blue','海蓝'],['violet','紫罗兰'],['amber','琥珀']];
+    const colors=[['forest','松绿'],['blue','海蓝'],['violet','紫罗兰'],['amber','琥珀'],['prism','黑曜棱镜']];
     page('外观与输入',{
       body:`<div class="sample"><div class="mhead"><span class="mark">${icon('run')}</span>Codex</div><p>这一行可以预览正文的字号和配色。</p><span>const ready = true</span></div>
         <h3 class="section-title">强调色</h3><div class="tones">${colors.map(([value,label])=>`<button data-tone="${value}" aria-label="${label}"><i>${icon('check')}</i>${label}</button>`).join('')}</div>`+
@@ -1376,7 +1399,8 @@ const Workbench = (() => {
       ['记录与设置','stars','star','收藏消息','查看当前对话中的星标消息'],
       ['记录与设置','export','share','选择消息导出','生成长图、网页、Markdown、纯文本或回放 JSON'],
       ['记录与设置','replay','clock','回放对话','从本地 JSON 文件逐条查看或引用'],
-      ['记录与设置','appearance','palette','外观与输入','配色、字号、过程折叠和快捷键'],
+      ['记录与设置','appearance','palette','外观与输入','配色（含黑曜棱镜）、字号、过程折叠和快捷键'],
+      ['记录与设置','plugins','grid','扩展插件','Antigravity 思考滑条、顶栏额度液位与光学主题'],
       ['记录与设置','settings','gear','会话设置','登录、连接和上下文用量'],
       ['记录与设置','alerts','bell','后台任务提醒','通知完成、失败或待授权的任务',supports('alertState') && supports('setAlerts')],
       ['记录与设置','engine','run','本机引擎','查看运行环境、启动或停止空闲引擎',supports('acpStopIdle')],
@@ -1470,6 +1494,7 @@ const Workbench = (() => {
       case 'history': return openDrawer();
       case 'folders': return ChatLibrary.open();
       case 'appearance': return appearance();
+      case 'plugins': return openPlugins();
       case 'settings': return openSettings();
       case 'help': return help();
       case 'origin': return switchChat(state.origin);
@@ -1574,5 +1599,5 @@ const Workbench = (() => {
   }
   return {bind,reset,refresh,back,canLeave,hidden,submit,afterTurn,pauseQueue,enterSends:()=>prefs.enter!==false,
     attach,renderRefs,native,share,messageAction,messageExtras,messageActions,foldSteps,locate,suggest,dismissCommands,commandKey,previewImage,
-    page,actions,go,features,inputText,exportFile,search,note,empty,row,profile,channelDetail,channelModels,pinModel,alertSummary};
+    page,actions,go,features,inputText,exportFile,search,note,empty,row,profile,channelDetail,channelModels,pinModel,alertSummary,setTone,openPlugins};
 })();

@@ -3,6 +3,10 @@ package com.codexmobile.terminalapp;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -148,9 +152,109 @@ public final class VirtualScreenTest {
         check(!e.enabled || parse(e.stateJson()).optString("state").equals("IDLE"), "急停后 stateJson 一致");
     }
 
+    static String[] http(int port, String method, String path, String token, String body) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + port + path).openConnection();
+        c.setConnectTimeout(2000); c.setReadTimeout(3000); c.setRequestMethod(method);
+        if (token != null) c.setRequestProperty("X-Moss-Token", token);
+        if ("POST".equals(method)) {
+            c.setDoOutput(true);
+            c.getOutputStream().write((body == null ? "" : body).getBytes("UTF-8"));
+            c.getOutputStream().flush();
+        }
+        int code = c.getResponseCode();
+        InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        if (in != null) { byte[] b = new byte[4096]; int n; while ((n = in.read(b)) >= 0) out.write(b, 0, n); in.close(); }
+        c.disconnect();
+        return new String[]{String.valueOf(code), out.toString("UTF-8")};
+    }
+
+    static void coreTests() throws Exception {
+        String tok = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+        MossVirtualScreenCore.Handshake hs = MossVirtualScreenCore.parseHandshake(
+                "MOSSTERM_VSCREEN_READY 43210 " + tok + " 12345");
+        check(hs != null && hs.port == 43210 && tok.equals(hs.token) && hs.pid == 12345, "Core handshake 解析字段正确");
+        check(MossVirtualScreenCore.parseHandshake("bad") == null &&
+                MossVirtualScreenCore.parseHandshake("MOSSTERM_VSCREEN_READY xx " + tok + " 1") == null &&
+                MossVirtualScreenCore.parseHandshake(null) == null, "Core handshake 拒绝非法行");
+
+        MossVirtualScreenCore.CoreServer srv = MossVirtualScreenCore.bindForTest(7);
+        try {
+            String[] unauth = http(srv.port, "GET", "/status", null, null);
+            check("401".equals(unauth[0]) && unauth[1].contains("unauthorized"), "Core 回环无 token 返回 401");
+            String[] wrong = http(srv.port, "GET", "/status", "wrong", null);
+            check("401".equals(wrong[0]), "Core 回环错误 token 返回 401");
+            String[] ok = http(srv.port, "GET", "/status", srv.token, null);
+            JSONObject st = parse(ok[1]);
+            check("200".equals(ok[0]) && st.optBoolean("ok") && st.optBoolean("active") &&
+                    st.optInt("displayId") == 7 && st.has("frameSeq"), "Core /status 返回 active/displayId/frameSeq");
+            String[] close = http(srv.port, "POST", "/close", srv.token, "{}");
+            check("200".equals(close[0]) && parse(close[1]).optBoolean("ok"), "Core /close 返回 ok");
+            Thread.sleep(200);
+            check(!srv.running, "Core /close 后 loopback 服务器停止");
+        } finally { srv.close(); }
+    }
+
+    static void privilegeUpgradeTests() throws Exception {
+        FakeRunner r = new FakeRunner();
+        PrivilegeBroker b = new PrivilegeBroker(r);
+        check(!parse(b.adbPair("8.8.8.8:5555", "123456")).optBoolean("ok") &&
+                r.calls.isEmpty(), "adbPair 拒绝公网 IP 且不执行命令");
+        check(!parse(b.adbPair("127.0.0.1:5555", "12345")).optBoolean("ok") &&
+                !parse(b.adbPair("127.0.0.1:5555", "abcdef")).optBoolean("ok"), "adbPair 拒绝非法 6 位配对码");
+        JSONObject pair = parse(b.adbPair("127.0.0.1:5555", "123456"));
+        check(pair.optBoolean("ok") && r.calls.get(r.calls.size()-1)[0].equals("adb") &&
+                r.calls.get(r.calls.size()-1)[1].equals("pair"), "adbPair 允许 127.0.0.1 并走 adb pair");
+        check(!parse(b.adbConnect("192.168.1.2:5555")).optBoolean("ok"), "adbConnect 拒绝公网 IP");
+        JSONObject conn = parse(b.adbConnect("127.0.0.1:5555"));
+        check(conn.optBoolean("ok") && "127.0.0.1:5555".equals(conn.optString("adbTarget")) &&
+                b.isAdbAvailable() && "127.0.0.1:5555".equals(b.getAdbTarget()) &&
+                parse(b.probeJson()).optString("adbTarget").equals("127.0.0.1:5555"), "adbConnect 成功记录 adbTarget 并更新 adb");
+
+        FakeRunner root = new FakeRunner(); root.root = true;
+        PrivilegeBroker br = new PrivilegeBroker(root); br.probe();
+        String[] cr = br.launchCoreCommand("/data/app/x/base.apk", "com.example.app");
+        check(cr != null && cr.length == 3 && "su".equals(cr[0]) && "-c".equals(cr[1]) &&
+                cr[2].contains("app_process") && cr[2].contains("MossVirtualScreenCore") &&
+                cr[2].contains("--launch") && cr[2].contains("--package 'com.example.app'"), "launchCoreCommand root 生成 su -c");
+        FakeRunner sz = new FakeRunner(); sz.shizuku = true;
+        PrivilegeBroker bs = new PrivilegeBroker(sz); bs.probe();
+        String[] cs = bs.launchCoreCommand("/data/app/x/base.apk", "com.example.app");
+        check(cs != null && "rish".equals(cs[0]) && "-c".equals(cs[1]) && cs[2].contains("MossVirtualScreenCore"),
+                "launchCoreCommand shizuku 生成 rish -c");
+        PrivilegeBroker bad = new PrivilegeBroker(new FakeRunner());
+        check(bad.launchCoreCommand("/data/app/x/base.apk", "com.example.app") == null, "active=none 的 launchCoreCommand 返回 null");
+        FakeRunner ad = new FakeRunner(); ad.adb = true;
+        PrivilegeBroker ba = new PrivilegeBroker(ad); ba.setPreferred("adb"); ba.probe(); ba.adbConnect("127.0.0.1:5555");
+        String[] ca = ba.launchCoreCommand("/data/app/x/base.apk", "com.example.app");
+        check(ca != null && "adb".equals(ca[0]) && "-s".equals(ca[1]) && "127.0.0.1:5555".equals(ca[2]) &&
+                "shell".equals(ca[3]) && ca[4].contains("MossVirtualScreenCore"), "launchCoreCommand adb 带 -s target shell");
+        String[] quoted = br.launchCoreCommand("/data/app/it's.apk", "com.evil; rm -rf /");
+        check(quoted != null && quoted[2].contains("'com.evil; rm -rf /'") &&
+                quoted[2].contains("/data/app/it'\\''s.apk"), "launchCoreCommand 参数单引号转义");
+    }
+
+    static void controllerUpgradeTests() throws Exception {
+        VirtualScreenController c = new VirtualScreenController(new PrivilegeBroker(new FakeRunner()));
+        JSONObject st = parse(c.stateJson());
+        check("local".equals(st.optString("coreMode")) && "local".equals(st.optString("inputBackend")) &&
+                "portrait".equals(st.optString("orientation")) && st.optLong("frameSeq") == 0,
+                "VirtualScreenController 默认 orientation/coreMode 字段");
+        JSONArray apps = new JSONArray(c.listLaunchableApps());
+        check(apps.length() == 1 && "com.codexmobile.terminalapp".equals(apps.optJSONObject(0).optString("pkg")) &&
+                apps.optJSONObject(0).has("label"), "listLaunchableApps 无 context 返回本包默认数组");
+        c.coreMode = "core"; c.orientation = "landscape"; c.frameSeq = 8;
+        JSONObject changed = parse(c.stateJson());
+        check("core".equals(changed.optString("coreMode")) && "landscape".equals(changed.optString("orientation")) &&
+                changed.optLong("frameSeq") == 8, "stateJson 追加 coreMode/orientation/frameSeq");
+    }
+
     public static void main(String[] args) throws Exception {
         probeTests();
         controllerTests();
+        coreTests();
+        privilegeUpgradeTests();
+        controllerUpgradeTests();
         System.out.println("VirtualScreenTest ALL PASS");
     }
 }

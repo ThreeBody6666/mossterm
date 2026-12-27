@@ -18,7 +18,11 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -57,6 +61,10 @@ public class VirtualScreenController {
     String modeNote = "";
     int actionsUsed = 0;
     long startedAt = 0;
+    String coreMode = "local";
+    String inputBackend = "local";
+    String orientation = "portrait";
+    long frameSeq = 0;
     final List<String> allowlist = new ArrayList<>();
     final List<String> auditLog = new ArrayList<>();
     final List<String> pendingActions = new ArrayList<>();
@@ -64,6 +72,9 @@ public class VirtualScreenController {
     private DisplayManager displayManager;
     private VirtualDisplay virtualDisplay;
     private ImageReader imageReader;
+    private Process coreProcess;
+    private String coreToken = "";
+    private int corePort = -1;
 
     public VirtualScreenController(Context context, PrivilegeBroker privilege) {
         this.context = context;
@@ -76,6 +87,17 @@ public class VirtualScreenController {
     private static String error(String message) {
         try { return new JSONObject().put("ok", false).put("error", message).toString(); }
         catch (Throwable ignored) { return "{\"ok\":false,\"error\":\"invalid\"}"; }
+    }
+
+    private static boolean optBool(JSONObject o, String key) {
+        Object v = o == null ? null : o.opt(key);
+        return v instanceof Boolean ? (Boolean) v : "true".equalsIgnoreCase(String.valueOf(v));
+    }
+
+    private static long optLong(JSONObject o, String key, long fallback) {
+        Object v = o == null ? null : o.opt(key);
+        if (v instanceof Number) return ((Number) v).longValue();
+        try { return Long.parseLong(String.valueOf(v)); } catch (Throwable ignored) { return fallback; }
     }
 
     public static boolean isSensitivePackage(String pkg) {
@@ -106,6 +128,47 @@ public class VirtualScreenController {
         }
     }
 
+    public synchronized String adbPair(String hostPort, String code) {
+        String result = privilege.adbPair(hostPort, code);
+        CodexShellXX.emit("vscreen", "state", stateJson());
+        return result;
+    }
+
+    public synchronized String adbConnect(String hostPort) {
+        String result = privilege.adbConnect(hostPort);
+        CodexShellXX.emit("vscreen", "state", stateJson());
+        return result;
+    }
+
+    /** PackageManager launcher list for the virtual-screen app picker (max 30, no sensitive). */
+    public String listLaunchableApps() {
+        JSONArray arr = new JSONArray();
+        try {
+            if (context == null) {
+                JSONObject o = new JSONObject(); o.put("pkg", appPackage); o.put("label", "MossTerm");
+                arr.put(o);
+                return arr.toString();
+            }
+            Intent intent = new Intent(Intent.ACTION_MAIN);
+            intent.addCategory(Intent.CATEGORY_LAUNCHER);
+            java.util.List<android.content.pm.ResolveInfo> list =
+                    context.getPackageManager().queryIntentActivities(intent, 0);
+            java.util.HashSet<String> seen = new java.util.HashSet<>();
+            for (android.content.pm.ResolveInfo ri : list) {
+                if (arr.length() >= 30) break;
+                if (ri.activityInfo == null) continue;
+                String pkg = ri.activityInfo.packageName;
+                if (isSensitivePackage(pkg) || !seen.add(pkg)) continue;
+                String label = "";
+                try { label = String.valueOf(ri.loadLabel(context.getPackageManager())); } catch (Throwable ignored) {}
+                if (label == null || "null".equals(label) || label.trim().isEmpty()) label = pkg;
+                JSONObject o = new JSONObject(); o.put("pkg", pkg); o.put("label", label.trim());
+                arr.put(o);
+            }
+        } catch (Throwable ignored) {}
+        return arr.toString();
+    }
+
     private String guardRunning() {
         if (!enabled) return "虚拟屏未启用";
         if (state != State.RUNNING) return "虚拟屏未运行";
@@ -129,7 +192,14 @@ public class VirtualScreenController {
         if (state == State.RUNNING) return error("虚拟屏已在运行");
         if (w <= 0 || h <= 0 || w > 4096 || h > 4096 || dpi < 72 || dpi > 640) return error("虚拟屏尺寸无效");
         if (context == null) return error("无界面上下文");
+        orientation = w > h ? "landscape" : "portrait";
+        String coreFallback = "";
+        if (!"none".equals(privilege.getActive())) {
+            if (tryCoreStart(w, h, dpi, tryTrusted)) return stateJson();
+            coreFallback = modeNote;
+        }
         try {
+            coreMode = "local"; inputBackend = "local";
             displayManager = (DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE);
             if (displayManager == null) { state = State.ERROR; return error("DisplayManager 不可用"); }
             imageReader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2);
@@ -167,7 +237,7 @@ public class VirtualScreenController {
                 return error("创建的虚拟屏 displayId 无效: " + id);
             }
             displayId = id; width = w; height = h; this.dpi = dpi;
-            trusted = useTrusted; modeNote = note;
+            trusted = useTrusted; modeNote = coreFallback.isEmpty() ? note : coreFallback;
             actionsUsed = 0; startedAt = System.currentTimeMillis();
             state = State.RUNNING;
             audit("start " + w + "x" + h);
@@ -181,6 +251,73 @@ public class VirtualScreenController {
         }
     }
 
+    private void killCore() {
+        if (coreProcess != null) { try { coreProcess.destroyForcibly(); } catch (Throwable ignored) {} }
+        coreProcess = null; corePort = -1; coreToken = "";
+    }
+
+    /** Try PrivilegeBroker → MossVirtualScreenCore; false means caller seamlessly falls back local. */
+    private boolean tryCoreStart(int w, int h, int dpi, boolean tryTrusted) {
+        try {
+            String[] cmd = privilege.launchCoreCommand(context.getApplicationInfo().sourceDir, appPackage);
+            if (cmd == null) return false;
+            coreProcess = new ProcessBuilder(cmd).redirectErrorStream(false).start();
+            final BufferedReader br = new BufferedReader(new InputStreamReader(coreProcess.getInputStream(), StandardCharsets.UTF_8));
+            final String[] holder = new String[1];
+            Thread reader = new Thread(() -> { try { holder[0] = br.readLine(); } catch (Throwable ignored) {} }, "vscreen-core-handshake");
+            reader.setDaemon(true); reader.start();
+            reader.join(15000);
+            MossVirtualScreenCore.Handshake hs = MossVirtualScreenCore.parseHandshake(holder[0]);
+            if (hs == null) { killCore(); return false; }
+            corePort = hs.port; coreToken = hs.token;
+            JSONObject body = new JSONObject();
+            body.put("width", w).put("height", h).put("dpi", dpi)
+                    .put("orientation", orientation).put("tryTrusted", tryTrusted);
+            JSONObject res = coreRequest("POST", "/create", body.toString());
+            if (!optBool(res, "ok")) { killCore(); return false; }
+            int id = res.optInt("displayId", -1);
+            if (id <= 0) { killCore(); return false; }
+            displayId = id; width = w; height = h; this.dpi = dpi;
+            trusted = optBool(res, "trusted");
+            inputBackend = res.optString("inputBackend", "input_cmd");
+            orientation = res.optString("orientation", orientation);
+            frameSeq = optLong(res, "frameSeq", 0);
+            coreMode = "core"; state = State.RUNNING; actionsUsed = 0; startedAt = System.currentTimeMillis();
+            modeNote = "特权 app_process Core";
+            audit("start core " + w + "x" + h);
+            String json = stateJson();
+            CodexShellXX.emit("vscreen", "state", json);
+            return true;
+        } catch (Throwable failure) {
+            killCore();
+            modeNote = "Core 启动失败，已降级进程内虚拟屏：" + (failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage());
+            return false;
+        }
+    }
+
+    private JSONObject coreRequest(String method, String path, String body) throws Exception {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(
+                "http://127.0.0.1:" + corePort + path).openConnection();
+        try {
+            c.setConnectTimeout(1500); c.setReadTimeout(5000);
+            c.setRequestMethod(method);
+            c.setRequestProperty("X-Moss-Token", coreToken);
+            if ("POST".equals(method)) {
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", "application/json");
+                byte[] b = (body == null ? "" : body).getBytes(StandardCharsets.UTF_8);
+                c.getOutputStream().write(b); c.getOutputStream().flush();
+            }
+            int code = c.getResponseCode();
+            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            if (in != null) { byte[] buf = new byte[4096]; int n; while ((n = in.read(buf)) >= 0) out.write(buf, 0, n); in.close(); }
+            JSONObject o = new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
+            if (code == 401) return new JSONObject().put("ok", false).put("error", "core unauthorized");
+            return o;
+        } finally { c.disconnect(); }
+    }
+
     private void safeRelease() {
         try { if (virtualDisplay != null) virtualDisplay.release(); } catch (Throwable ignored) {}
         try { if (imageReader != null) imageReader.close(); } catch (Throwable ignored) {}
@@ -189,6 +326,7 @@ public class VirtualScreenController {
 
     /** User stop: clear state and release resources. */
     public synchronized String stop() {
+        closeCore();
         privilege.cancelActive();
         pendingActions.clear();
         safeRelease();
@@ -203,6 +341,7 @@ public class VirtualScreenController {
 
     /** One-click emergency stop: same cleanup plus clear the pending action path. */
     public synchronized String emergencyStop() {
+        closeCore();
         privilege.cancelActive();
         pendingActions.clear();
         safeRelease();
@@ -215,6 +354,14 @@ public class VirtualScreenController {
         return json;
     }
 
+    private void closeCore() {
+        if ("core".equals(coreMode) && corePort > 0) {
+            try { coreRequest("POST", "/close", "{}"); } catch (Throwable ignored) {}
+        }
+        killCore();
+        coreMode = "local"; inputBackend = "local"; frameSeq = 0;
+    }
+
     public synchronized String launch(String pkg) {
         String guard = guardRunning();
         if (guard != null) return error(guard);
@@ -222,6 +369,15 @@ public class VirtualScreenController {
         pkg = pkg.trim();
         if (isSensitivePackage(pkg)) { audit("launch_blocked " + pkg); return error("敏感包禁止启动"); }
         if (!isPackageAllowed(pkg)) { audit("launch_denied " + pkg); return error("包不在白名单中"); }
+        if ("core".equals(coreMode)) {
+            try {
+                JSONObject body = new JSONObject(); body.put("pkg", pkg);
+                JSONObject res = coreRequest("POST", "/launch", body.toString());
+                audit("launch " + pkg);
+                if (!optBool(res, "ok")) return error("启动失败：" + res.optString("error", "core launch failed"));
+                return new JSONObject().put("ok", true).put("pkg", pkg).put("displayId", displayId).toString();
+            } catch (Throwable t) { return error("启动失败：" + t.getClass().getSimpleName()); }
+        }
         try {
             if (pkg.equals(appPackage)) {
                 if (context == null) return error("无界面上下文");
@@ -266,6 +422,17 @@ public class VirtualScreenController {
             argv = new String[]{"input", "-d", String.valueOf(displayId), "keyevent", text};
         } else return error("未知动作类型");
         actionsUsed++;
+        if ("core".equals(coreMode)) {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("type", t).put("x", x).put("y", y).put("x2", x2).put("y2", y2).put("text", text == null ? "" : text);
+                JSONObject res = coreRequest("POST", "/input", body.toString());
+                inputBackend = res.optString("inputBackend", inputBackend);
+                audit("action " + t + ("text".equals(t) || "keyevent".equals(t) ? " len=" + (text == null ? 0 : text.length()) : " " + x + "," + y));
+                if (!optBool(res, "ok")) return error("输入失败：" + res.optString("error", "core input failed"));
+                return res.toString();
+            } catch (Throwable ex) { return error("输入失败：" + ex.getClass().getSimpleName()); }
+        }
         PrivilegeBroker.ExecResult r = privilege.exec(argv, 5000);
         audit("action " + t + (("text".equals(t) || "keyevent".equals(t)) ? " len=" + (text == null ? 0 : text.length()) : " " + x + "," + y));
         if (!r.ok()) return error("输入失败：" + r.stderr.trim());
@@ -295,6 +462,7 @@ public class VirtualScreenController {
     public String capture() {
         String guard = guardRunning();
         if (guard != null) return error(guard);
+        if ("core".equals(coreMode)) return captureCore();
         final int wanted = displayId;
         Thread t = new Thread(() -> {
             JSONObject result = new JSONObject();
@@ -328,6 +496,22 @@ public class VirtualScreenController {
             }
             CodexShellXX.emit("vscreen", "frame", result.toString());
         }, "vscreen-capture");
+        t.setDaemon(true); t.start();
+        try { return new JSONObject().put("status", "started").toString(); }
+        catch (Throwable ignored) { return "{\"status\":\"started\"}"; }
+    }
+
+    private String captureCore() {
+        Thread t = new Thread(() -> {
+            JSONObject result = new JSONObject();
+            try {
+                result = coreRequest("GET", "/frame?since=" + frameSeq, null);
+                frameSeq = optLong(result, "frameSeq", frameSeq);
+            } catch (Throwable ex) {
+                try { result.put("ok", false).put("error", "截取失败：" + ex.getClass().getSimpleName()); } catch (Throwable ignored) {}
+            }
+            CodexShellXX.emit("vscreen", "frame", result.toString());
+        }, "vscreen-capture-core");
         t.setDaemon(true); t.start();
         try { return new JSONObject().put("status", "started").toString(); }
         catch (Throwable ignored) { return "{\"status\":\"started\"}"; }
@@ -372,6 +556,10 @@ public class VirtualScreenController {
             catch (Throwable ignored) { o.put("privilege", privilege.probeJson()); }
             o.put("actionsUsed", actionsUsed);
             o.put("maxActions", MAX_ACTIONS);
+            o.put("coreMode", coreMode);
+            o.put("inputBackend", inputBackend);
+            o.put("orientation", orientation);
+            o.put("frameSeq", frameSeq);
             JSONArray al = new JSONArray();
             for (String s : allowlist) al.put(s);
             o.put("allowlist", al);

@@ -559,17 +559,23 @@ function renderQuota() {
   btn.disabled = loading;
   btn.textContent = loading ? '查询中…' : (data ? '刷新' : '查询额度');
   const body = $('#quotaBody');
+  const finishQuota = () => {
+    if (typeof Plugins !== 'undefined') {
+      Plugins.renderQuotaPill();
+      if (panel === 'quotaSheet') Plugins.renderQuotaSheet();
+    }
+  };
   if (loading) {
     body.innerHTML = '<div class="mstat">正在向官方 CLI 查询当前账号额度…</div>';
-    return;
+    return finishQuota();
   }
   if (!data) {
     body.textContent = '点「查询额度」查看当前官方账号的剩余配额与重置时间。';
-    return;
+    return finishQuota();
   }
   if (!data.ok) {
     body.innerHTML = `<div class="quota-err">${esc(data.error || '未能获取额度')}</div>`;
-    return;
+    return finishQuota();
   }
   const parts = [];
   for (const item of (Array.isArray(data.items) ? data.items : [])) {
@@ -590,6 +596,7 @@ function renderQuota() {
   }
   if (meta.length) parts.push(`<div class="quota-meta">${meta.map(m => `<span>${m}</span>`).join('')}</div>`);
   body.innerHTML = parts.join('');
+  finishQuota();
 }
 function queryOfficialQuota() {
   if (!hasBridge || Picker.direct() || state.channel || typeof Codex.queryQuota !== 'function') return;
@@ -610,6 +617,7 @@ function handleQuotaResult(data) {
   const eng = data?.engine === 'antigravity' ? 'antigravity' : 'codex';
   quotaState.byEngine[eng] = data;
   renderQuota();
+  if (typeof Plugins !== 'undefined') Plugins.refreshAll();
 }
 function renderSettings() {
   const canSet = Picker.canSet();
@@ -1803,6 +1811,7 @@ function bindUI() {
   $('#sessionTabs').onclick = e => { const b = e.target.closest('[data-filter]'); if (b) selectTab(b.dataset.filter); };
   $('#btnState').onclick = $('#btnAbout').onclick = openSettings;
   Picker.bind();
+  if (typeof Plugins !== 'undefined') Plugins.bind();
   if (typeof Hive !== 'undefined') Hive.bind();
   if (typeof VScreen !== 'undefined') VScreen.bind();
   $('#theme').onchange = e => {

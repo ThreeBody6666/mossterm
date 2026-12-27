@@ -2,11 +2,11 @@
 
 MossTerm（原 Codex Mobile）是一个独立的 Android 开源移动研发工作台，基于 WebView、Ubuntu / PRoot 和 ACP 桥，支持浏览编辑项目、与 Codex / 反重力 / 自定义模型商对话、查询官方订阅额度与运行本机终端命令。项目与 OpenAI、DeepSeek 和 Antigravity 均无隶属关系。
 
-**MossTerm 0.9.1（vc105）** 现已发布：修复 Antigravity 官方额度查询空白卡片问题（改为递归 JSON 解析与防空兜底）；首次解压 Ubuntu 运行时新增 **0% → 100% 环形百分比进度动效**；将引擎显示名恢复为原名 **Antigravity**（与 `Codex` 统一）；并新增 **`--lite` 轻量升级包（仅 4.3 MB）**，已安装过 Ubuntu 运行时的老用户或纯聊天用户可秒速覆盖升级。
+**MossTerm 0.9.2（vc106）** 现已发布：全新 **扩展插件中心**（纯 MIT 原创，关闭零侵入），内置 **Antigravity 思考强度滑条插件**（自动聚合 `Low/Medium/High/XHigh` 变体为单行 + 触感棱镜刻度滑条）、**Codex 官方风格推理强度胶囊与分档卡片**、**顶栏额度液位胶囊 + 一键快览卡 + 模型列表余量角标**、可选 **黑曜棱镜（Obsidian Prism）光学主题**（浅色水晶 / 深色黑曜双模式，零模糊卡顿）；并参考 MIT 协议的 `DSH-APP/DSHA` 彻底重做 **虚拟屏底层（特权 `app_process` 核心 `MossVirtualScreenCore` + 内置无线 ADB 配对/直连 + `InputManager` 直注 + 60s 防残留看门狗）与机身居中式全新控制台 UI**。
 
-`v0.9.1` 使用正式包名 `com.codexmobile.terminalapp`（应用名 `MossTerm`），签名与 `v0.6.0`–`v0.9.0` 一致，可直接覆盖升级。首次安装本机编程请先安装完整包（含 Ubuntu rootfs），后续版本均可用 4.3 MB 的 Lite 包秒速覆盖更新。
+`v0.9.2` 使用正式包名 `com.codexmobile.terminalapp`（应用名 `MossTerm`），签名与 `v0.6.0`–`v0.9.1` 一致，已有 Ubuntu 运行时的用户可直接安装 **4.30 MB** 的 Lite 包秒速覆盖升级。
 
-[上手指南与检查表](docs/QUICKSTART-v94.md) · [开发与测试记录](docs/APP-PROGRESS-2026-12-13.md) · [MIT License](LICENSE)
+[上手指南与检查表](docs/QUICKSTART-v94.md) · [开发与测试记录](docs/APP-PROGRESS-2026-12-13.md) · [MIT License](LICENSE) · [开源致谢 NOTICE](NOTICE)
 
 ![会话记录对比，从左到右为 vc93、vc94 浅色和 vc94 深色。使用签名包网页与本地示例数据。](docs/assets/history-v94.webp)
 
@@ -40,7 +40,8 @@ node tools/make-demo.js
 | 项目开发 | 在「切换项目」收藏目录，在「项目文件」新建或编辑 UTF-8 文件。按文件名或内容搜索，跳转到结果行。保存时检查外部修改。回答中的代码块可另存为文件。 |
 | Git 审查 | 按暂存状态查看差异，浏览本地分支与提交历史。对某次提交或单个文件起草审查请求。不会自动切换分支、提交或推送。 |
 | 对话 | 用 `/`、`@` 和「＋」查找功能、引用消息或文件。设置目标，复用提示词。回复期间可暂停、撤回或调整追问，最多排队 8 条。中断后发送会先等待停止确认。 |
-| 虚拟屏控机 | 支持 Root / Shizuku / 无线 ADB 三档权限探测与手动选择；仅操作独立创建的后台 `VirtualDisplay`（绝不触碰主屏），支持实时画面预览与坐标穿透点击、包白名单、敏感设置/支付/安装器黑名单拦截、`FLAG_SECURE` 保护检测、200 步动作预算、审计日志、红色一键急停及与蜂巢群聊联动。 |
+| 扩展插件与主题 | 内置零侵入插件中心，可独立开关 **Antigravity 思考强度滑条**（聚合多档变体 + 刻度滑条）、**顶栏额度液位胶囊** 与 **黑曜棱镜（Obsidian Prism）光学主题**；Codex 引擎在输入框旁提供官方风格推理强度分档卡片。 |
+| 虚拟屏控机 | 优先通过 Root / Shizuku / 内置无线 ADB 配对拉起独立特权 `app_process` 核心（`MossVirtualScreenCore`，支持 `InputManager` 直注、30fps 增量帧、`127.0.0.1` 一次性 Token 与 60s 防残留看门狗），无特权时降级本机自测；机身居中式控制台支持竖/横屏切换、点击/滑动穿透、已装应用快捷启动、白名单、敏感包拦截、审计日志与红色急停。 |
 | 蜂巢群聊 | 支持 Codex + 反重力并发同群协作（`SessionRegistry` 多实例隔离）：三方切换指挥权（我指挥 / Codex 带队 / 反重力带队）、`@` 调度、双人 PK 对比卡片与一键采纳、写手 + 审稿自动交接（含跳数/轮次上限护栏）、共享任务黑板、Git Worktree 平行分支与老板随时插话接管。 |
 | 渠道与登录 | 支持 Codex 官方「设备码登录」「浏览器登录（`codex login`）」「API Key 登录（原生 `FLAG_SECURE` 弹窗直写 stdin）」，也可添加受信任的自定义 HTTPS 服务（Responses / Chat Completions 流式协议），搜索模型并测试回复。 |
 | 订阅额度 | 设置页内置「订阅额度」卡片，一键查询 Codex 官方订阅（套餐类型、5 小时/7 天剩余百分比、重置时间与积分）及反重力官方额度（按模型展示剩余配额，隐私信息自动脱敏）。 |
@@ -66,6 +67,7 @@ node tools/make-demo.js
 
 | 版本 | 验证结果 |
 |---|---|
+| 0.9.2 正式版 · vc106 | 上线 **扩展插件中心**、**Codex 官方风格推理强度分档卡片**、**Antigravity 思考强度滑条插件**、**顶栏额度液位胶囊 + 模型余量角标**、**黑曜棱镜（Obsidian Prism）光学主题**；彻底重构虚拟屏（特权 `app_process` 核心 `MossVirtualScreenCore` + 内置无线 ADB 配对 + 机身居中式新控制台 UI + 快捷应用芯片）；新增 `NOTICE`。全量 17 组回归（含 Full 29 + Lite 28 包校验 + 新增 `test-plugins.js` 15 项 + `VirtualScreenTest` +20 项）共 **1,620 项断言全通（0 失败、0 跳过）**。 |
 | 0.9.1 正式版 · vc105 | 修复 Antigravity 额度递归解析空白问题；首次解压 Ubuntu 运行时新增 `0% → 100%` 环形进度动画；恢复引擎原名 **Antigravity** 并适配 320–390px 顶栏；新增 `--lite` 4.3 MB 轻量升级包。全量 16 组回归（含 Full 27 + Lite 26 包校验）共 **1,581 项断言全通（0 失败、0 跳过）**。 |
 | 0.9.0 正式版 · vc104 | 上线 **独立后台虚拟屏控机**：新增 `PrivilegeBroker.java`（Root/Shizuku/无线 ADB 三档探测与安全 argv 执行）与 `VirtualScreenController.java`（`DisplayManager` 虚拟屏、API 34+ 特权降级、敏感包黑名单、白名单、200 步预算、一键急停与审计日志），前端新增 `vscreen.js`/`vscreen.css` 面板与蜂巢联动。16 组离线回归 **1,549 项断言全通（0 失败、0 跳过）**。 |
 | 0.8.0 正式版 · vc103 | 上线 **蜂巢群聊模式（Hive Mode）**：原生 `SessionRegistry` 并发多实例 + `HiveCoordinator.java` 原子调度与 Git Worktree 隔离，前端新增 `hive.js`/`hive.css` 群聊、三方指挥切换、双人 PK、写手/审稿闭环、任务黑板与随时插话。15 组离线回归 **1,505 项断言全通（0 失败、0 跳过）**。 |
@@ -87,7 +89,7 @@ node tools/make-demo.js
 | 0.3.8 · vc84 | 2026-12-25 已安装。取自 22:28 源码快照，首次启动自动安装 rootfs，约 94 秒后完成 ACP 初始化并建立会话。在线请求因未登录被阻止。 |
 | 0.3.7 · vc82 | 2026-12-19 真机确认顶栏空白消失。更换签名安装 vc84 前已卸载。 |
 
-`v0.9.1` 轻量升级包 `out/MossTerm-0.9.1-lite.apk`（4,484,982 字节，SHA-256 `f6298ce8760d1ab98b584ab6956e07355883c0c3b4469be7e7d7bf9ab0b0cbb6`）；完整包 `out/MossTerm-0.9.1.apk`（242,905,030 字节，SHA-256 `ccc33ffe23ca04bd6badc673e746e1d17fb87319a26393cdd5c209fa01ff5544`）；离线演示页 `MossTerm-0.9.1-demo.html`（512,151 字节，SHA-256 `612dc2d03d5ec0d56dc1c6cfae8f3227b718d03f9ff5e39551dbf99635e21744`）。会话设置底部可查看版本编号。重新构建时签名和时间等因素会影响哈希。
+`v0.9.2` 轻量升级包 `out/MossTerm-0.9.2-lite.apk`（4,509,693 字节，SHA-256 `706969e30c5d4b3ec5ea4b64fbca7edb1859e1a1820e2db6f8763e2e20334a48`）；完整包 `out/MossTerm-0.9.2.apk`（242,929,741 字节，SHA-256 `19313fd668d49cc3fd5ba32f17625da6e2e165fe1cf531a7cae7c944d5047b05`）；离线演示页 `MossTerm-0.9.2-demo.html`（563,258 字节，SHA-256 `707441f3f2884115215584fab717985179093c0f4320e16258452ca2ebcd131a`）。会话设置底部可查看版本编号。重新构建时签名和时间等因素会影响哈希。
 
 ### 2026-12-27 模拟器实测
 

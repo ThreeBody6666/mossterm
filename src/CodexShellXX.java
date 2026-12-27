@@ -1720,6 +1720,19 @@ public class CodexShellXX extends Activity {
         @JavascriptInterface
         public String vscreenCapture() { return getVscreen().capture(); }
 
+        @JavascriptInterface
+        public String vscreenAdbPair(String hostPort, String code) {
+            return getVscreen().adbPair(hostPort, code);
+        }
+
+        @JavascriptInterface
+        public String vscreenAdbConnect(String hostPort) {
+            return getVscreen().adbConnect(hostPort);
+        }
+
+        @JavascriptInterface
+        public String vscreenApps() { return getVscreen().listLaunchableApps(); }
+
         /** 异步跑一条 shell：立即返回 id，输出分批回推 */
         @JavascriptInterface
         public String exec(String cmd) {

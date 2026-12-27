@@ -73,8 +73,15 @@ const Picker = (() => {
     if (!showPins) pinnedOnly=false;
     $('#pinnedOnly').hidden=!showPins;
     $('#pinnedOnly').setAttribute('aria-pressed',String(pinnedOnly));
-    const matches=o=>(!pinnedOnly || o.pinned) && (!q || [o.name,o.value,o.description,o.pinned?'收藏':''].some(s=>typeof s==='string' && s.toLowerCase().includes(q)));
-    if (pendingModel && !models.some(m=>m.value===pendingModel && matches(m))) pendingModel='';
+    const sliderPlugin = anti() && !provider && typeof Plugins !== 'undefined' && Plugins.isEnabled('effortSlider');
+    const grouped = sliderPlugin ? Plugins.groupAntigravityModels(models, current) : null;
+    const displayModels = grouped ? grouped.items : models.map(m => ({ model: m, grouped: false, variants: null, selected: m.value === (pendingModel || current) }));
+    const matches=entry=>{
+      const o=entry.model;
+      const pool=entry.variants ? [o,...entry.variants] : [o];
+      return (!pinnedOnly || o.pinned) && (!q || pool.some(m=>[m.name,m.value,m.description,m.pinned?'收藏':''].some(s=>typeof s==='string' && s.toLowerCase().includes(q))));
+    };
+    if (pendingModel && !models.some(m=>m.value===pendingModel && matches({model:m}))) pendingModel='';
     $('#providerTools').hidden=!provider;
     $('#switchProviderModel').hidden=!pendingModel;
     $('#switchProviderModel').disabled=!!busy;
@@ -92,9 +99,11 @@ const Picker = (() => {
     $('#pickerEngine span').textContent=label();
     $('#modelSearch').hidden=!models.length || (!!provider && models.length===1);
     let count=0;
-    const rows=models.map((o,i)=>{
-      if (!matches(o)) return '';
-      const active=o.value===(pendingModel||current), wait=ACP.configPending?.id==='model' && requested===o.value;
+    const rows=displayModels.map((entry,i)=>{
+      if (!matches(entry)) return '';
+      const o=entry.model;
+      const active=entry.grouped ? entry.selected : o.value===(pendingModel||current);
+      const wait=ACP.configPending?.id==='model' && (entry.grouped ? entry.variants.some(v=>v.value===requested) : requested===o.value);
       if (provider) {
         count++;
         const meta=o.value===current?(o.description==='渠道默认'?'当前使用 · 渠道默认':'当前使用'):o.description;
@@ -104,19 +113,32 @@ const Picker = (() => {
           '<button class="icon pin-model" aria-label="'+(o.pinned?'取消收藏 ':'收藏 ')+safe(o.value)+'" data-pin="'+safe(o.value)+'" aria-pressed="'+o.pinned+'">'+icon('star')+'</button></div>';
       }
       const desc=typeof o.description==='string' && o.description!==o.name && o.description!==o.value ? o.description : '';
+      const qBadge=typeof Plugins !== 'undefined' ? Plugins.matchModelQuota(modelName(o), o.value) : null;
+      const tierTag=entry.grouped ? '<span class="model-tier-tag">'+o._variantCount+' 档可调</span>' : '';
       count++;
       return '<button data-i="'+i+'" data-value="'+safe(o.value)+'" title="'+safe(o.value)+'" class="model-option'+(active?' selected':'')+'" aria-pressed="'+active+'"'+blocked+'>'+
-        '<span><b>'+safe(modelName(o))+'</b>'+(desc?'<small>'+safe(desc)+'</small>':'')+'</span>'+
+        '<span><b>'+safe(modelName(o))+tierTag+'</b>'+(desc?'<small>'+safe(desc)+'</small>':'')+'</span>'+
+        (qBadge?'<span class="model-quota '+qBadge.cls+'">'+qBadge.rem+'%</span>':'')+
         (wait?'<i class="spin" aria-label="正在应用"></i>':active?'<i class="selected-tick">'+icon('check')+'</i>':'')+'</button>';
     });
-    $('#modelCount').textContent=q || pinnedOnly ? count+' / '+models.length : models.length+' 个';
-    const selected=models.findIndex(o=>o.value===current);
+    const totalCount = displayModels.length;
+    $('#modelCount').textContent=q || pinnedOnly ? count+' / '+totalCount : totalCount+' 个';
+    const selected=displayModels.findIndex(e=>e.grouped ? e.selected : e.model.value===current);
     if (!q && selected>0) rows.unshift(rows.splice(selected,1)[0]);
     list.innerHTML=!models.length ? messageCard() : !count ? '<div class="pick-empty"><b>没有找到匹配的模型</b><button class="link" data-reset>清空搜索</button></div>' : rows.join('');
     list.scrollTop=prevY;
-    $('#reasonBar').hidden=!reasons.length;
-    reason.innerHTML=reasons.map(o=>'<button data-value="'+safe(o.value)+'" aria-pressed="'+(o.value===strength)+'" title="'+safe(o.description||o.name||o.value)+'"'+blocked+'>'+safe(reasonName(o))+'</button>').join('');
-    reason.scrollLeft=prevX;
+    const effortInfo = typeof Plugins !== 'undefined' ? Plugins.resolveEffort() : { kind: 'none', steps: [] };
+    if (sliderPlugin && (effortInfo.kind === 'variant' || effortInfo.kind === 'config' || effortInfo.kind === 'locked')) {
+      $('#reasonBar').hidden = false;
+      reason.classList.add('prism-slider-host');
+      reason.innerHTML = Plugins.buildSliderHtml(effortInfo, 'pickerEffort', !canSet());
+      Plugins.wireSlider(reason, effortInfo);
+    } else {
+      reason.classList.remove('prism-slider-host');
+      $('#reasonBar').hidden=!reasons.length;
+      reason.innerHTML=reasons.map(o=>'<button data-value="'+safe(o.value)+'" aria-pressed="'+(o.value===strength)+'" title="'+safe(o.description||o.name||o.value)+'"'+blocked+'>'+safe(reasonName(o))+'</button>').join('');
+      reason.scrollLeft=prevX;
+    }
     const key=focusGroup && ['value','pin','profileModel'].find(k=>focus.dataset[k]);
     if (key) {
       const replacement=$$('button',focusGroup).find(b=>b.dataset[key]===focus.dataset[key]);
@@ -263,10 +285,11 @@ const Picker = (() => {
       }
       set('model',b.dataset.value);
     };
-    $('#reasonList').onclick=e=>{const b=e.target.closest('button');if(b && !b.disabled)set('reasoning_effort',b.dataset.value);};
+    $('#reasonList').onclick=e=>{const b=e.target.closest('button[data-value]');if(b && !b.disabled && !b.dataset.stepValue)set('reasoning_effort',b.dataset.value);};
   }
   function refresh() {
     drawModels(); drawEngines();
+    if (typeof Plugins !== 'undefined') Plugins.refreshAll(true);
     const active=signingIn();
     $('#btnLogin').disabled=active;
     $('#btnRetry').disabled=active;

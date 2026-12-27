@@ -44,6 +44,7 @@ public final class PrivilegeBroker {
     private String active = "none";
     private String summary = "尚未探测";
     private String lastProbeJson = "{}";
+    private String adbTarget = "";
 
     public PrivilegeBroker() { this(new ProcessRunner()); }
     public PrivilegeBroker(CommandRunner runner) {
@@ -56,6 +57,7 @@ public final class PrivilegeBroker {
     public boolean isRootAvailable() { return root; }
     public boolean isShizukuAvailable() { return shizuku; }
     public boolean isAdbAvailable() { return adb; }
+    public String getAdbTarget() { return adbTarget; }
 
     public boolean setPreferred(String mode) {
         String m = mode == null ? "auto" : mode.trim().toLowerCase();
@@ -111,13 +113,78 @@ public final class PrivilegeBroker {
             o.put("root", root);
             o.put("shizuku", shizuku);
             o.put("adb", adb);
+            o.put("adbTarget", adbTarget);
             o.put("summary", summary);
             lastProbeJson = o.toString();
         } catch (Throwable ignored) { lastProbeJson = "{}"; }
         return lastProbeJson;
     }
 
-    public String probeJson() { return lastProbeJson; }
+    public String probeJson() {
+        try {
+            JSONObject o = new JSONObject(lastProbeJson);
+            o.put("adbTarget", adbTarget);
+            return o.toString();
+        } catch (Throwable ignored) { return lastProbeJson; }
+    }
+
+    private static boolean validLoopbackTarget(String hostPort) {
+        if (hostPort == null || !hostPort.matches("^(127\\.0\\.0\\.1|localhost):[0-9]{2,5}$")) return false;
+        try {
+            int port = Integer.parseInt(hostPort.substring(hostPort.lastIndexOf(':') + 1));
+            return port > 0 && port <= 65535;
+        } catch (Exception ignored) { return false; }
+    }
+
+    private static String jsonResult(boolean ok, String extraName, String extraValue, String output, String error) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("ok", ok);
+            if (extraName != null) o.put(extraName, extraValue == null ? "" : extraValue);
+            o.put("output", output == null ? "" : output);
+            o.put("error", error == null ? "" : error);
+            return o.toString();
+        } catch (Throwable ignored) { return ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"failed\"}"; }
+    }
+
+    public String adbPair(String hostPort, String code) {
+        if (!validLoopbackTarget(hostPort)) return jsonResult(false, null, "", "", "只允许 127.0.0.1 或 localhost 的无线 ADB 配对地址");
+        if (code == null || !code.matches("^[0-9]{6}$")) return jsonResult(false, null, "", "", "配对码必须是 6 位数字");
+        ExecResult r = exec(new String[]{"adb", "pair", hostPort, code}, 10000);
+        return jsonResult(r.ok(), null, "", (r.stdout + (r.stderr.isEmpty() ? "" : r.stderr)).trim(),
+                r.ok() ? "" : (r.stderr.isEmpty() ? "adb pair 失败" : r.stderr.trim()));
+    }
+
+    public String adbConnect(String hostPort) {
+        if (!validLoopbackTarget(hostPort)) return jsonResult(false, "adbTarget", adbTarget, "", "只允许 127.0.0.1 或 localhost 的无线 ADB 地址");
+        ExecResult r = exec(new String[]{"adb", "connect", hostPort}, 10000);
+        String output = (r.stdout + (r.stderr.isEmpty() ? "" : r.stderr)).trim();
+        if (r.ok()) { adbTarget = hostPort; adb = true; }
+        return jsonResult(r.ok(), "adbTarget", adbTarget, output,
+                r.ok() ? "" : (r.stderr.isEmpty() ? "adb connect 失败" : r.stderr.trim()));
+    }
+
+    private static String shellQuote(String s) {
+        if (s == null) return "''";
+        return "'" + s.replace("'", "'\\''") + "'";
+    }
+
+    /** Build the argv for the active privilege tier; all arguments are single-quote escaped. */
+    public String[] launchCoreCommand(String apkPath, String pkg) {
+        if (active == null || "none".equals(active)) return null;
+        if (apkPath == null || apkPath.isEmpty() || pkg == null || pkg.isEmpty()) return null;
+        String command = "exec /system/bin/app_process -Djava.class.path=" + shellQuote(apkPath)
+                + " /system/bin com.codexmobile.terminalapp.MossVirtualScreenCore --launch --port 0 --package "
+                + shellQuote(pkg);
+        if ("root".equals(active)) return new String[]{"su", "-c", command};
+        if ("shizuku".equals(active)) return new String[]{"rish", "-c", command};
+        if ("adb".equals(active)) {
+            if (adbTarget != null && !adbTarget.isEmpty())
+                return new String[]{"adb", "-s", adbTarget, "shell", command};
+            return new String[]{"adb", "shell", command};
+        }
+        return null;
+    }
 
     private boolean available(String mode) {
         if ("root".equals(mode)) return root;

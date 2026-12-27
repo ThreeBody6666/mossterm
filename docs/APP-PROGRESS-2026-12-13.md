@@ -1,6 +1,6 @@
-# MossTerm（原 Codex Mobile）开发与测试记录（更新至 0.9.1 正式版）
+# MossTerm（原 Codex Mobile）开发与测试记录（更新至 0.9.2 正式版）
 
-最新正式版为 **MossTerm 0.9.1（vc105）**（额度递归解析修复、首次安装百分比环形动效、`Antigravity` 恢复原名与 `--lite` 4.3MB 轻量包，见 6.22）。0.9.0 见 6.21，0.8.0 见 6.20，0.7.0 见 6.19。初次使用请看[上手指南与检查表](QUICKSTART-v94.md)。
+最新正式版为 **MossTerm 0.9.2（vc106）**（扩展插件中心、Codex 官方风推理强度、Antigravity 思考强度滑条插件、顶栏额度液位胶囊、黑曜棱镜主题与特权 `app_process` 虚拟屏重构，见 6.23）。0.9.1 见 6.22，0.9.0 见 6.21，0.8.0 见 6.20。初次使用请看[上手指南与检查表](QUICKSTART-v94.md)。
 
 ## 1. 目标
 
@@ -382,6 +382,20 @@ Android 15 x86_64 专用模拟器的初版独立包 `uicheck94` 上，浅色和�
 - **首次安装 Ubuntu 运行时百分比动效**（`src/CodexShellXX.java` + `src/www/index.html`/`app.css`/`app.js`）：`ensureRuntime()` 每 500ms 推送 `acp_install` 进度与阶段（解析 `progress=` 或平滑渐进估算），前端展示 SVG 环形进度、`0% → 100%` 大号数字、阶段条与「先用纯聊天 / 后台安装」入口，就绪自动收起。
 - **恢复引擎原名 `Antigravity`**：全局将“反重力”改回原名 `Antigravity`（蜂巢仍兼容 `@反重力` 别名），并优化 320–410px 窄屏顶栏间距使 `Codex | Antigravity` 零重叠。
 - **`--lite` 轻量升级包**：`tools/repack.js --lite` 省略 227MB 的 `rootfs-arm64.tar.xz`，生成 **4.28 MB** 升级包 `MossTerm-0.9.1-lite.apk`（SHA-256 `f6298ce8…cbb6`），完整包 `MossTerm-0.9.1.apk`（242,905,030 字节，SHA-256 `ccc33ffe…5544`）。全量 16 组回归（含 Full 27 + Lite 26 包校验）共 **1,581 项断言全通（0 失败、0 跳过）**。
+
+### 6.23 MossTerm v0.9.2（vc106）插件中心、思考强度双形态、额度液位、黑曜棱镜主题与特权虚拟屏重构（2026-12-27）
+
+与本机 DSH 队友并行完成 4 项重点升级（纯 MIT 原创实现，新增 `NOTICE` 致谢 `DSH-APP/DSHA` 等 MIT 开源参考，无 GPL 代码）：
+
+- **特权 `app_process` 虚拟屏核心 + 无线 ADB 配对**（`src/MossVirtualScreenCore.java` + `src/PrivilegeBroker.java` + `src/VirtualScreenController.java` + `src/CodexShellXX.java`）：参考 `DSH-APP/DSHA`（MIT）架构，新增独立特权进程入口 `MossVirtualScreenCore`（`setsid app_process` 拉起、`com.android.shell` 上下文、`SUPPORTS_TOUCH`/`OWN_FOCUS`/`DESTROY_CONTENT_ON_REMOVAL` 及按权限启用 `TRUSTED`、`InputManager` 反射直注自动降级 `input -d`、30fps `ImageReader` 增量帧、`127.0.0.1` 一次性 Token 与 60s 心跳防残留看门狗）；`PrivilegeBroker` 新增严格限 `127.0.0.1/localhost` 的 `adbPair`/`adbConnect` 与三档 `launchCoreCommand`；`VirtualScreenController` 无特权时自动回退进程内自测，新增 `listLaunchableApps()`；新增 20 项 `VirtualScreenTest` 断言（原生单测升至 **430 PASS**）。
+- **全新虚拟屏机身居中控制台 UI**（`src/www/vscreen.css` + `src/www/vscreen.js` + `src/www/index.html`）：首屏突出圆角虚拟手机机身（支持竖/横屏切换、点按+拖动滑动穿透与触控波纹、自动刷新），底部三标签折叠「通道与配对（内置无线 ADB 表单）」「应用与输入（快捷启动芯片）」「安全与审计」。
+- **扩展插件中心、思考强度双形态与黑曜棱镜主题**（`src/www/plugins.js` + `src/www/plugins.css` + `src/www/picker.js` + `src/www/workbench.js`）：
+  - **Codex 引擎**：输入框旁常驻推理强度胶囊，点击弹出 Codex 官方风格分档卡片（Low / Medium / High / Extra High）。
+  - **Antigravity 引擎**：内置可自由开关的「思考强度滑条」插件，自动聚合多档变体为单行并渲染触感棱镜刻度滑条（Orchestrator 自动切锁定晶条），关闭后零侵入还原原生列表。
+  - **顶栏额度液位胶囊**：主界面顶栏常驻迷你液位胶囊，点按弹出快览卡并联动模型列表右侧余量角标。
+  - **黑曜棱镜（Obsidian Prism）光学主题**：在「外观与输入」与「插件中心」同步提供，支持浅色水晶与深色黑曜双模式，零 `backdrop-filter` 模糊卡顿。
+- **构建与全量回归**：轻量包 `MossTerm-0.9.2-lite.apk`（4,509,693 字节，SHA-256 `706969e3…34a48`）、完整包 `MossTerm-0.9.2.apk`（242,929,741 字节，SHA-256 `19313fd6…47b05`）、演示页 `MossTerm-0.9.2-demo.html`（563,258 字节）。全量 17 组回归（含 Full 29 + Lite 28 + 新增 `tools/test-plugins.js` 15 项 + `test-native.sh` 430 项 + `test-ui.js` 106 项）共 **1,620 项断言全通（0 失败、0 跳过）**。
+- **未验证**：真机在 Root / Shizuku / 无线 ADB 环境下拉起 `MossVirtualScreenCore` 的实际跨应用投屏与 `InputManager` 注入表现，及真实 Antigravity / Codex 联网账号下额度液位刷新。
 
 ## 7. 测试
 

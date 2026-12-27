@@ -1,0 +1,14 @@
+MossTerm
+
+MossTerm is released under the MIT License (see LICENSE).
+
+This project is an original implementation. Its privileged app_process virtual-screen
+architecture and some interaction ideas were inspired by the following MIT-licensed
+projects:
+
+- DSH-APP/DSHA (MIT)
+- LLYSH-HANNARI/antigravity-Codex-Claude-effort-slider (MIT)
+- ATtacK030130/antigrative-dashboard (MIT)
+
+These projects are acknowledged as architecture and interaction references only. No
+GPL-licensed code is included in this repository or its distributed binaries.

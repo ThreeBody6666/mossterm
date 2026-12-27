@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="picker.css">
   <link rel="stylesheet" href="hive.css">
   <link rel="stylesheet" href="vscreen.css">
+  <link rel="stylesheet" href="plugins.css">
 </head>
 <body>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -68,6 +69,7 @@
       <span class="brand-text"><span class="engine-pair"><span id="engName">Codex</span><span id="engOther" hidden></span></span><small id="projectTitle" hidden></small></span><svg><use href="#i-down"/></svg>
     </button>
     <div class="spacer"></div>
+    <button class="quota-pill" id="btnQuotaPill" aria-label="查看官方额度" aria-haspopup="dialog" aria-controls="quotaSheet" hidden><span class="quota-vial" aria-hidden="true"><span class="quota-vial-fill" id="quotaVialFill"></span></span><span id="quotaPillText">额度</span></button>
     <button class="icon" id="btnTools" aria-label="全部功能"><svg><use href="#i-grid"/></svg></button>
     <button class="icon" id="btnTerm" aria-label="打开终端"><svg><use href="#i-term"/></svg></button>
     <button class="icon" id="btnNew" aria-label="新对话"><svg><use href="#i-new"/></svg></button>
@@ -116,6 +118,7 @@
       <div class="controls">
         <button class="icon" id="btnAdd" aria-label="添加附件与工具"><svg><use href="#i-add"/></svg></button>
         <button class="model" id="btnModel" aria-label="模型与推理强度" aria-controls="modelPicker" aria-haspopup="dialog"><span id="modelLabel">模型</span><svg><use href="#i-down"/></svg></button>
+        <button class="effort-btn" id="btnEffort" aria-label="思考强度" aria-controls="effortSheet" aria-haspopup="dialog" hidden><i class="effort-dot" aria-hidden="true"></i><span id="effortPillLabel">中</span></button>
         <button class="state" id="btnState" aria-label="引擎状态"><i class="dot"></i><span id="engineStatus" role="status">启动中</span></button>
         <button class="icon" id="btnMic" aria-label="语音输入" hidden><svg><use href="#i-mic"/></svg></button>
         <button class="send icon" id="btnSend" aria-label="发送" disabled><svg><use href="#i-up"/></svg></button>
@@ -182,6 +185,7 @@
     <button class="row" id="engineSelect"><svg><use href="#i-run"/></svg>对话引擎<span id="engineValue">Codex</span><svg><use href="#i-right"/></svg></button>
     <button class="row" id="btnHive"><svg><use href="#i-grid"/></svg>蜂巢群聊<span id="hiveSummary">Codex + Antigravity 协作</span><svg><use href="#i-right"/></svg></button>
     <button class="row" id="btnVscreen"><svg><use href="#i-term"/></svg>虚拟屏控机<span id="vscreenSummary">未启用</span><svg><use href="#i-right"/></svg></button>
+    <button class="row" id="btnPlugins"><svg><use href="#i-grid"/></svg>扩展插件<span id="pluginsSummary">已启用 2/3</span><svg><use href="#i-right"/></svg></button>
     <button class="row" id="btnChannels" hidden><svg><use href="#i-model"/></svg>模型渠道<span id="activeChannel"></span><svg><use href="#i-right"/></svg></button>
     <button class="row" id="btnRuntime" hidden><svg><use href="#i-run"/></svg>本机引擎<span id="runtimeSummary"></span><svg><use href="#i-right"/></svg></button>
     <button class="row" id="btnScope" hidden><svg><use href="#i-gear"/></svg>运行权限<span id="scopeSummary"></span><svg><use href="#i-right"/></svg></button>
@@ -266,17 +270,64 @@
     </div>
   </div>
 </section>
+<section id="quotaSheet" class="sheet panel picker quota-sheet" role="dialog" aria-modal="true" aria-labelledby="quotaSheetTitle" hidden>
+  <div class="pick-head">
+    <h2 id="quotaSheetTitle">官方额度</h2>
+    <span class="quota-sheet-plan" id="quotaSheetPlan" hidden></span>
+    <button class="icon" id="quotaSheetClose" aria-label="关闭额度"><svg><use href="#i-close"/></svg></button>
+  </div>
+  <div id="quotaSheetBody" class="quota-sheet-body"></div>
+  <div class="quota-sheet-foot">
+    <span class="note">额度液位由内置插件提供</span>
+    <button class="action" id="quotaSheetRefresh">刷新额度</button>
+  </div>
+</section>
+<section id="effortSheet" class="sheet panel picker effort-sheet" role="dialog" aria-modal="true" aria-labelledby="effortSheetTitle" hidden>
+  <div class="pick-head">
+    <h2 id="effortSheetTitle">思考强度</h2>
+    <button class="icon" id="effortSheetClose" aria-label="关闭思考强度"><svg><use href="#i-close"/></svg></button>
+  </div>
+  <div id="effortSheetBody"></div>
+  <div class="quota-sheet-foot" id="effortSheetFoot"></div>
+</section>
 <section class="panel work-panel vs-panel" id="vscreenPanel" role="dialog" aria-modal="true" aria-labelledby="vsTitle" hidden>
   <div class="vs-head">
     <button class="icon" id="vsClose" aria-label="返回"><svg><use href="#i-right"/></svg></button>
-    <h2 id="vsTitle">虚拟屏控机</h2>
+    <h2 id="vsTitle">虚拟屏</h2>
     <span class="vs-status" id="vsStatus" data-state="IDLE">空闲</span>
-    <button class="vs-estop" id="vsEstop">一键急停</button>
+    <button class="vs-orient" id="vsOrient" aria-pressed="false" title="切换竖屏或横屏">竖屏</button>
+    <button class="vs-estop" id="vsEstop">急停</button>
   </div>
   <div class="vs-body">
-    <div class="vs-card">
-      <div class="vs-row"><b>独立后台虚拟屏授权</b><button class="vs-toggle" id="vsEnable" aria-pressed="false">点击授权启用</button></div>
-      <div class="vs-note">仅操作独立创建的 VirtualDisplay（绝不触碰主屏）。支持 Root / Shizuku / 无线 ADB 三档探测，不自动提权。</div>
+    <div class="vs-telemetry">
+      <span class="vs-badge" id="vsTierBadge">通道：本机自测</span>
+      <span class="vs-badge" id="vsCoreBadge">进程内回退</span>
+      <span class="vs-budget" id="vsBudget">0/200 步</span>
+      <div class="vs-mode-line" id="vsModeNote"></div>
+    </div>
+    <div class="vs-hero">
+      <div class="vs-device" id="vsDevice" data-orient="portrait">
+        <div class="vs-notch" aria-hidden="true"></div>
+        <div class="vs-stage" id="vsStage" role="button" tabindex="0" aria-label="虚拟屏画面，点击或滑动可穿透操控"></div>
+      </div>
+      <div class="vs-controls">
+        <button class="primary" id="vsStart">启动</button>
+        <button id="vsStop" disabled>停止</button>
+        <button id="vsRefresh" disabled>刷新</button>
+        <button id="vsAutoRefresh" aria-pressed="false" disabled>自动</button>
+        <button id="vsBack" disabled>返回</button>
+        <button id="vsHome" disabled>桌面</button>
+        <button id="vsToHive">发给蜂巢</button>
+      </div>
+    </div>
+    <div class="vs-tabs" id="vsTabs" role="tablist" aria-label="虚拟屏配置面板">
+      <button role="tab" data-tab="channel" aria-selected="true">通道与配对</button>
+      <button role="tab" data-tab="apps" aria-selected="false">应用与输入</button>
+      <button role="tab" data-tab="safety" aria-selected="false">安全与审计</button>
+    </div>
+    <div class="vs-card" data-vs-pane="channel">
+      <div class="vs-row"><b>虚拟屏授权开关</b><button class="vs-toggle" id="vsEnable" aria-pressed="false">点击授权启用</button></div>
+      <div class="vs-note">优先通过 Root / Shizuku / 无线 ADB 拉起独立特权 app_process 核心；无特权时回退进程内自测，绝不触碰主屏幕。</div>
       <div class="vs-tiers" id="vsTiers" role="group" aria-label="权限通道">
         <button data-tier="auto" aria-pressed="true">自动</button>
         <button data-tier="root" aria-pressed="false">Root</button>
@@ -285,26 +336,30 @@
         <button id="vsProbe" type="button">检测权限</button>
       </div>
       <div class="vs-probe-grid" id="vsProbeGrid"></div>
-    </div>
-    <div class="vs-card">
-      <div class="vs-row"><b>虚拟屏实时画面</b><label class="vs-note"><input type="checkbox" id="vsTrusted" checked> 尝试特权虚拟屏 (API 34+)</label></div>
-      <div class="vs-note" id="vsModeNote"></div>
-      <div class="vs-stage" id="vsStage" role="button" tabindex="0" aria-label="虚拟屏画面，点击可穿透坐标"></div>
-      <div class="vs-controls">
-        <button class="primary" id="vsStart">启动虚拟屏</button>
-        <button id="vsRefresh" disabled>刷新画面</button>
-        <button id="vsBack" disabled>返回</button>
-        <button id="vsHome" disabled>桌面</button>
-        <button id="vsToHive">同步到蜂巢</button>
-        <button id="vsStop" disabled>停止</button>
+      <div class="vs-adb-box">
+        <div class="vs-row"><b>无线 ADB 直连（免 Root / 免电脑）</b></div>
+        <div class="vs-note">在系统「开发者选项 → 无线调试」查看本机端口与 6 位配对码，仅允许 127.0.0.1 本机回环。</div>
+        <div class="vs-adb-grid">
+          <input id="vsAdbHost" placeholder="127.0.0.1:端口" autocomplete="off">
+          <input id="vsAdbCode" placeholder="6位配对码" maxlength="6" inputmode="numeric" autocomplete="off">
+        </div>
+        <div class="vs-adb-actions">
+          <button id="vsAdbPair" type="button">无线配对</button>
+          <button id="vsAdbConnect" class="primary" type="button">连接端口</button>
+        </div>
       </div>
-      <div class="vs-inline"><input id="vsPkgInp" placeholder="包名（需在下方白名单内）" value="com.codexmobile.terminalapp"><button id="vsLaunch" disabled>投屏启动</button></div>
+      <label class="vs-note"><input type="checkbox" id="vsTrusted" checked> 尝试启用特权显示标志（SUPPORTS_TOUCH / TRUSTED）</label>
+    </div>
+    <div class="vs-card" data-vs-pane="apps" hidden>
+      <div class="vs-row"><b>快捷投屏启动</b><span class="vs-note">点选已允许的应用直接投屏到虚拟屏</span></div>
+      <div class="vs-app-chips" id="vsAppChips"></div>
+      <div class="vs-inline"><input id="vsPkgInp" placeholder="或输入包名（需在白名单内）" value="com.codexmobile.terminalapp"><button id="vsLaunch" disabled>投屏启动</button></div>
       <div class="vs-inline"><input id="vsTextInp" placeholder="向虚拟屏输入 ASCII 文本…"><button id="vsSendText" disabled>发送文本</button></div>
     </div>
-    <div class="vs-card">
-      <div class="vs-row"><b>包白名单与安全红线</b><button class="vs-toggle" id="vsSaveAllow">保存白名单</button></div>
+    <div class="vs-card" data-vs-pane="safety" hidden>
+      <div class="vs-row"><b>应用包白名单</b><button class="vs-toggle" id="vsSaveAllow">保存白名单</button></div>
       <div class="vs-inline"><input id="vsAllowlist" aria-label="允许操控的包名白名单" placeholder="用逗号分隔包名"></div>
-      <div class="vs-warn">安全红线：自动拦截系统设置、权限授予、应用安装器、支付/钱包等敏感界面；FLAG_SECURE 黑屏界面拒绝绕过；单次上限 200 步。</div>
+      <div class="vs-warn">安全红线：自动拦截系统设置、权限授予、应用安装器、支付/钱包等敏感界面；FLAG_SECURE 黑屏拒绝绕过；单次上限 200 步，60 秒失联看门狗自动释放。</div>
       <div class="vs-row"><b>操作审计日志</b></div>
       <div class="vs-audit" id="vsAudit"></div>
     </div>
@@ -351,6 +406,7 @@
 <script src="project.js"></script>
 <script src="workbench.js"></script>
 <script src="library.js"></script>
+<script src="plugins.js"></script>
 <script src="picker.js"></script>
 <script src="hive.js"></script>
 <script src="vscreen.js"></script>
