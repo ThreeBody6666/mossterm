@@ -1,0 +1,119 @@
+name: MossTerm CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend-playwright:
+    name: Frontend Tests & Demo Artifact
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Syntax check frontend scripts
+        run: |
+          for f in src/www/*.js; do
+            echo "Checking $f"
+            node --check "$f"
+          done
+
+      - name: Install Playwright Chromium (isolated outside repo)
+        run: |
+          mkdir -p /tmp/pw
+          npm --prefix /tmp/pw install --no-save playwright
+          /tmp/pw/node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Run Playwright & Node test suites
+        env:
+          NODE_PATH: /tmp/pw/node_modules
+        run: |
+          set +e
+          SUITES=(
+            tools/test-plugins.js
+            tools/test-vscreen.js
+            tools/test-engines.js
+            tools/test-hive.js
+            tools/test-motion.js
+            tools/test-insets.js
+            tools/test-appjs.js
+            tools/test-markdown.js
+            tools/test-bridge.js
+            tools/test-ui.js
+            tools/test-features.js
+            tools/test-workbench.js
+            tools/test-channels.js
+            tools/test-integration.js
+          )
+          FAILED=0
+          echo "### Frontend Test Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Suite | Result |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          for s in "${SUITES[@]}"; do
+            echo "=== Running $s ==="
+            if node "$s"; then
+              echo "| \`$s\` | PASS |" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "| \`$s\` | FAIL |" >> "$GITHUB_STEP_SUMMARY"
+              FAILED=1
+            fi
+          done
+          exit $FAILED
+
+      - name: Build offline demo HTML
+        run: |
+          mkdir -p out
+          node tools/make-demo.js out/MossTerm-demo.html
+          ls -lh out/MossTerm-demo.html
+
+      - name: Upload MossTerm-demo.html artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MossTerm-demo-html
+          path: out/MossTerm-demo.html
+          retention-days: 14
+
+  native-jvm:
+    name: Native JVM Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17 (compiles --release 8)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Locate android.jar & fetch org.json for full native suite
+        run: |
+          ANDROID_JAR=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/platforms" -name android.jar 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$ANDROID_JAR" ]; then
+            echo "ERROR: android.jar not found on runner"
+            exit 1
+          fi
+          echo "ANDROID_JAR=$ANDROID_JAR" >> "$GITHUB_ENV"
+          curl -fsSL "https://repo1.maven.org/maven2/org/json/json/20231013/json-20231013.jar" -o /tmp/org-json.jar
+          echo "ANDROID_JSON_JAR=/tmp/org-json.jar" >> "$GITHUB_ENV"
+          echo "Using ANDROID_JAR=$ANDROID_JAR"
+
+      - name: Run tools/test-native.sh
+        run: |
+          bash tools/test-native.sh
+          echo "### Native JVM Tests" >> "$GITHUB_STEP_SUMMARY"
+          echo "All suites in \`tools/test-native.sh\` passed (including ProtocolTest, HiveCoordinatorTest, VirtualScreenTest)." >> "$GITHUB_STEP_SUMMARY"

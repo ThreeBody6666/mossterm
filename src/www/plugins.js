@@ -1,8 +1,9 @@
 /* MossTerm Modular Plugin Center, Antigravity Effort Slider, Quota Vial,
- * Session Overview & In-App Update Checker.
+ * Session Overview, In-App Update Checker, Sandbox Preview & Schedules.
  * 100% original MIT code — zero overhead when a plugin is toggled off. */
 const Plugins = (() => {
   const KEY = 'mossterm.plugins.v1';
+  const SCHED_KEY = 'mossterm.schedules.v1';
   const REPO_API = 'https://api.github.com/repos/ThreeBody6666/mossterm/releases/latest';
   const REPO_RELEASES_URL = 'https://github.com/ThreeBody6666/mossterm/releases';
   const CATALOG = [
@@ -34,6 +35,20 @@ const Plugins = (() => {
       defaultOn: true,
       desc: '汇总当前对话的产出代码块、涉及文件路径、工具执行记录与改动审查入口，一键回跳对应消息。',
     },
+    {
+      id: 'sandboxPreview',
+      name: 'HTML / SVG 沙盒预览',
+      scope: '预览插件',
+      defaultOn: false,
+      desc: '为回答中的 HTML / SVG 代码块挂载一键「预览」按钮，在严格隔离沙盒（零外网、零权限桥接）内渲染图表与网页片段；关闭零侵入。',
+    },
+    {
+      id: 'schedules',
+      name: '定时自动化任务',
+      scope: '自动化插件',
+      defaultOn: false,
+      desc: '在设置页增加定时任务入口，支持周期触发常用指令（前台运行时自动执行）或随时一键手动触发；关闭立即停表零开销。',
+    },
   ];
 
   const TIER_ORDER = ['minimal', 'none', 'low', 'medium', 'auto', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
@@ -56,6 +71,9 @@ const Plugins = (() => {
   let flags = loadFlags();
   let optimisticVal = '';
   const updateState = { checking: false, data: null, error: '', checkedAt: 0 };
+  const sandboxState = { kind: 'html', code: '', dark: false, observer: null, raf: 0 };
+  let schedules = loadSchedules();
+  let schedTimer = 0;
 
   function loadFlags() {
     const out = {};
@@ -71,6 +89,17 @@ const Plugins = (() => {
 
   function saveFlags() {
     try { storage.setItem(KEY, JSON.stringify(flags)); } catch (_) {}
+  }
+
+  function loadSchedules() {
+    try {
+      const raw = JSON.parse(storage.getItem(SCHED_KEY) || '[]');
+      return Array.isArray(raw) ? raw.filter(x => x && typeof x.prompt === 'string' && x.prompt.trim()) : [];
+    } catch (_) { return []; }
+  }
+
+  function saveSchedules() {
+    try { storage.setItem(SCHED_KEY, JSON.stringify(schedules)); } catch (_) {}
   }
 
   function isEnabled(id) {
@@ -89,6 +118,8 @@ const Plugins = (() => {
     if (id === 'prismTheme' && typeof Workbench !== 'undefined' && typeof Workbench.setTone === 'function') {
       Workbench.setTone(on ? 'prism' : 'forest');
     }
+    if (id === 'sandboxPreview') syncSandboxObserver();
+    if (id === 'schedules') syncScheduleTimer();
     refreshAll();
   }
 
@@ -114,6 +145,15 @@ const Plugins = (() => {
       if (ovSub && !ovBtn.hidden) {
         const stats = collectOverview();
         ovSub.textContent = stats.turns ? `${stats.turns} 轮 · ${stats.files.length} 文件 · ${stats.blocks.length} 代码块` : '当前对话暂无记录';
+      }
+    }
+    const scBtn = $('#btnSchedules');
+    if (scBtn) {
+      scBtn.hidden = !isEnabled('schedules');
+      const scSub = $('#schedulesSummary');
+      if (scSub && !scBtn.hidden) {
+        const activeCount = schedules.filter(s => s.enabled).length;
+        scSub.textContent = schedules.length ? `${activeCount}/${schedules.length} 项启用` : '暂无定时任务';
       }
     }
     const upSub = $('#updateCheckSummary');
@@ -183,10 +223,6 @@ const Plugins = (() => {
     return rawDesc || metaDesc || '';
   }
 
-  /**
-   * For Antigravity with effortSlider plugin ON, collapse multi-tier model variants
-   * (e.g. "Gemini Neon (Low/Medium/High/XHigh/Ultra/Persistent)") into clean base-model rows.
-   */
   function groupAntigravityModels(models, currentValue) {
     if (!Array.isArray(models) || !models.length) return { items: [], activeGroup: null };
     const byBase = new Map();
@@ -569,7 +605,7 @@ const Plugins = (() => {
     return { rem, cls: rem <= 10 ? 'low' : rem <= 30 ? 'warn' : 'ok' };
   }
 
-  /* ===== Session Overview Panel (MIT Original — files, blocks, tools summary) ===== */
+  /* ===== Session Overview Panel (MIT Original) ===== */
   const FILE_PATH_RE = /(?:^|[\s`"'(（\[])((?:src|tools|docs|app|lib|pkg|cmd|tests?)\/[A-Za-z0-9_.\-\/]+\.[A-Za-z0-9]{1,8}|[A-Za-z0-9_.-]+\.(?:java|js|mjs|ts|tsx|css|html|json|md|py|sh|kt|go|rs|xml|yml|yaml|toml))(?=$|[\s`"')）\].,:;!?])/g;
   const CODE_BLOCK_RE = /```([A-Za-z0-9_+-]*)\n([\s\S]*?)```/g;
 
@@ -838,6 +874,233 @@ const Plugins = (() => {
     `;
   }
 
+  /* ===== Sandbox HTML / SVG Preview Plugin (Opt-in MIT, Strict CSP, Zero Network) ===== */
+  const SANDBOX_CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:;">`;
+
+  function detectPreviewableBlock(block) {
+    if (!block) return null;
+    const codeEl = block.querySelector('pre code, code');
+    const raw = (codeEl?.textContent || '').trim();
+    if (!raw) return null;
+    const bar = block.querySelector('.bar');
+    const langNode = bar ? (bar.querySelector('span, b') || bar.firstChild) : null;
+    const langText = ((langNode?.textContent || '') + ' ' + (codeEl?.className || '')).toLowerCase();
+    const isSvg = /^<svg\b/i.test(raw) || /\bsvg\b/.test(langText);
+    const isHtml = /^(?:<!doctype\s+html|<html\b|<body\b|<div\b|<canvas\b|<style\b)/i.test(raw) || /\bhtml?\b/.test(langText);
+    if (!isSvg && !isHtml) return null;
+    return { kind: isSvg ? 'svg' : 'html', code: raw };
+  }
+
+  function buildSandboxSrcdoc(kind, code, dark) {
+    const bg = dark ? '#0d111a' : '#ffffff';
+    const fg = dark ? '#e6ecff' : '#141824';
+    if (kind === 'svg' && !/<html\b/i.test(code)) {
+      return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${SANDBOX_CSP}<style>html,body{margin:0;height:100%;display:grid;place-items:center;background:${bg};color:${fg}}svg{max-width:100%;max-height:100%;height:auto}</style></head><body>${code}</body></html>`;
+    }
+    if (/<head\b[^>]*>/i.test(code)) {
+      return code.replace(/<head\b[^>]*>/i, m => `${m}${SANDBOX_CSP}`);
+    }
+    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${SANDBOX_CSP}<style>body{margin:12px;font-family:system-ui,sans-serif;background:${bg};color:${fg}}</style></head><body>${code}</body></html>`;
+  }
+
+  function openSandbox(kind, code) {
+    ensureAuxSheets();
+    sandboxState.kind = kind === 'svg' ? 'svg' : 'html';
+    sandboxState.code = String(code || '');
+    sandboxState.dark = document.documentElement?.dataset?.theme === 'dark';
+    showPanel('sandboxSheet');
+    renderSandboxSheet();
+  }
+
+  function renderSandboxSheet() {
+    if (panel !== 'sandboxSheet') return;
+    const title = $('#sandboxSheetTitle');
+    const frame = $('#sandboxFrame');
+    const themeBtn = $('#sandboxToggleTheme');
+    if (title) title.textContent = sandboxState.kind === 'svg' ? 'SVG 沙盒预览' : 'HTML 沙盒预览';
+    if (themeBtn) themeBtn.textContent = sandboxState.dark ? '浅色画布' : '深色画布';
+    if (frame) {
+      frame.dataset.dark = String(sandboxState.dark);
+      frame.setAttribute('srcdoc', buildSandboxSrcdoc(sandboxState.kind, sandboxState.code, sandboxState.dark));
+    }
+  }
+
+  function scanSandboxBlocks() {
+    if (!isEnabled('sandboxPreview')) {
+      document.querySelectorAll('.sandbox-open-btn').forEach(b => b.remove());
+      return;
+    }
+    const feed = document.querySelector('.feed');
+    if (!feed) return;
+    feed.querySelectorAll('.code').forEach(block => {
+      const bar = block.querySelector('.bar');
+      if (!bar || bar.querySelector('.sandbox-open-btn')) return;
+      const info = detectPreviewableBlock(block);
+      if (!info) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sandbox-open-btn';
+      btn.textContent = '预览';
+      btn.onclick = e => {
+        e.stopPropagation();
+        const latest = detectPreviewableBlock(block) || info;
+        openSandbox(latest.kind, latest.code);
+      };
+      bar.appendChild(btn);
+    });
+  }
+
+  function syncSandboxObserver() {
+    if (sandboxState.observer) {
+      sandboxState.observer.disconnect();
+      sandboxState.observer = null;
+    }
+    if (!isEnabled('sandboxPreview')) {
+      scanSandboxBlocks();
+      return;
+    }
+    scanSandboxBlocks();
+    const feed = document.querySelector('.feed');
+    if (!feed || typeof MutationObserver === 'undefined') return;
+    sandboxState.observer = new MutationObserver(() => {
+      if (sandboxState.raf) return;
+      sandboxState.raf = requestAnimationFrame(() => {
+        sandboxState.raf = 0;
+        scanSandboxBlocks();
+      });
+    });
+    sandboxState.observer.observe(feed, { childList: true, subtree: true });
+  }
+
+  /* ===== Schedules Automation Plugin (Opt-in MIT, Foreground Timer + Manual Trigger) ===== */
+  function addSchedule(title, prompt, intervalMin) {
+    const cleanPrompt = String(prompt || '').trim();
+    if (!cleanPrompt) return null;
+    const mins = Math.max(1, Math.min(1440, Number(intervalMin) || 30));
+    const item = {
+      id: 'sc_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+      title: String(title || '').trim() || cleanPrompt.slice(0, 18),
+      prompt: cleanPrompt,
+      intervalMin: mins,
+      enabled: true,
+      lastRunAt: 0,
+    };
+    schedules.unshift(item);
+    saveSchedules();
+    syncScheduleTimer();
+    renderSummary();
+    renderSchedulesSheet();
+    return item;
+  }
+
+  function runScheduleTask(id, auto = false) {
+    const task = schedules.find(s => s.id === id);
+    if (!task) return false;
+    const inp = $('#inp');
+    const send = $('#btnSend');
+    if (!inp) return false;
+    if (auto && (ACP.phase !== 'ready' || state?.streaming || (send && send.disabled && !inp.value))) return false;
+    task.lastRunAt = Date.now();
+    saveSchedules();
+    if (!auto && panel === 'schedulesSheet') closePanel();
+    inp.value = task.prompt;
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    if (send && !send.disabled) {
+      send.click();
+      if (typeof toast === 'function') toast((auto ? '定时触发：' : '已执行任务：') + task.title);
+    } else if (!auto && typeof toast === 'function') {
+      toast('已填入任务指令，请确认后发送');
+    }
+    renderSummary();
+    return true;
+  }
+
+  function syncScheduleTimer() {
+    if (schedTimer) { clearInterval(schedTimer); schedTimer = 0; }
+    if (!isEnabled('schedules') || !schedules.some(s => s.enabled)) return;
+    schedTimer = setInterval(() => {
+      if (!isEnabled('schedules')) return syncScheduleTimer();
+      const now = Date.now();
+      for (const s of schedules) {
+        if (!s.enabled) continue;
+        const due = !s.lastRunAt || (now - s.lastRunAt >= s.intervalMin * 60 * 1000);
+        if (due && runScheduleTask(s.id, true)) break;
+      }
+    }, 30000);
+  }
+
+  function openSchedules() {
+    ensureAuxSheets();
+    showPanel('schedulesSheet');
+    renderSchedulesSheet();
+  }
+
+  function renderSchedulesSheet() {
+    if (panel !== 'schedulesSheet') return;
+    const body = $('#schedulesSheetBody');
+    if (!body) return;
+    const listHtml = schedules.length
+      ? schedules.map(s => {
+          const clock = formatClock(s.lastRunAt);
+          return `<div class="sched-item" data-sched-id="${esc(s.id)}">
+            <div class="sched-item-head">
+              <b>${esc(s.title)}</b>
+              <span class="upd-badge">${s.enabled ? `每 ${s.intervalMin} 分钟` : '已暂停'}</span>
+            </div>
+            <p>${esc(s.prompt)}</p>
+            <div class="note">${clock ? `上次运行 ${clock}` : '尚未运行'}</div>
+            <div class="sched-item-actions">
+              <button type="button" class="primary" data-sched-run="${esc(s.id)}">立即运行</button>
+              <button type="button" data-sched-toggle="${esc(s.id)}">${s.enabled ? '暂停' : '启用'}</button>
+              <button type="button" class="danger" data-sched-del="${esc(s.id)}">删除</button>
+            </div>
+          </div>`;
+        }).join('')
+      : '<div class="note">暂无定时任务，可在上方添加常用巡检指令（如定期检查 git status 或构建状态）。</div>';
+    body.innerHTML = `
+      <div class="sched-form">
+        <div class="sched-row">
+          <input id="schedTitleInp" placeholder="任务名称（可选）" autocomplete="off">
+          <select id="schedIntervalSel" aria-label="执行间隔">
+            <option value="5">每 5 分钟</option>
+            <option value="15">每 15 分钟</option>
+            <option value="30" selected>每 30 分钟</option>
+            <option value="60">每 60 分钟</option>
+          </select>
+        </div>
+        <div class="sched-row">
+          <input id="schedPromptInp" placeholder="输入要自动发送的指令…" autocomplete="off">
+          <button type="button" class="action" id="schedAddBtn">添加</button>
+        </div>
+        <div class="note">定时任务在应用前台运行时自动触发，也可随时点「立即运行」手动发送。</div>
+      </div>
+      ${listHtml}
+    `;
+    const addBtn = $('#schedAddBtn');
+    if (addBtn) addBtn.onclick = () => {
+      const t = ($('#schedTitleInp')?.value || '').trim();
+      const p = ($('#schedPromptInp')?.value || '').trim();
+      const mins = Number($('#schedIntervalSel')?.value || 30);
+      if (!p) return typeof toast === 'function' && toast('请输入指令内容');
+      addSchedule(t, p, mins);
+    };
+    body.onclick = e => {
+      const run = e.target.closest('[data-sched-run]');
+      if (run) return runScheduleTask(run.dataset.schedRun, false);
+      const tog = e.target.closest('[data-sched-toggle]');
+      if (tog) {
+        const s = schedules.find(x => x.id === tog.dataset.schedToggle);
+        if (s) { s.enabled = !s.enabled; saveSchedules(); syncScheduleTimer(); renderSummary(); renderSchedulesSheet(); }
+        return;
+      }
+      const del = e.target.closest('[data-sched-del]');
+      if (del) {
+        schedules = schedules.filter(x => x.id !== del.dataset.schedDel);
+        saveSchedules(); syncScheduleTimer(); renderSummary(); renderSchedulesSheet();
+      }
+    };
+  }
+
   function ensureAuxSheets() {
     if (!$('#overviewSheet')) {
       const ov = document.createElement('section');
@@ -882,6 +1145,50 @@ const Plugins = (() => {
       $('#updateSheetClose').onclick = closePanel;
       $('#updateCheckNow').onclick = checkUpdates;
     }
+    if (!$('#sandboxSheet')) {
+      const sb = document.createElement('section');
+      sb.id = 'sandboxSheet';
+      sb.className = 'sheet panel picker moss-aux-sheet';
+      sb.setAttribute('role', 'dialog');
+      sb.setAttribute('aria-modal', 'true');
+      sb.setAttribute('aria-labelledby', 'sandboxSheetTitle');
+      sb.hidden = true;
+      sb.innerHTML = `
+        <div class="pick-head">
+          <h2 id="sandboxSheetTitle">沙盒预览</h2>
+          <button class="effort-head-link" id="sandboxToggleTheme" type="button">深色画布</button>
+          <button class="icon" id="sandboxSheetClose" aria-label="关闭沙盒预览">${icon('close')}</button>
+        </div>
+        <iframe id="sandboxFrame" class="sandbox-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="代码沙盒预览"></iframe>
+        <div class="effort-sheet-foot">隔离沙盒运行（禁止外网请求与原生桥接访问）</div>
+      `;
+      document.body.appendChild(sb);
+      $('#sandboxSheetClose').onclick = closePanel;
+      $('#sandboxToggleTheme').onclick = () => {
+        sandboxState.dark = !sandboxState.dark;
+        renderSandboxSheet();
+      };
+    }
+    if (!$('#schedulesSheet')) {
+      const sc = document.createElement('section');
+      sc.id = 'schedulesSheet';
+      sc.className = 'sheet panel picker moss-aux-sheet';
+      sc.setAttribute('role', 'dialog');
+      sc.setAttribute('aria-modal', 'true');
+      sc.setAttribute('aria-labelledby', 'schedulesSheetTitle');
+      sc.hidden = true;
+      sc.innerHTML = `
+        <div class="pick-head">
+          <h2 id="schedulesSheetTitle">定时自动化任务</h2>
+          <button class="effort-head-link" id="schedulesHeadPlugins" type="button">插件</button>
+          <button class="icon" id="schedulesSheetClose" aria-label="关闭定时任务">${icon('close')}</button>
+        </div>
+        <div id="schedulesSheetBody" class="moss-aux-body"></div>
+      `;
+      document.body.appendChild(sc);
+      $('#schedulesSheetClose').onclick = closePanel;
+      $('#schedulesHeadPlugins').onclick = () => open();
+    }
   }
 
   function injectAuxControls() {
@@ -906,13 +1213,23 @@ const Plugins = (() => {
         ovRow.onclick = openOverview;
         plRow.insertAdjacentElement('afterend', ovRow);
       }
+      if (!$('#btnSchedules')) {
+        const scRow = document.createElement('button');
+        scRow.className = 'row';
+        scRow.id = 'btnSchedules';
+        scRow.hidden = !isEnabled('schedules');
+        scRow.innerHTML = `${icon('run')}定时任务<span id="schedulesSummary"></span>${icon('right')}`;
+        scRow.onclick = openSchedules;
+        const anchor = $('#btnOverview') || plRow;
+        anchor.insertAdjacentElement('afterend', scRow);
+      }
       if (!$('#btnUpdateCheck')) {
         const upRow = document.createElement('button');
         upRow.className = 'row';
         upRow.id = 'btnUpdateCheck';
         upRow.innerHTML = `${icon('run')}检查更新<span id="updateCheckSummary">检查新版本</span>${icon('right')}`;
         upRow.onclick = openUpdater;
-        const anchor = $('#btnOverview') || plRow;
+        const anchor = $('#btnSchedules') || $('#btnOverview') || plRow;
         anchor.insertAdjacentElement('afterend', upRow);
       }
     }
@@ -927,6 +1244,7 @@ const Plugins = (() => {
     if (panel === 'effortSheet') renderEffortSheet();
     if (panel === 'overviewSheet') renderOverviewSheet();
     if (panel === 'updateSheet') renderUpdateSheet();
+    if (panel === 'schedulesSheet') renderSchedulesSheet();
     if (!fromPicker && typeof Picker !== 'undefined' && panel === 'modelPicker') Picker.refresh();
   }
 
@@ -934,6 +1252,8 @@ const Plugins = (() => {
     syncToneFromPrefs(document.documentElement?.dataset?.tone || 'forest');
     injectAuxControls();
     ensureAuxSheets();
+    syncSandboxObserver();
+    syncScheduleTimer();
     const qPill = $('#btnQuotaPill');
     if (qPill) qPill.onclick = openQuotaSheet;
     const qClose = $('#quotaSheetClose');
@@ -956,6 +1276,8 @@ const Plugins = (() => {
     renderQuotaPill, openQuotaSheet, renderQuotaSheet, matchModelQuota,
     collectOverview, openOverview, renderOverviewSheet,
     compareSemver, checkUpdates, openUpdater, renderUpdateSheet,
+    scanSandboxBlocks, openSandbox, buildSandboxSrcdoc,
+    addSchedule, runScheduleTask, openSchedules, renderSchedulesSheet,
     refreshAll, bind,
   };
 })();

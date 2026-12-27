@@ -1,5 +1,5 @@
 /* MossTerm Plugin Center, Obsidian Prism Optical Theme, Quota Vial, Effort Slider,
- * Session Overview & In-App Update Checker.
+ * Session Overview, In-App Update Checker, Sandbox Preview & Schedules.
  * 100% original MIT CSS — GPU-light (no backdrop-filter blur jank on Android WebView). */
 
 /* Keep #toast off a permanent compositor layer on Android WebView */
@@ -341,3 +341,41 @@
   margin-top:10px; padding-top:10px; border-top:1px solid var(--line);
 }
 .upd-foot .note { font-size:11.5px; flex:1; min-width:0 }
+
+/* ===== 6. Sandbox HTML/SVG Preview Plugin & Schedules Plugin (Opt-in MIT) ===== */
+.sandbox-open-btn {
+  flex:none; height:24px; padding:0 8px; border-radius:99px; margin-left:4px;
+  font-size:11px; font-weight:620; background:var(--wash); color:var(--green);
+}
+.sandbox-frame {
+  width:100%; height:min(52vh,380px); border:1px solid var(--line);
+  border-radius:14px; background:#ffffff; display:block;
+}
+.sandbox-frame[data-dark=true] { background:#0d111a }
+
+.sched-form {
+  background:var(--surface); border:1px solid var(--line); border-radius:14px;
+  padding:10px 12px; display:flex; flex-direction:column; gap:8px;
+}
+.sched-row { display:flex; gap:6px; align-items:center }
+.sched-form input,
+.sched-form select {
+  min-height:36px; padding:0 10px; border-radius:10px;
+  background:var(--muted); border:1px solid var(--line); font-size:12.5px;
+}
+.sched-form input { flex:1; min-width:0 }
+.sched-form select { flex:none }
+.sched-item {
+  background:var(--surface); border:1px solid var(--line); border-radius:14px;
+  padding:10px 12px; display:flex; flex-direction:column; gap:6px;
+}
+.sched-item-head { display:flex; align-items:center; justify-content:space-between; gap:8px }
+.sched-item-head b { font-size:13px; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.sched-item p { font-size:12px; color:var(--hint); line-height:1.45; overflow-wrap:anywhere }
+.sched-item-actions { display:flex; gap:6px; flex-wrap:wrap }
+.sched-item-actions button {
+  min-height:30px; padding:0 10px; border-radius:9px;
+  font-size:11.5px; font-weight:620; background:var(--muted); color:var(--body);
+}
+.sched-item-actions button.primary { background:var(--wash); color:var(--green) }
+.sched-item-actions button.danger { background:var(--warn); color:var(--bad) }

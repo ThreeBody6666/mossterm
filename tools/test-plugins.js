@@ -7,6 +7,7 @@
  *  - Obsidian Prism Optical Theme (Light & Dark)
  *  - Redesigned Virtual Screen Console (orientation, quick-enable CTA, wireless ADB auto-collapse & inputs, app chips)
  *  - Session Overview Sheet & In-App Update Checker (manual fetch with Lite APK & SHA-256)
+ *  - Opt-in Tier-2 Plugins: Sandbox HTML/SVG Preview & Schedules Automation
  */
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -253,13 +254,69 @@ async function main() {
     }), '手动检查更新展示 Lite 升级包推荐与 SHA-256 校验值');
     await tap('#updateSheetClose');
 
-    // 6. Narrow viewport 320x568 with Prism theme + Quota Vial + Effort Pill
+    // 6. Opt-in Tier-2 Plugins: Sandbox HTML/SVG Preview & Schedules Automation
+    await page.evaluate(() => {
+      const feed = document.querySelector('.feed');
+      const box = document.createElement('div');
+      box.className = 'code';
+      box.id = 'testSvgCodeBlock';
+      box.innerHTML = '<div class="bar"><span>svg</span></div><pre><code>&lt;svg width="80" height="80" xmlns="http://www.w3.org/2000/svg"&gt;&lt;circle cx="40" cy="40" r="30" fill="#22c55e"/&gt;&lt;/svg&gt;</code></pre>';
+      feed.appendChild(box);
+    });
+    check(await page.evaluate(() => !document.querySelector('#testSvgCodeBlock .sandbox-open-btn')),
+      '沙盒预览插件默认关闭时对代码块零侵入');
+
+    await tap('#btnState');
+    await tap('#btnPlugins');
+    await page.waitForSelector('#pluginCatalog');
+    await page.locator('[data-toggle-plugin="sandboxPreview"]').tap();
+    await page.locator('[data-toggle-plugin="schedules"]').tap();
+    await tap('#workClose');
+    await frame();
+
+    check(await page.evaluate(() => !!document.querySelector('#testSvgCodeBlock .sandbox-open-btn')),
+      '开启沙盒预览插件后为 SVG 代码块挂载一键预览按钮');
+    await tap('#testSvgCodeBlock .sandbox-open-btn');
+    await page.waitForSelector('#sandboxSheet:not([hidden])');
+    check(await page.evaluate(() => {
+      const f = document.querySelector('#sandboxFrame');
+      const doc = f?.getAttribute('srcdoc') || '';
+      return f && f.getAttribute('sandbox') === 'allow-scripts' &&
+        doc.includes("default-src 'none'") && doc.includes('<circle');
+    }), '沙盒预览使用严格隔离 iframe 与零外网 CSP 渲染 SVG');
+    await tap('#sandboxSheetClose');
+
+    await tap('#btnState');
+    await tap('#btnSchedules');
+    await page.waitForSelector('#schedulesSheet:not([hidden])');
+    await page.fill('#schedTitleInp', '每日巡检');
+    await page.fill('#schedPromptInp', '检查 git status');
+    await tap('#schedAddBtn');
+    check(await page.evaluate(() => document.querySelector('#schedulesSheetBody').textContent.includes('每日巡检')),
+      '定时自动化插件支持新建周期任务并持久化展示');
+    await page.locator('[data-sched-run]').first().tap();
+    await frame();
+    check(await page.evaluate(() => document.querySelector('#schedulesSheet').hidden),
+      '点击立即运行后收起面板并触发定时任务指令');
+
+    // Disable both opt-in plugins and verify zero leftover DOM
+    await tap('#btnState');
+    await tap('#btnPlugins');
+    await page.locator('[data-toggle-plugin="sandboxPreview"]').tap();
+    await page.locator('[data-toggle-plugin="schedules"]').tap();
+    await tap('#workClose');
+    check(await page.evaluate(() =>
+      !document.querySelector('#testSvgCodeBlock .sandbox-open-btn') &&
+      document.querySelector('#btnSchedules').hidden),
+      '关闭沙盒预览与定时任务插件后立即清理按钮与入口');
+
+    // 7. Narrow viewport 320x568 with Prism theme + Quota Vial + Effort Pill
     await page.setViewportSize({ width: 320, height: 568 });
     await frame();
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
       '320×568 窄屏下黑曜棱镜 + 额度胶囊 + 推理胶囊无横向溢出');
 
-    // 7. Redesigned Virtual Screen Console: orientation + wireless ADB + app chips
+    // 8. Redesigned Virtual Screen Console: orientation + wireless ADB + app chips
     await page.setViewportSize({ width: 390, height: 844 });
     await tap('#btnState');
     await tap('#btnVscreen');
@@ -280,7 +337,7 @@ async function main() {
       '虚拟屏「应用与输入」标签渲染快捷投屏应用芯片');
     await tap('#vsClose');
 
-    check(!errors.length, '插件、总览、检查更新、棱镜主题、额度胶囊与虚拟屏测试无异常', errors);
+    check(!errors.length, '插件、总览、检查更新、沙盒预览、定时任务、棱镜主题、额度胶囊与虚拟屏测试无异常', errors);
     console.log('ALL PASS', passed);
   } finally {
     await browser.close();
