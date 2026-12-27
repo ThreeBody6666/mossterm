@@ -397,6 +397,16 @@ Android 15 x86_64 专用模拟器的初版独立包 `uicheck94` 上，浅色和�
 - **构建与全量回归**：轻量包 `MossTerm-0.9.2-lite.apk`（4,509,693 字节，SHA-256 `706969e3…34a48`）、完整包 `MossTerm-0.9.2.apk`（242,929,741 字节，SHA-256 `19313fd6…47b05`）、演示页 `MossTerm-0.9.2-demo.html`（563,258 字节）。全量 17 组回归（含 Full 29 + Lite 28 + 新增 `tools/test-plugins.js` 15 项 + `test-native.sh` 430 项 + `test-ui.js` 106 项）共 **1,620 项断言全通（0 失败、0 跳过）**。
 - **未验证**：真机在 Root / Shizuku / 无线 ADB 环境下拉起 `MossVirtualScreenCore` 的实际跨应用投屏与 `InputManager` 注入表现，及真实 Antigravity / Codex 联网账号下额度液位刷新。
 
+### 6.24 MossTerm v0.9.3（vc107）官方原版 ACP 审查模式、官方权限选项与真流式展示（2026-12-28）
+
+- **原生 ACP 桥接（`src/CodexShellXX.java`）**：`session/new` / `session/resume` 的官方 `modes`（`availableModes` / `currentModeId`）随 `acp_ready` 透传；新增 `acpSetMode(connectionId, modeId)` 发送标准 `session/set_mode`（`{sessionId, modeId}`）并异步回 `acp_options` / `acp_config_error`；空闲时也转发 `current_mode_update` 并更新 `readyInfo`；`commandLine()` 仅在旧「只读分析」`restricted=true` 时固定 `--sandbox=read-only --mcp-approval-policy=deny`，普通会话不再硬编码 `--sandbox`，避免锁死官方模式列表。
+- **官方权限选项**：`acp_permission` 事件附带官方完整 `options`（`optionId` / `name` / `kind`）；新增 `acpPermissionOption(requestId, optionId)`，保留 `acpPermission(requestId, allow)` 兼容；前端 `#permission` 弹窗按官方 `options` 渲染按钮（允许一次 / 本会话始终允许 / 拒绝），无 `options` 时保持原两按钮兜底。
+- **真流式展示修复（`src/www/plugins.js` / `src/www/app.js`）**：修复命令卡增强被 `patchMsg` 下一帧重绘冲掉的问题（延后一帧重施并保留 `toolMsgMap` 引用以覆盖 `acp_done` 清空 `state.acpTools` 之后的重绘），工具卡 `.tool-b` 始终保留并用 `hidden` 折叠；流式思考卡与 `exit 0` 元数据稳定展示。
+- **其他修复**：`sandboxPreview` 的隔离 iframe 改为打开预览时才创建，避免页面加载时存在无 `allow-same-origin` 的沙盒帧导致初始化脚本访问 `localStorage` 报 SecurityError。
+- **测试**：`tools/test-native/RuntimeTest.java` 新增 12 项断言（modes 透传、`setMode` 参数/成功/失败、`current_mode_update`、官方 options 与 `acpPermissionOption`）；`tools/test-plugins.js` 新增官方权限选项按钮断言（2 项）；`tools/test-bridge.js` 修正流式测试插入后的 `auth` 断言时序。
+- **构建与全量回归**：完整包 `MossTerm-0.9.3.apk`（242,950,221 字节，SHA-256 `8746f1458f8cb9028b829a8033c0078a89c096bda24ae93b1b9127ccda925a8c`）、轻量包 `MossTerm-0.9.3-lite.apk`（4,534,269 字节，SHA-256 `c6f2c6ae2fc67e1677f64a5607ef2351435efc0bdeef4110966702a82a3d4f59`）、演示页 `MossTerm-0.9.3-demo.html`（642,917 字节，SHA-256 `55740351851a3eb037bcbc99e3d7464add6ad3c95cf71598c8446d450155f9ee`）。13 组前端 917 项（plugins 34、vscreen 9、engines 54、hive 13、ui 79、motion 45、insets 229、features 94、workbench 155、channels 71、appjs 56、markdown 44、bridge 34）+ `test-native` 442 项 + `offline --browser` 133 项 + APK Full 29 / Lite 28 + `WEB_DEMO` UI 106 项 + `back` 81 项全通（0 失败、0 跳过）；v2/v3 签名与 zipalign 通过，versionCode 107 / versionName 0.9.3。
+- **未验证**：真机在已登录 Codex / Antigravity 账号下官方 `modes` 与 `session/request_permission` 选项的真实交互（离线夹具已覆盖协议路径）。
+
 ## 7. 测试
 
 ### 7.1 vc90 离线回归

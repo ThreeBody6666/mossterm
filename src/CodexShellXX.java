@@ -1345,6 +1345,17 @@ public class CodexShellXX extends Activity {
             }
         }
 
+        /** 切换官方 ACP 审查模式（session/set_mode）。结果用 acp_options / acp_config_error 事件回。 */
+        @JavascriptInterface
+        public String acpSetMode(String connectionId, String modeId) {
+            synchronized (ACP_LOCK) {
+                if (sUi != CodexShellXX.this) return "noop";
+                AcpSession s = lookupSession(connectionId);
+                if (s == null) return "noop";
+                return s.setMode(modeId);
+            }
+        }
+
         /** 回答一次 session/request_permission：true=allow_once，false=拒绝；过期/不存在返回 false。 */
         @JavascriptInterface
         public boolean acpPermission(String requestId, boolean allow) {
@@ -1354,6 +1365,17 @@ public class CodexShellXX extends Activity {
             }
             AcpSession focused = sAcp;
             return focused != null && focused.answerPermission(requestId, allow);
+        }
+
+        /** 按官方 session/request_permission 提供的 optionId 回答（允许一次 / 始终允许 / 拒绝）。 */
+        @JavascriptInterface
+        public boolean acpPermissionOption(String requestId, String optionId) {
+            if (sUi != CodexShellXX.this) return false;
+            for (AcpSession s : sessionSnapshot()) {
+                if (s.answerPermissionOption(requestId, optionId)) return true;
+            }
+            AcpSession focused = sAcp;
+            return focused != null && focused.answerPermissionOption(requestId, optionId);
         }
 
         /** Android 文件选择器：复制到 <cwd>/imports。结果事件 window.onNative("file","file_import", json)。 */
@@ -2344,6 +2366,7 @@ public class CodexShellXX extends Activity {
             int promptId;
             long expires;
             ScheduledFuture<?> timeout;
+            java.util.Set<String> optionIds = new java.util.HashSet<String>();
         }
 
         final Map<String, PermReq> perms = new ConcurrentHashMap<>();
@@ -2488,9 +2511,7 @@ public class CodexShellXX extends Activity {
                 sid = created.optString("sessionId", "");
                 if (sid.isEmpty()) throw new IllegalStateException("session/new 未返回 sessionId");
             }
-            init.put("configOptions", readOptions(created));
-            init.put("engine",engine);
-            if(channel!=null) init.put("mobileChannel",channel.descriptor());
+            attachSessionInfo(init, created);
             synchronized (lock) {
                 if (closed) return;
                 if (readerEnded) throw new EOFException();
@@ -2505,6 +2526,15 @@ public class CodexShellXX extends Activity {
             Log.i(TAG, "ACP ready");
 
             drainQueue();
+        }
+
+        /** Add the official session/new (or session/resume) result fields to the ready payload. */
+        void attachSessionInfo(JSONObject init, JSONObject created) throws Exception {
+            init.put("configOptions", readOptions(created));
+            init.put("engine", engine);
+            JSONObject modes = created.optJSONObject("modes");
+            if (modes != null) init.put("modes", modes);
+            if (channel != null) init.put("mobileChannel", channel.descriptor());
         }
 
         /** 等待启动的请求只有一条。由当前会话统一接管。 */
@@ -2651,6 +2681,20 @@ public class CodexShellXX extends Activity {
                                 } catch(Exception ignored) {}
                                 return;
                             }
+                            if(update!=null && "current_mode_update".equals(update.optString("sessionUpdate"))) {
+                                try {
+                                    JSONObject ri = new JSONObject(readyInfo);
+                                    JSONObject modes = ri.optJSONObject("modes");
+                                    if (modes == null) modes = new JSONObject();
+                                    String modeId = update.optString("currentModeId", "");
+                                    if (modeId.isEmpty()) modeId = update.optString("modeId", "");
+                                    if (!modeId.isEmpty()) modes.put("currentModeId", modeId);
+                                    ri.put("modes", modes);
+                                    readyInfo = ri.toString();
+                                } catch(Exception ignored) {}
+                                event("acp_update", params.toString());
+                                return;
+                            }
                         }
                         if (!discardUpdates && params != null && ready && busy && pending.containsKey(activePromptId)
                                 && sessionId.equals(params.optString("sessionId", ""))) {
@@ -2737,8 +2781,9 @@ public class CodexShellXX extends Activity {
             // A user can change agy's routing file in the terminal. A stored conversation must never follow it.
             if (isDirect() || !validEngine(engine,channel==null?"":channel.id,restricted)) throw new IllegalStateException("引擎、渠道和权限不匹配");
             if (isAntigravity()) return "exec /root/.codex-mobile/bin/antigravity acp --stdio --disable-telemetry";
-            return "exec /root/.codex-mobile/bin/codex-acp --message-streaming --sandbox="+
-                    (restricted?"read-only --mcp-approval-policy=deny":"workspace-write");
+            if (restricted) return "exec /root/.codex-mobile/bin/codex-acp --message-streaming --sandbox=read-only --mcp-approval-policy=deny";
+            // Do not pin --sandbox on normal sessions: the official ACP mode list must include all modes.
+            return "exec /root/.codex-mobile/bin/codex-acp --message-streaming";
         }
 
         /** Older agents supply session.models instead of a model config option. */
@@ -2828,6 +2873,8 @@ public class CodexShellXX extends Activity {
                 String sid = params == null ? "" : params.optString("sessionId", "");
                 if (params == null || sid.isEmpty() || !sid.equals(sessionId)) { sendPermissionOutcome(rpcId, null); return; }
                 JSONArray options = params.optJSONArray("options");
+                JSONArray optionList = new JSONArray();
+                java.util.Set<String> optionIds = new java.util.HashSet<String>();
                 String allowOption = null, rejectOption = null;
                 if (options != null) {
                     for (int i = 0; i < options.length(); i++) {
@@ -2836,6 +2883,9 @@ public class CodexShellXX extends Activity {
                         String kind = o.optString("kind", "");
                         String oid = o.optString("optionId", "");
                         if (oid.isEmpty()) continue;
+                        optionIds.add(oid);
+                        optionList.put(new JSONObject().put("optionId", oid)
+                                .put("name", o.optString("name", oid)).put("kind", kind));
                         if ("allow_once".equals(kind) && allowOption == null) allowOption = oid;
                         else if ("reject_once".equals(kind) && rejectOption == null) rejectOption = oid;
                     }
@@ -2858,6 +2908,7 @@ public class CodexShellXX extends Activity {
                 String rid = UUID.randomUUID().toString();
                 PermReq q = new PermReq();
                 q.rpcId = rpcId; q.requestId = rid; q.allowOptionId = allowOption; q.rejectOptionId = rejectOption;
+                q.optionIds = optionIds;
                 q.promptId = activePromptId;
                 q.expires = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(tPerm);
                 JSONObject payload = new JSONObject();
@@ -2866,6 +2917,7 @@ public class CodexShellXX extends Activity {
                 payload.put("command", command);
                 payload.put("toolCallId", toolCall == null ? "" : toolCall.optString("toolCallId", ""));
                 payload.put("timeoutSeconds", tPerm / 1000L);
+                payload.put("options", optionList);
                 synchronized (lock) {
                     if (closed || !busy || !permissionUiAvailable() || q.promptId != activePromptId || discardUpdates || !pending.containsKey(q.promptId)) {
                         sendPermissionOutcome(rpcId,null); return;
@@ -2889,6 +2941,22 @@ public class CodexShellXX extends Activity {
                 boolean active = !closed && busy && !discardUpdates && permissionUiAvailable() && q.promptId == activePromptId
                         && pending.containsKey(q.promptId) && System.nanoTime() - q.expires < 0;
                 boolean sent = sendPermissionOutcome(q.rpcId, !active ? null : allow ? q.allowOptionId : q.rejectOptionId);
+                event("acp_permission_clear", "{\"requestId\":" + JSONObject.quote(requestId) + ",\"reason\":\"answered\"}");
+                return active && sent;
+            }
+        }
+
+        boolean answerPermissionOption(String requestId, String optionId) {
+            if (requestId == null || optionId == null || optionId.isEmpty()) return false;
+            synchronized (lock) {
+                PermReq q = perms.get(requestId);
+                if (q == null) return false;
+                if (q.optionIds == null || !q.optionIds.contains(optionId)) return false;
+                perms.remove(requestId);
+                if (q.timeout != null) q.timeout.cancel(false);
+                boolean active = !closed && busy && !discardUpdates && permissionUiAvailable() && q.promptId == activePromptId
+                        && pending.containsKey(q.promptId) && System.nanoTime() - q.expires < 0;
+                boolean sent = sendPermissionOutcome(q.rpcId, !active ? null : optionId);
                 event("acp_permission_clear", "{\"requestId\":" + JSONObject.quote(requestId) + ",\"reason\":\"answered\"}");
                 return active && sent;
             }
@@ -3336,6 +3404,49 @@ public class CodexShellXX extends Activity {
             } catch (Throwable t) {
                 return "noop";
             }
+            return "sent";
+        }
+
+        boolean modeAdvertised(String modeId) {
+            try {
+                JSONObject modes = new JSONObject(readyInfo).optJSONObject("modes");
+                JSONArray list = modes == null ? null : modes.optJSONArray("availableModes");
+                if (list == null) return false;
+                for (int i = 0; i < list.length(); i++) {
+                    JSONObject m = list.optJSONObject(i);
+                    if (m != null && modeId.equals(m.optString("id", ""))) return true;
+                }
+            } catch (Exception ignored) {}
+            return false;
+        }
+
+        /** 切换官方 ACP 审查模式（session/set_mode）。成功回 acp_options 新 modes，失败回 acp_config_error。 */
+        String setMode(String modeId) {
+            if (closed || !ready || modeId == null || modeId.isEmpty() || !modeAdvertised(modeId)) return "noop";
+            final String val = modeId;
+            try {
+                exec.execute(() -> {
+                    try {
+                        JSONObject params = new JSONObject();
+                        params.put("sessionId", sessionId);
+                        params.put("modeId", val);
+                        JSONObject result = request("session/set_mode", params, 15000);
+                        JSONObject ri = new JSONObject(readyInfo);
+                        JSONObject modes = ri.optJSONObject("modes");
+                        JSONObject fromResult = result == null ? null : result.optJSONObject("modes");
+                        if (fromResult != null) modes = fromResult;
+                        if (modes == null) modes = new JSONObject();
+                        modes.put("currentModeId", val);
+                        ri.put("modes", modes);
+                        readyInfo = ri.toString();
+                        JSONObject ev = new JSONObject();
+                        ev.put("modes", modes);
+                        event("acp_options", ev.toString());
+                    } catch (Throwable t) {
+                        event("acp_config_error", "切换官方模式失败: " + (t.getMessage() == null ? t.toString() : t.getMessage()));
+                    }
+                });
+            } catch (Throwable t) { return "noop"; }
             return "sent";
         }
 

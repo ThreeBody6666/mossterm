@@ -324,6 +324,7 @@ public final class RuntimeTest {
         check(CodexShellXX.decodeCard(java.util.Base64.getEncoder().encodeToString(png))==null &&
                 CodexShellXX.decodeCard("not a png")==null && CodexShellXX.decodeCard(null)==null,"拒绝格式或尺寸错误的图片导出");
         handoff();
+        modeTests();
         String project = "/root/项目 A/带 ' 引号的文件夹";
         check(CodexShellXX.validWorkspace(project) && CodexShellXX.validWorkspace("/root"), "支持普通项目和根目录");
         for (String invalid : new String[]{"/root/../other", "/root2/x", "/root/.hidden", "/root/", "/root/a//b", "/root/a\nb"}) {
@@ -475,6 +476,17 @@ public final class RuntimeTest {
         ps.writer = new java.io.BufferedWriter(psw3);
         check(ps.answerPermission("perm-r", false), "acpPermission(false) 找到请求");
         check(psw3.toString().contains("r1"), "拒绝走 reject optionId");
+        java.io.StringWriter psw4 = new java.io.StringWriter();
+        ps.writer = new java.io.BufferedWriter(psw4);
+        ps.handleAgentRequest(pm);
+        pendingId = ps.perms.keySet().iterator().next();
+        check(ps.request != null && ps.request.contains("\"options\"") && ps.request.contains("allow_always")
+                && ps.request.contains("\"name\":\"拒绝\""), "acp_permission 附带官方完整 options（optionId/name/kind）");
+        check(!ps.answerPermissionOption(pendingId, "unknown-option") && ps.perms.size() == 1,
+                "未知 optionId 被拒绝且保留待授权请求");
+        check(ps.answerPermissionOption(pendingId, "persistent") && psw4.toString().contains("\"optionId\":\"persistent\""),
+                "acpPermissionOption 按官方 optionId 回答（本会话始终允许）");
+        check(ps.perms.isEmpty(), "选择后移除待授权请求");
         ps.perms.put("expired",pq);
         pq.expires = System.nanoTime() - 1;
         check(!ps.answerPermission("expired",true) && !psw3.toString().contains("a1"), "过期操作不能授权");
@@ -532,5 +544,68 @@ public final class RuntimeTest {
         archiveTests(grow.toPath());is.closeQuietly();
         CodexShellXX.sFilesDir = oldFilesDir;
         removeFixture(fakeRoot.toPath());removeFixture(tdir.toPath());
+    }
+
+    static void modeTests() throws Exception {
+        AcpSession session = session(new Repo());
+        JSONObject created = new JSONObject();
+        JSONArray available = new JSONArray();
+        available.put(new JSONObject().put("id", "read-only").put("name", "Read Only"));
+        available.put(new JSONObject().put("id", "agent-full-access").put("name", "Full Access"));
+        created.put("modes", new JSONObject().put("currentModeId", "read-only").put("availableModes", available));
+        JSONObject init = new JSONObject();
+        session.attachSessionInfo(init, created);
+        check(init.optJSONObject("modes") != null
+                && "read-only".equals(init.optJSONObject("modes").optString("currentModeId"))
+                && init.optJSONObject("modes").optJSONArray("availableModes").length() == 2,
+                "acp_ready 透传官方 modes（availableModes + currentModeId）");
+        session.closeQuietly();
+
+        class ModeSession extends AcpSession {
+            final LinkedBlockingQueue<String> events = new LinkedBlockingQueue<>();
+            final CountDownLatch requested = new CountDownLatch(1);
+            String method;
+            JSONObject params;
+            boolean fail;
+            ModeSession() { super(null, "test", null, null, null); }
+            @Override JSONObject request(String method, JSONObject params, long timeoutMs) throws Exception {
+                this.method = method; this.params = params; requested.countDown();
+                if (fail) throw new IllegalStateException("mode rejected");
+                return new JSONObject();
+            }
+            @Override void event(String kind, String data) { events.add(kind + " " + data); }
+        }
+        ModeSession ms = new ModeSession();
+        ms.ready = true; ms.sessionId = "sess-mode";
+        ms.readyInfo = new JSONObject().put("engine", "codex")
+                .put("modes", new JSONObject().put("currentModeId", "read-only")
+                        .put("availableModes", available)).toString();
+        check("noop".equals(ms.setMode("not-advertised")) && ms.method == null, "拒绝未由官方下发的模式");
+        check("sent".equals(ms.setMode("agent-full-access")), "acpSetMode 异步发送 session/set_mode");
+        check(ms.requested.await(3, TimeUnit.SECONDS) && "session/set_mode".equals(ms.method)
+                && "sess-mode".equals(ms.params.optString("sessionId"))
+                && "agent-full-access".equals(ms.params.optString("modeId")),
+                "session/set_mode 参数为 {sessionId, modeId}");
+        String ev = ms.events.poll(3, TimeUnit.SECONDS);
+        check(ev != null && ev.startsWith("acp_options ")
+                && "agent-full-access".equals(new JSONObject(ev.substring(ev.indexOf(' ') + 1)).optJSONObject("modes").optString("currentModeId"))
+                && "agent-full-access".equals(new JSONObject(ms.readyInfo).optJSONObject("modes").optString("currentModeId")),
+                "session/set_mode 成功后回 acp_options 并更新 currentModeId");
+        ModeSession bad = new ModeSession();
+        bad.ready = true; bad.sessionId = "sess-mode"; bad.readyInfo = ms.readyInfo; bad.fail = true;
+        check("sent".equals(bad.setMode("read-only")), "session/set_mode 失败也异步返回");
+        String err = bad.events.poll(3, TimeUnit.SECONDS);
+        check(err != null && err.startsWith("acp_config_error ") && err.contains("mode rejected"), "session/set_mode 失败回 acp_config_error");
+
+        ModeSession update = new ModeSession();
+        update.ready = true; update.sessionId = "sess-mode"; update.readyInfo = ms.readyInfo;
+        JSONObject params = new JSONObject().put("sessionId", "sess-mode")
+                .put("update", new JSONObject().put("sessionUpdate", "current_mode_update").put("currentModeId", "read-only"));
+        update.dispatch(new JSONObject().put("jsonrpc", "2.0").put("method", "session/update").put("params", params));
+        String up = update.events.poll(1, TimeUnit.SECONDS);
+        check(up != null && up.startsWith("acp_update ") && up.contains("current_mode_update")
+                && "read-only".equals(new JSONObject(update.readyInfo).optJSONObject("modes").optString("currentModeId")),
+                "current_mode_update 在空闲时也透传并更新 readyInfo");
+        ms.closeQuietly(); bad.closeQuietly(); update.closeQuietly();
     }
 }

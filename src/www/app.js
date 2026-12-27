@@ -731,7 +731,7 @@ function toolHTML(t) {
     (t.cmd && t.cmd !== t.name ? `<div class="tool-cmd">${esc(t.cmd)}</div>` : '') + esc(t.output || '暂无输出');
   return `<div class="tool"><button class="tool-h" data-action="tool" aria-expanded="${!!t.open}">
     ${icon('term')}<span class="tool-nm">${esc(t.name)}</span><span class="tool-st ${esc(t.status)}">${label}</span>${icon('down')}
-    </button>${t.open ? '<div class="tool-b">' + detail + '</div>' : ''}</div>`;
+    </button><div class="tool-b"${t.open ? '' : ' hidden'}>${detail}</div></div>`;
 }
 function msgBodyHTML(m) {
   if (m.tool) return toolHTML(m.tool);
@@ -1751,6 +1751,10 @@ function toast(msg) {
 function bindUI() {
   $('#btnDeny').onclick = () => answerApproval(false);
   $('#btnApprove').onclick = () => answerApproval(true);
+  $('#approvalOptionChoices').onclick = ev => {
+    const button = ev.target.closest('button[data-approval-option]');
+    if (button) answerApprovalOption(button.dataset.approvalOption);
+  };
   $('#permission').addEventListener('cancel', ev => { ev.preventDefault(); answerApproval(false); });
   const inp = $('#inp');
   inp.addEventListener('input', () => { autosize(); updateSendState(); scheduleDraft(); Workbench.suggest(); });
@@ -1887,6 +1891,17 @@ function requestApproval(req) {
   approvals.set(id, req);
   showApproval();
 }
+function approvalOptions(req) {
+  if (!req || !Array.isArray(req.options)) return [];
+  return req.options.filter(o => o && typeof o.optionId === 'string' && o.optionId);
+}
+function approvalKindLabel(kind) {
+  if (kind === 'allow_once') return '允许一次';
+  if (kind === 'allow_always') return '本会话始终允许';
+  if (kind === 'reject_once') return '拒绝';
+  if (kind === 'reject_always') return '始终拒绝';
+  return '选择';
+}
 function showApproval() {
   if (pendingApproval || !approvals.size) return;
   const [id, req] = approvals.entries().next().value;
@@ -1897,11 +1912,31 @@ function showApproval() {
   $('#approvalCommand').hidden = !req.command || req.title === req.command;
   $('#approvalCommand').textContent = show(req.command);
   $('#approvalNote').textContent = '此操作需要额外权限。超时将自动拒绝。';
+  const official = approvalOptions(req);
+  const defaultChoices = $('#approvalChoices');
+  const optionChoices = $('#approvalOptionChoices');
+  if (defaultChoices) defaultChoices.hidden = official.length > 0;
+  if (optionChoices) {
+    optionChoices.hidden = !official.length;
+    if (official.length) {
+      optionChoices.innerHTML = official.map((o, i) => {
+        const label = show(o.name || approvalKindLabel(o.kind));
+        const allow = String(o.kind || '').startsWith('allow');
+        return `<button type="button" data-approval-option="${esc(o.optionId)}" class="${allow ? 'action' : ''}"${i === 0 ? ' autofocus' : ''}>${esc(label)}</button>`;
+      }).join('');
+      for (const button of $$('button', optionChoices)) button.disabled = true;
+    } else {
+      optionChoices.innerHTML = '';
+    }
+  }
   $('#btnApprove').disabled = true;
   try { dialog.showModal(); syncChrome(); } catch (_) { return answerApproval(false); }
   // Avoid a tap intended for the previous control or the preceding request.
   approvalTimer = setTimeout(() => {
-    if (pendingApproval === id && Date.now() < req.deadline) $('#btnApprove').disabled = false;
+    if (pendingApproval === id && Date.now() < req.deadline) {
+      $('#btnApprove').disabled = false;
+      if (optionChoices) for (const button of $$('button', optionChoices)) button.disabled = false;
+    }
   },450);
 }
 function answerApproval(allow) {
@@ -1913,12 +1948,36 @@ function answerApproval(allow) {
   catch (_) { toast('无法提交决定，未授权'); }
   removeApproval(id);
 }
+function answerApprovalOption(optionId) {
+  const id = pendingApproval;
+  const req = approvals.get(id);
+  if (!req || !optionId) return;
+  const option = approvalOptions(req).find(o => o.optionId === optionId);
+  if (!option) return;
+  const choices = $('#approvalOptionChoices');
+  if (choices && $('button:disabled', choices)) return;
+  const isAllow = String(option.kind || '').startsWith('allow');
+  const accept = isAllow && !document.hidden && Date.now() < req.deadline && state.busy && !state.stopping;
+  try {
+    if (typeof Codex.acpPermissionOption === 'function') {
+      const sent = isAllow && !accept ? Codex.acpPermission(id, false)
+        : Codex.acpPermissionOption(id, option.optionId);
+      if (!sent) toast('请求已失效');
+    } else {
+      if (!Codex.acpPermission(id, accept)) toast('请求已失效');
+    }
+  } catch (_) { toast('无法提交决定，未授权'); }
+  removeApproval(id);
+}
 function removeApproval(id) {
   approvals.delete(id);
   if (pendingApproval !== id) return;
   clearTimeout(approvalTimer); pendingApproval = '';
   $('#permission').close();syncChrome();
   $('#approvalTitle').textContent = $('#approvalCommand').textContent = '';
+  const defaultChoices = $('#approvalChoices'), optionChoices = $('#approvalOptionChoices');
+  if (defaultChoices) defaultChoices.hidden = false;
+  if (optionChoices) { optionChoices.hidden = true; optionChoices.innerHTML = ''; }
   showApproval();
 }
 function clearApprovals() {

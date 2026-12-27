@@ -23,7 +23,8 @@ const baseFixture = '(' + engines.slice(engines.indexOf('function install()'), e
 
 const pluginFixture = `
 (() => {
-  const lab = window.pluginLab = { quotaCalls: [], adbCalls: [], swipeCalls: [], updateCalls: [] };
+  const lab = window.pluginLab = { quotaCalls: [], adbCalls: [], swipeCalls: [], updateCalls: [], permissionCalls: [] };
+  Codex.acpPermissionOption = (id, optionId) => { lab.permissionCalls.push([id, optionId]); return true; };
   Codex.queryQuota = eng => {
     lab.quotaCalls.push(eng);
     setTimeout(() => {
@@ -233,6 +234,31 @@ async function main() {
         meta?.textContent.includes('exit 0') &&
         thought?.dataset.live === 'false' && thought?.dataset.open === 'false';
     }), '命令完成后展示 exit 0 并自动折叠，思考卡片随正文完成自动收起');
+
+    // 2d. Official session/request_permission options rendered as buttons
+    await page.evaluate(() => {
+      state.busy = true;
+      window.lab.emit('acp_permission', {
+        requestId: 'perm-opt', title: '运行命令', command: 'ls -la', timeoutSeconds: 60,
+        options: [
+          { optionId: 'allow-once', name: '允许一次', kind: 'allow_once' },
+          { optionId: 'allow-always', name: '本会话始终允许', kind: 'allow_always' },
+          { optionId: 'reject-once', name: '拒绝', kind: 'reject_once' },
+        ],
+      });
+    });
+    await page.waitForSelector('#permission[open]');
+    await page.waitForFunction(() => {
+      const b = document.querySelector('#approvalOptionChoices button[data-approval-option="allow-always"]');
+      return b && !b.disabled;
+    });
+    check(await page.evaluate(() => document.querySelectorAll('#approvalOptionChoices button').length === 3
+      && document.querySelector('#approvalChoices').hidden), '权限弹窗按官方 options 渲染按钮（允许一次/始终允许/拒绝）');
+    await page.locator('#approvalOptionChoices button[data-approval-option="allow-always"]').tap();
+    await page.waitForFunction(() => !document.querySelector('#permission').open);
+    check(await page.evaluate(() => JSON.stringify(window.pluginLab.permissionCalls) === JSON.stringify([['perm-opt', 'allow-always']])),
+      '点击官方选项后调用 acpPermissionOption 回传 optionId');
+    await page.evaluate(() => { state.busy = false; });
 
     // 3. Switch to Antigravity & verify Effort Slider Plugin collapses Low..Persistent variants + scored quota badges
     await tap('#btnEngine');

@@ -107,6 +107,7 @@ async function test() {
       const start = await readEvent();
       ok(start.type==='ready' && start.sessionId==='fixture' && start.modes?.currentModeId === 'ask',
         '已取消的请求不发往引擎，会话仍然可用并透传官方 modes');
+      ok((await state()).auth === 'unknown', '取消完成不标 logged_in');
       ok((await post('流式思考与命令')).status === 202, '提交思考与命令流式测试');
       const seen = [];
       for (;;) {
@@ -129,7 +130,7 @@ async function test() {
       }
       ok(stopReason === 'cancelled', '取消后 done stopReason=cancelled');
       ok((await state()).busy === false, '/state 回到不忙');
-      ok((await state()).auth === 'unknown', '取消完成不标 logged_in');
+      ok((await state()).auth === 'logged_in', '取消不覆盖此前已确认的登录状态');
       await post('不响应取消');
       ok((await readEvent()).text==='开始等待','已把请求提交给测试引擎');
       await cancel();

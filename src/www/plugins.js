@@ -83,6 +83,7 @@ const Plugins = (() => {
   // Live streaming thought & tool tracking (memory-only, never persisted to storage)
   const thoughtState = { active: false, text: '', startedAt: 0, elapsedMs: 0, open: true, userToggled: false, node: null, timer: 0 };
   const toolMetaMap = new Map(); // toolCallId -> { startedAt, finishedAt, exitCode, lastStreamText, userToggled, status }
+  const toolMsgMap = new Map(); // toolCallId -> last message object (survives state.acpTools reset on acp_done)
   let toolTickTimer = 0;
 
   function loadFlags() {
@@ -859,10 +860,15 @@ const Plugins = (() => {
   }
 
   function enhanceToolCard(tid, timerTickOnly = false) {
-    if (!tid || typeof state === 'undefined' || !state.acpTools) return;
-    const msg = state.acpTools[tid];
+    if (!tid || typeof state === 'undefined') return;
+    let msg = state.acpTools ? state.acpTools[tid] : null;
+    if (!msg) {
+      const saved = toolMsgMap.get(tid);
+      if (saved && Array.isArray(state.messages) && state.messages.includes(saved)) msg = saved;
+    }
     const meta = toolMetaMap.get(tid);
     if (!msg || !msg.tool || !meta) return;
+    toolMsgMap.set(tid, msg);
     const idx = state.messages.indexOf(msg);
     if (idx < 0) return;
     const feed = $('#feed');
@@ -970,7 +976,11 @@ const Plugins = (() => {
             if (type === 'tool_call' || type === 'tool_call_update') {
               const prep = preprocessToolUpdate(text, payload, u);
               const res = orig.call(this, id, kind, prep.text, connectionId, turnId);
-              if (prep.tid) enhanceToolCard(prep.tid, false);
+              if (prep.tid) {
+                enhanceToolCard(prep.tid, false);
+                // patchMsg re-renders the card on the next frame; re-apply the live decorations after that render.
+                requestAnimationFrame(() => enhanceToolCard(prep.tid, false));
+              }
               return res;
             }
           }
@@ -1410,7 +1420,7 @@ const Plugins = (() => {
   function renderSandboxSheet() {
     if (panel !== 'sandboxSheet') return;
     const title = $('#sandboxSheetTitle');
-    const frame = $('#sandboxFrame');
+    const frame = ensureSandboxFrame();
     const themeBtn = $('#sandboxToggleTheme');
     if (title) title.textContent = sandboxState.kind === 'svg' ? 'SVG 沙盒预览' : 'HTML 沙盒预览';
     if (themeBtn) themeBtn.textContent = sandboxState.dark ? '浅色画布' : '深色画布';
@@ -1418,6 +1428,23 @@ const Plugins = (() => {
       frame.dataset.dark = String(sandboxState.dark);
       frame.setAttribute('srcdoc', buildSandboxSrcdoc(sandboxState.kind, sandboxState.code, sandboxState.dark));
     }
+  }
+
+  function ensureSandboxFrame() {
+    const sheet = $('#sandboxSheet');
+    if (!sheet) return null;
+    let frame = $('#sandboxFrame');
+    if (!frame) {
+      frame = document.createElement('iframe');
+      frame.id = 'sandboxFrame';
+      frame.className = 'sandbox-frame';
+      frame.setAttribute('sandbox', 'allow-scripts');
+      frame.setAttribute('referrerpolicy', 'no-referrer');
+      frame.setAttribute('title', '代码沙盒预览');
+      const foot = sheet.querySelector('.effort-sheet-foot');
+      sheet.insertBefore(frame, foot || null);
+    }
+    return frame;
   }
 
   function scanSandboxBlocks() {
@@ -1673,7 +1700,6 @@ const Plugins = (() => {
           <button class="effort-head-link" id="sandboxToggleTheme" type="button">深色画布</button>
           <button class="icon" id="sandboxSheetClose" aria-label="关闭沙盒预览">${icon('close')}</button>
         </div>
-        <iframe id="sandboxFrame" class="sandbox-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="代码沙盒预览"></iframe>
         <div class="effort-sheet-foot">隔离沙盒运行（禁止外网请求与原生桥接访问）</div>
       `;
       document.body.appendChild(sb);

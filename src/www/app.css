@@ -319,6 +319,8 @@ h1 { text-align:center; font-size:clamp(25px,7vw,32px); font-weight:680; letter-
 #approvalCommand { margin-top:8px; padding:12px; background:var(--muted); border-radius:10px; font:13px/1.7 var(--mono); white-space:pre-wrap; unicode-bidi:isolate }
 .choices { flex:none; display:flex; gap:12px }
 .choices button { min-height:46px; flex:1; border-radius:14px; padding:0 6px; font-weight:600 }
+#approvalOptionChoices { flex-wrap:wrap }
+#approvalOptionChoices button { flex:1 1 42%; min-width:0 }
 #btnDeny { background:var(--muted) }
 /* Local shell is deliberately distinct from the chat input. */
 .termwrap { color-scheme:dark; --hint:#a6b6ad; --paper:#101b17; --ink:#eaf7ef; --green:#8ee7bd; --muted:#23372e; --line:#30433a; color:var(--ink); background:var(--paper); padding:5px 12px 6px }

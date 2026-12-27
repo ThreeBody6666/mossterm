@@ -2,9 +2,9 @@
 
 MossTerm（原 Codex Mobile）是一个独立的 Android 开源移动研发工作台，基于 WebView、Ubuntu / PRoot 和 ACP 桥，支持浏览编辑项目、与 Codex / 反重力 / 自定义模型商对话、查询官方订阅额度与运行本机终端命令。项目与 OpenAI、DeepSeek 和 Antigravity 均无隶属关系。
 
-**MossTerm 0.9.2（vc106）** 现已发布：全新 **扩展插件中心**（纯 MIT 原创，关闭零侵入），内置 **Antigravity 思考强度滑条插件**（自动聚合 `Low/Medium/High/XHigh` 变体为单行 + 触感棱镜刻度滑条）、**Codex 官方风格推理强度胶囊与分档卡片**、**顶栏额度液位胶囊 + 一键快览卡 + 模型列表余量角标**、可选 **黑曜棱镜（Obsidian Prism）光学主题**（浅色水晶 / 深色黑曜双模式，零模糊卡顿）；并参考 MIT 协议的 `DSH-APP/DSHA` 彻底重做 **虚拟屏底层（特权 `app_process` 核心 `MossVirtualScreenCore` + 内置无线 ADB 配对/直连 + `InputManager` 直注 + 60s 防残留看门狗）与机身居中式全新控制台 UI**。
+**MossTerm 0.9.3（vc107）** 现已发布：接入 **Codex / Antigravity 官方原版 ACP 审查与权限模式**（直接透传官方 `modes` / `session/set_mode` 与 `session/request_permission` 完整 `options`，不造拦截规则），新增 **实时思考过程流式折叠卡** 与 **运行中命令实时输出终端流**（`agent_thought_chunk`、`rawOutput` 增量去重、`exitCode`）；并保留扩展插件中心、推理强度胶囊与滑条、额度液位、黑曜棱镜主题与特权虚拟屏等 0.9.2 全部能力。
 
-`v0.9.2` 使用正式包名 `com.codexmobile.terminalapp`（应用名 `MossTerm`），签名与 `v0.6.0`–`v0.9.1` 一致，已有 Ubuntu 运行时的用户可直接安装 **4.30 MB** 的 Lite 包秒速覆盖升级。
+`v0.9.3` 使用正式包名 `com.codexmobile.terminalapp`（应用名 `MossTerm`），签名与 `v0.6.0`–`v0.9.2` 一致，已有 Ubuntu 运行时的用户可直接安装 **4.32 MB** 的 Lite 包秒速覆盖升级。
 
 [上手指南与检查表](docs/QUICKSTART-v94.md) · [开发与测试记录](docs/APP-PROGRESS-2026-12-13.md) · [MIT License](LICENSE) · [开源致谢 NOTICE](NOTICE)
 
@@ -67,6 +67,7 @@ node tools/make-demo.js
 
 | 版本 | 验证结果 |
 |---|---|
+| 0.9.3 正式版 · vc107 | 接入 **Codex / Antigravity 官方 ACP 审查模式**（`modes` 透传、`session/set_mode`、`current_mode_update`）、**官方权限选项**（`options` / `acpPermissionOption`）、**实时思考流**与**运行中命令增量输出**；修复插件沙盒预览 iframe 在页面加载时提前创建导致的存储访问异常。全量回归：13 组前端 917 项 + `test-native` 442 项 + `offline --browser` 133 项 + APK Full 29 / Lite 28 + `WEB_DEMO` UI 106 + `back` 81 共 **1,657 项断言全通（0 失败、0 跳过）**。 |
 | 0.9.2 正式版 · vc106 | 上线 **扩展插件中心**、**Codex 官方风格推理强度分档卡片**、**Antigravity 思考强度滑条插件**、**顶栏额度液位胶囊 + 模型余量角标**、**黑曜棱镜（Obsidian Prism）光学主题**；彻底重构虚拟屏（特权 `app_process` 核心 `MossVirtualScreenCore` + 内置无线 ADB 配对 + 机身居中式新控制台 UI + 快捷应用芯片）；新增 `NOTICE`。全量 17 组回归（含 Full 29 + Lite 28 包校验 + 新增 `test-plugins.js` 15 项 + `VirtualScreenTest` +20 项）共 **1,620 项断言全通（0 失败、0 跳过）**。 |
 | 0.9.1 正式版 · vc105 | 修复 Antigravity 额度递归解析空白问题；首次解压 Ubuntu 运行时新增 `0% → 100%` 环形进度动画；恢复引擎原名 **Antigravity** 并适配 320–390px 顶栏；新增 `--lite` 4.3 MB 轻量升级包。全量 16 组回归（含 Full 27 + Lite 26 包校验）共 **1,581 项断言全通（0 失败、0 跳过）**。 |
 | 0.9.0 正式版 · vc104 | 上线 **独立后台虚拟屏控机**：新增 `PrivilegeBroker.java`（Root/Shizuku/无线 ADB 三档探测与安全 argv 执行）与 `VirtualScreenController.java`（`DisplayManager` 虚拟屏、API 34+ 特权降级、敏感包黑名单、白名单、200 步预算、一键急停与审计日志），前端新增 `vscreen.js`/`vscreen.css` 面板与蜂巢联动。16 组离线回归 **1,549 项断言全通（0 失败、0 跳过）**。 |
@@ -89,7 +90,7 @@ node tools/make-demo.js
 | 0.3.8 · vc84 | 2026-12-25 已安装。取自 22:28 源码快照，首次启动自动安装 rootfs，约 94 秒后完成 ACP 初始化并建立会话。在线请求因未登录被阻止。 |
 | 0.3.7 · vc82 | 2026-12-19 真机确认顶栏空白消失。更换签名安装 vc84 前已卸载。 |
 
-`v0.9.2` 轻量升级包 `out/MossTerm-0.9.2-lite.apk`（4,509,693 字节，SHA-256 `706969e30c5d4b3ec5ea4b64fbca7edb1859e1a1820e2db6f8763e2e20334a48`）；完整包 `out/MossTerm-0.9.2.apk`（242,929,741 字节，SHA-256 `19313fd668d49cc3fd5ba32f17625da6e2e165fe1cf531a7cae7c944d5047b05`）；离线演示页 `MossTerm-0.9.2-demo.html`（563,258 字节，SHA-256 `707441f3f2884115215584fab717985179093c0f4320e16258452ca2ebcd131a`）。会话设置底部可查看版本编号。重新构建时签名和时间等因素会影响哈希。
+`v0.9.3` 轻量升级包 `out/MossTerm-0.9.3-lite.apk`（4,534,269 字节，SHA-256 `c6f2c6ae2fc67e1677f64a5607ef2351435efc0bdeef4110966702a82a3d4f59`）；完整包 `out/MossTerm-0.9.3.apk`（242,950,221 字节，SHA-256 `8746f1458f8cb9028b829a8033c0078a89c096bda24ae93b1b9127ccda925a8c`）；离线演示页 `MossTerm-0.9.3-demo.html`（642,917 字节，SHA-256 `55740351851a3eb037bcbc99e3d7464add6ad3c95cf71598c8446d450155f9ee`）。会话设置底部可查看版本编号。重新构建时签名和时间等因素会影响哈希。
 
 ### 2026-12-27 模拟器实测
 

@@ -1,15 +1,15 @@
 # MossTerm 交接状态（给 Gemini 网页端 / GitHub MCP / 手机端 / 本机开发）
 
-> 更新时间：2026-12-27（已同步第四批改动：官方原版 ACP 审查模式前端 + 真流式思考与命令输出 + `acp-bridge.mjs` 实时透传 + 对应测试，并修正第 5.1 节规范）  
+> 更新时间：2026-12-28（v0.9.3 已发布：原生 ACP 官方 modes / `session/set_mode` / 权限 `options` 桥接、真流式修复与全量回归）  
 > 仓库：`https://github.com/ThreeBody6666/mossterm`（分支：`main`，已切换为 Public 公开开源）  
 > 协议：MIT（核心原创，详见 `LICENSE` 与 `NOTICE`）  
-> 最近已发布 Release：**[`v0.9.2`](https://github.com/ThreeBody6666/mossterm/releases/tag/v0.9.2)**（`versionCode 106`，1,620 项断言全通，已含 4.30 MB Lite 升级包）
+> 最近已发布 Release：**[`v0.9.3`](https://github.com/ThreeBody6666/mossterm/releases/tag/v0.9.3)**（`versionCode 107`，1,657 项断言全通，已含 4.32 MB Lite 升级包）
 
 ---
 
 ## 1. 目前做到哪一步了？
 
-当前 `main` 在 **v0.9.2（`178380d`）** 之后已完成 **四批代码改动**（均已推送至 `main`，尚未打包发布 `v0.9.3` APK）：
+当前 `main` 已发布 **v0.9.3（`versionCode 107`）**，第 5 节原生 Java 桥接与打包回归已完成（详见 `docs/APP-PROGRESS-2026-12-13.md` 第 6.24 节）：
 
 ### 第一批：`eb92fb3`（真机录屏 UI 热修，已在原开发机通过 5 组本地 Playwright 测试）
 1. `src/www/app.css`：`#toast` 从底部移至顶部胶囊，避免遮挡滑条和按钮。
@@ -63,9 +63,8 @@
 
 ## 3. 还没做的 / 下一步计划
 
-1. **完成第 5 节剩余的原生 Java 桥接（`src/CodexShellXX.java`）**——见下方第 5 节详细清单（因 GitHub MCP 无法读取 212 KB 大文件全文，需在本地环境修改并跑 `test-native.sh` 编译校验）。
-2. **跑通云端 CI / 本机回归并打包发布 `v0.9.3`（`versionCode 107`）**
-   - 构建 `MossTerm-0.9.3-lite.apk`（~4.3 MB）+ `MossTerm-0.9.3.apk`（完整包）+ demo HTML，更新 `README.md` 与 `docs/APP-PROGRESS-2026-12-13.md`，打 tag `v0.9.3` 发布 GitHub Release。
+1. ✅ 第 5 节原生 Java 桥接已完成（`src/CodexShellXX.java`）。
+2. ✅ v0.9.3（vc107）已完成打包、签名、校验与发布（`MossTerm-0.9.3.apk` / `MossTerm-0.9.3-lite.apk` / `MossTerm-0.9.3-demo.html`）。
 3. **第一梯队剩余 2 项（需改原生 Java 层）**：
    - 可视化 MCP 服务器管理（兼容 Codex `~/.codex/config.toml` 与 Antigravity 配置）；
    - SSH 远程主机模式（手机遥控电脑/云服务器，密钥安全存储）。
