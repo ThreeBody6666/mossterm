@@ -698,7 +698,7 @@ function finishConfig(error, options) {
   renderSettings(); updateSendState();
   Picker.complete(error);
   if (error) { $('#configHint').textContent = error; if(panel!=='modelPicker')toast('未能应用设置'); }
-  else if(panel!=='modelPicker') toast('已更新会话设置');
+  else if(panel!=='modelPicker' && panel!=='effortSheet') toast('已更新会话设置');
 }
 function openSettings() {
   Workbench.alertSummary();

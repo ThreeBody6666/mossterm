@@ -26,7 +26,7 @@ const Plugins = (() => {
     },
   ];
 
-  const TIER_ORDER = ['minimal', 'none', 'low', 'medium', 'auto', 'high', 'xhigh', 'max'];
+  const TIER_ORDER = ['minimal', 'none', 'low', 'medium', 'auto', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
   const TIER_META = {
     minimal: { label: '极低', en: 'Minimal', desc: '最短思考链，极速回复' },
     none: { label: '关闭', en: 'Off', desc: '直接输出，不额外消耗思考预算' },
@@ -34,11 +34,14 @@ const Plugins = (() => {
     medium: { label: '中', en: 'Medium', desc: '速度与深度均衡（推荐默认）' },
     auto: { label: '自动', en: 'Auto', desc: '按任务复杂度自动分配思考深度' },
     high: { label: '高', en: 'High', desc: '深度推理，适合架构设计与复杂排错' },
-    xhigh: { label: '超高', en: 'Extra High', desc: '极限思考预算，攻克高难度问题' },
-    max: { label: '最高', en: 'Max', desc: '最大推理深度与自检轮次' },
+    xhigh: { label: '超高', en: 'Extra High', desc: '超高思考预算，攻克复杂难题' },
+    max: { label: '最高', en: 'Max', desc: '极限推理深度与多轮自检' },
+    ultra: { label: 'Ultra', en: '', desc: '旗舰推理深度 + 自动任务委派' },
+    persistent: { label: 'Persistent', en: '', desc: '持续专注，适合超长周期任务' },
   };
 
   let flags = loadFlags();
+  let optimisticVal = '';
 
   function loadFlags() {
     const out = {};
@@ -134,7 +137,16 @@ const Plugins = (() => {
   function tierMeta(tier, fallbackName) {
     const key = normTier(tier);
     if (Object.prototype.hasOwnProperty.call(TIER_META, key)) return { key, ...TIER_META[key] };
-    return { key, label: fallbackName || String(tier || ''), en: String(tier || ''), desc: '' };
+    const clean = (fallbackName || String(tier || '')).trim();
+    return { key, label: clean, en: '', desc: '' };
+  }
+  function formatTierTitle(s) {
+    if (!s.en || s.en.toLowerCase() === s.label.toLowerCase()) return s.label;
+    return s.label + ' · ' + s.en;
+  }
+  function friendlyDesc(tierKey, rawDesc, metaDesc) {
+    if (metaDesc && (!rawDesc || /^[A-Za-z0-9\s,.;:'"()/+-]+$/.test(rawDesc.trim()))) return metaDesc;
+    return rawDesc || metaDesc || '';
   }
 
   /**
@@ -197,18 +209,20 @@ const Plugins = (() => {
       if (grouped.activeGroup && grouped.activeGroup.variants.length >= 2) {
         const steps = grouped.activeGroup.variants.map(v => {
           const meta = tierMeta(v.tier, v.name);
-          return { value: v.value, tier: meta.key, label: meta.label, en: meta.en, desc: v.description || meta.desc };
+          return { value: v.value, tier: meta.key, label: meta.label, en: meta.en, desc: friendlyDesc(meta.key, v.description, meta.desc) };
         });
-        const active = steps.find(s => s.value === curModel) || steps[0];
+        const want = (ACP.configPending && optimisticVal) ? optimisticVal : curModel;
+        const active = steps.find(s => s.value === want) || steps.find(s => s.value === curModel) || steps[0];
         return { kind: 'variant', mode: 'slider', baseName: grouped.activeGroup.model.name, steps, current: active };
       }
       if (reasons.length) {
         const cur = modelValue('reasoning_effort');
         const steps = reasons.map(r => {
           const meta = tierMeta(r.value, r.name);
-          return { value: r.value, tier: meta.key, label: meta.label, en: meta.en, desc: r.description || meta.desc };
+          return { value: r.value, tier: meta.key, label: meta.label, en: meta.en, desc: friendlyDesc(meta.key, r.description, meta.desc) };
         });
-        const active = steps.find(s => s.value === cur) || steps[0];
+        const want = (ACP.configPending && optimisticVal) ? optimisticVal : cur;
+        const active = steps.find(s => s.value === want) || steps.find(s => s.value === cur) || steps[0];
         return { kind: 'config', mode: 'slider', baseName: Picker.title('model'), steps, current: active };
       }
       if (models.length && curModel) {
@@ -220,17 +234,23 @@ const Plugins = (() => {
     const cur = modelValue('reasoning_effort');
     const steps = reasons.map(r => {
       const meta = tierMeta(r.value, r.name);
-      return { value: r.value, tier: meta.key, label: meta.label, en: meta.en, desc: r.description || meta.desc };
+      return { value: r.value, tier: meta.key, label: meta.label, en: meta.en, desc: friendlyDesc(meta.key, r.description, meta.desc) };
     });
-    const active = steps.find(s => s.value === cur) || steps[0];
+    const want = (ACP.configPending && optimisticVal) ? optimisticVal : cur;
+    const active = steps.find(s => s.value === want) || steps.find(s => s.value === cur) || steps[0];
     return { kind: 'config', mode: anti ? 'native' : 'codex', baseName: Picker.title('model'), steps, current: active };
   }
 
   function applyStep(info, value) {
     if (!info || !value || !Picker.canSet()) return;
+    optimisticVal = value;
     if (info.kind === 'variant') setConfig('model', value);
     else if (info.kind === 'config') setConfig('reasoning_effort', value);
     try { if (navigator.vibrate) navigator.vibrate(8); } catch (_) {}
+  }
+
+  function thumbLeftCss(pct) {
+    return `calc(10px + (100% - 20px) * ${pct} / 100)`;
   }
 
   function buildSliderHtml(info, idPrefix, disabled) {
@@ -241,14 +261,16 @@ const Plugins = (() => {
     const max = Math.max(1, info.steps.length - 1);
     const pct = info.steps.length > 1 ? Math.round((idx / max) * 100) : 100;
     const cur = info.steps[idx] || info.steps[0];
+    const pendingTag = ACP.configPending ? ' · 应用中' : '';
     return `<div class="prism-slider-wrap" data-tier="${esc(cur.tier)}" data-effort-kind="${esc(info.kind)}">
       <div class="prism-slider-head">
-        <b>思考强度 · ${esc(info.baseName || 'Antigravity')}</b>
-        <span class="prism-slider-badge">${esc(cur.label)}${cur.en && cur.en !== cur.label ? ' · ' + esc(cur.en) : ''}</span>
+        <b>${esc(info.baseName || 'Antigravity')}</b>
+        <span class="prism-slider-badge">${esc(formatTierTitle(cur))}${pendingTag}</span>
       </div>
       <div class="prism-track-box">
         <div class="prism-track"><div class="prism-track-fill" style="width:${pct}%"></div></div>
-        <div class="prism-thumb" style="left:${pct}%"></div>
+        <div class="prism-detents" aria-hidden="true">${info.steps.map((_, i) => `<i class="${i <= idx ? 'passed' : ''}"></i>`).join('')}</div>
+        <div class="prism-thumb" style="left:${thumbLeftCss(pct)}"></div>
         <input class="prism-range" id="${idPrefix}Range" type="range" min="0" max="${max}" step="1" value="${idx}" aria-label="思考强度滑条"${disabled ? ' disabled' : ''}>
       </div>
       <div class="prism-ticks">${info.steps.map((s, i) =>
@@ -261,30 +283,35 @@ const Plugins = (() => {
   function wireSlider(container, info) {
     if (!container || !info || !info.steps.length) return;
     const range = container.querySelector('.prism-range');
+    const updateVisual = i => {
+      const s = info.steps[i]; if (!s) return;
+      const pct = info.steps.length > 1 ? Math.round((i / Math.max(1, info.steps.length - 1)) * 100) : 100;
+      const wrap = container.querySelector('.prism-slider-wrap');
+      if (wrap) wrap.dataset.tier = s.tier;
+      const fill = container.querySelector('.prism-track-fill');
+      const thumb = container.querySelector('.prism-thumb');
+      const badge = container.querySelector('.prism-slider-badge');
+      const desc = container.querySelector('.prism-slider-desc');
+      if (fill) fill.style.width = pct + '%';
+      if (thumb) thumb.style.left = thumbLeftCss(pct);
+      if (badge) badge.textContent = formatTierTitle(s);
+      if (desc && s.desc) desc.textContent = s.desc;
+      container.querySelectorAll('.prism-detents i').forEach((d, di) => d.classList.toggle('passed', di <= i));
+      container.querySelectorAll('.prism-ticks button').forEach((b, bi) => b.setAttribute('aria-pressed', String(bi === i)));
+    };
     if (range) {
-      const updateVisual = i => {
-        const s = info.steps[i]; if (!s) return;
-        const pct = info.steps.length > 1 ? Math.round((i / (info.steps.length - 1)) * 100) : 100;
-        const wrap = container.querySelector('.prism-slider-wrap');
-        if (wrap) wrap.dataset.tier = s.tier;
-        const fill = container.querySelector('.prism-track-fill');
-        const thumb = container.querySelector('.prism-thumb');
-        const badge = container.querySelector('.prism-slider-badge');
-        const desc = container.querySelector('.prism-slider-desc');
-        if (fill) fill.style.width = pct + '%';
-        if (thumb) thumb.style.left = pct + '%';
-        if (badge) badge.textContent = s.label + (s.en && s.en !== s.label ? ' · ' + s.en : '');
-        if (desc && s.desc) desc.textContent = s.desc;
-        container.querySelectorAll('.prism-ticks button').forEach((b, bi) => b.setAttribute('aria-pressed', String(bi === i)));
-      };
       range.oninput = e => updateVisual(Number(e.target.value));
       range.onchange = e => {
-        const s = info.steps[Number(e.target.value)];
+        const i = Number(e.target.value);
+        updateVisual(i);
+        const s = info.steps[i];
         if (s) applyStep(info, s.value);
       };
     }
     container.querySelectorAll('.prism-ticks button').forEach(btn => {
       btn.onclick = () => {
+        const i = Number(btn.dataset.stepIndex);
+        if (!Number.isNaN(i)) updateVisual(i);
         const val = btn.dataset.stepValue;
         if (val) applyStep(info, val);
       };
@@ -320,26 +347,29 @@ const Plugins = (() => {
     const title = $('#effortSheetTitle');
     const body = $('#effortSheetBody');
     const foot = $('#effortSheetFoot');
+    const headPl = $('#effortHeadPlugins');
     if (!body) return;
     const disabled = !Picker.canSet();
+    if (headPl) {
+      headPl.hidden = info.mode !== 'slider';
+      headPl.onclick = () => open();
+    }
     if (info.mode === 'slider') {
       title.textContent = 'Antigravity 思考强度';
       body.innerHTML = buildSliderHtml(info, 'sheetEffort', disabled);
       wireSlider(body, info);
-      if (foot) foot.innerHTML = '<span class="note">由「思考强度滑条」插件提供</span><button class="link" id="effortOpenPlugins">插件设置</button>';
-      const plBtn = $('#effortOpenPlugins');
-      if (plBtn) plBtn.onclick = () => open();
+      if (foot) foot.textContent = '拖动滑条或点按档位即刻切换';
       return;
     }
     title.textContent = Picker.anti() ? 'Antigravity 思考强度' : 'Codex 推理强度';
     if (!info.steps.length) {
       body.innerHTML = '<div class="note">当前模型暂无可调的推理强度档位。</div>';
     } else {
-      body.innerHTML = '<div class="effort-cards">' + info.steps.map(s => {
+      body.innerHTML = '<div class="effort-list">' + info.steps.map(s => {
         const active = s.value === info.current?.value;
         return `<button class="effort-card" data-tier="${esc(s.tier)}" data-effort-val="${esc(s.value)}" aria-pressed="${active}"${disabled ? ' disabled' : ''}>
           <span class="ec-dot"></span>
-          <span class="ec-text"><b>${esc(s.label)}${s.en && s.en !== s.label ? ' · ' + esc(s.en) : ''}</b>${s.desc ? `<small>${esc(s.desc)}</small>` : ''}</span>
+          <span class="ec-text"><b>${esc(formatTierTitle(s))}</b>${s.desc ? `<small>${esc(s.desc)}</small>` : ''}</span>
           ${active ? `<i class="selected-tick">${icon('check')}</i>` : ''}
         </button>`;
       }).join('') + '</div>';
@@ -350,7 +380,7 @@ const Plugins = (() => {
         closePanel();
       };
     }
-    if (foot) foot.innerHTML = `<span class="note">${Picker.anti() ? '可在扩展插件中启用滑条模式' : 'Codex 官方分档 · 即时生效于下轮对话'}</span>`;
+    if (foot) foot.textContent = Picker.anti() ? '可在「扩展插件」开启滑条模式' : '即时生效于下一轮对话';
   }
 
   /* ===== Quota Vial Top Pill, Quick Sheet & Model Picker Badges ===== */
@@ -439,6 +469,7 @@ const Plugins = (() => {
   }
 
   function refreshAll(fromPicker = false) {
+    if (!ACP.configPending) optimisticVal = '';
     renderSummary();
     renderQuotaPill();
     renderEffortPill();

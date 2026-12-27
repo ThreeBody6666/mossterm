@@ -31,14 +31,14 @@
 /* ===== 2. Top-Bar Quota Vial Pill & Quick Sheet ===== */
 .quota-pill {
   display:flex; align-items:center; gap:5px; flex:none;
-  height:32px; padding:0 9px 0 7px; border-radius:99px;
+  height:28px; padding:0 8px 0 6px; border-radius:99px;
   background:var(--muted); border:1px solid var(--line);
   font-size:11.5px; font-weight:620; color:var(--body);
   font-variant-numeric:tabular-nums; margin-right:2px;
 }
 .quota-pill:active { background:var(--wash) }
 .quota-vial {
-  position:relative; width:8px; height:16px; border-radius:4px;
+  position:relative; width:7px; height:14px; border-radius:4px;
   background:var(--line); overflow:hidden; flex:none;
 }
 .quota-vial-fill {
@@ -77,12 +77,21 @@
   background:var(--wash); color:var(--green); vertical-align:1px;
 }
 
-/* ===== 3. Composer Effort Pill + Codex Official Sheet + Antigravity Prism Slider ===== */
+/* ===== 3. Composer Effort Pill + Codex Official Menu + Antigravity Prism Slider ===== */
+.controls:has(#btnEffort:not([hidden])) #btnModel { max-width:none; flex:0 1 auto; min-width:44px; padding:0 6px }
+@media(max-width:520px) {
+  body[data-phase=ready] .controls:has(#btnEffort:not([hidden])) #btnState {
+    width:32px; height:32px; padding:0; border-radius:50%; margin-left:auto; flex:none;
+  }
+  body[data-phase=ready] .controls:has(#btnEffort:not([hidden])) #engineStatus {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+  }
+}
 .effort-btn {
-  display:flex; align-items:center; gap:4px; flex:none;
-  height:36px; padding:0 9px; border-radius:12px;
-  background:var(--muted); color:var(--body);
-  font-size:12px; font-weight:600; white-space:nowrap; max-width:96px;
+  display:flex; align-items:center; gap:5px; flex:none;
+  height:32px; padding:0 9px; border-radius:99px;
+  background:var(--muted); border:1px solid var(--line); color:var(--body);
+  font-size:12px; font-weight:610; white-space:nowrap; max-width:92px;
 }
 .effort-btn:active { background:var(--wash) }
 .effort-btn .effort-dot {
@@ -93,40 +102,56 @@
 .effort-btn[data-tier=medium] .effort-dot,
 .effort-btn[data-tier=auto] .effort-dot { background:#22c55e }
 .effort-btn[data-tier=high] .effort-dot { background:#f59e0b }
-.effort-btn[data-tier=xhigh] .effort-dot,
+.effort-btn[data-tier=xhigh] .effort-dot { background:#f97316 }
 .effort-btn[data-tier=max] .effort-dot { background:#a855f7 }
+.effort-btn[data-tier=ultra] .effort-dot { background:#6366f1 }
+.effort-btn[data-tier=persistent] .effort-dot { background:#ec4899 }
 .effort-btn span { overflow:hidden; text-overflow:ellipsis }
-@media(max-width:360px) { .effort-btn { padding:0 7px; font-size:11.5px; max-width:74px } }
+@media(max-width:360px) { .effort-btn { padding:0 7px; font-size:11.5px; max-width:72px } }
 
-/* Codex official-style Effort Picker Sheet */
-.effort-sheet { padding:14px 18px 18px }
-.effort-cards { display:flex; flex-direction:column; gap:7px }
-.effort-card {
-  display:flex; align-items:center; gap:12px; width:100%;
-  padding:12px 14px; border-radius:15px; border:1px solid var(--line);
-  background:var(--surface); text-align:left;
+/* Compact Codex official-style Effort Sheet */
+.effort-sheet { height:auto; padding:12px 16px 14px }
+.effort-sheet .pick-head { margin-bottom:8px }
+.effort-head-link {
+  flex:none; height:30px; padding:0 10px; border-radius:99px;
+  background:var(--wash); color:var(--green); font-size:12px; font-weight:620; margin-right:2px;
 }
-.effort-card[aria-pressed=true] { background:var(--wash); border-color:var(--accent); color:var(--green) }
-.effort-card .ec-dot { width:10px; height:10px; border-radius:50%; flex:none }
+.effort-sheet-foot { margin-top:9px; font-size:11.5px; color:var(--hint); text-align:center }
+.effort-sheet-foot:empty { display:none }
+
+.effort-list {
+  display:flex; flex-direction:column;
+  background:var(--surface); border:1px solid var(--line); border-radius:16px;
+  overflow:auto; max-height:min(54vh,400px); overscroll-behavior:contain;
+}
+.effort-card {
+  display:flex; align-items:center; gap:11px; width:100%;
+  min-height:46px; padding:9px 13px; text-align:left; background:transparent;
+}
+.effort-card + .effort-card { border-top:1px solid var(--line) }
+.effort-card[aria-pressed=true] { background:var(--wash); color:var(--green) }
+.effort-card .ec-dot { width:8px; height:8px; border-radius:50%; flex:none; background:var(--green) }
 .effort-card[data-tier=minimal] .ec-dot,
 .effort-card[data-tier=low] .ec-dot { background:#38bdf8 }
 .effort-card[data-tier=medium] .ec-dot,
 .effort-card[data-tier=auto] .ec-dot { background:#22c55e }
 .effort-card[data-tier=high] .ec-dot { background:#f59e0b }
-.effort-card[data-tier=xhigh] .ec-dot,
+.effort-card[data-tier=xhigh] .ec-dot { background:#f97316 }
 .effort-card[data-tier=max] .ec-dot { background:#a855f7 }
+.effort-card[data-tier=ultra] .ec-dot { background:#6366f1 }
+.effort-card[data-tier=persistent] .ec-dot { background:#ec4899 }
 .effort-card .ec-text { flex:1; min-width:0 }
-.effort-card b { display:block; font-size:14.5px; font-weight:630 }
-.effort-card small { display:block; font-size:12px; color:var(--hint); margin-top:2px; line-height:1.4 }
+.effort-card b { display:block; font-size:14px; font-weight:620; line-height:1.3 }
+.effort-card small { display:block; font-size:11.5px; color:var(--hint); margin-top:1px; line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .effort-card[aria-pressed=true] small { color:var(--green) }
 
 /* Antigravity Prism Detent Effort Slider (Plugin) */
 #reasonList.prism-slider-host { display:block; background:none; padding:0; overflow:visible }
 .prism-slider-wrap {
   --tier-color:#22c55e;
-  background:var(--muted); border:1px solid var(--line);
-  border-radius:16px; padding:11px 13px 10px;
-  display:flex; flex-direction:column; gap:8px;
+  background:var(--surface); border:1px solid var(--line);
+  border-radius:16px; padding:12px 13px 11px;
+  display:flex; flex-direction:column; gap:9px;
 }
 :root[data-theme=dark] .prism-slider-wrap {
   background:linear-gradient(180deg,color-mix(in srgb,var(--surface) 88%,var(--tier-color) 12%),var(--surface));
@@ -137,26 +162,37 @@
 .prism-slider-wrap[data-tier=medium],
 .prism-slider-wrap[data-tier=auto] { --tier-color:#22c55e }
 .prism-slider-wrap[data-tier=high] { --tier-color:#f59e0b }
-.prism-slider-wrap[data-tier=xhigh],
-.prism-slider-wrap[data-tier=max] { --tier-color:#a855f7 }
+.prism-slider-wrap[data-tier=xhigh] { --tier-color:#f97316 }
+.prism-slider-wrap[data-tier=max],
+.prism-slider-wrap[data-tier=ultra] { --tier-color:#a855f7 }
+.prism-slider-wrap[data-tier=persistent] { --tier-color:#ec4899 }
 
 .prism-slider-head { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12.5px }
-.prism-slider-head b { font-weight:640; color:var(--ink); display:flex; align-items:center; gap:6px }
+.prism-slider-head b { font-weight:650; color:var(--ink); display:flex; align-items:center; gap:6px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .prism-slider-badge {
-  font-size:11.5px; font-weight:650; padding:2px 9px; border-radius:99px;
-  background:color-mix(in srgb,var(--tier-color) 18%,var(--surface));
+  flex:none; font-size:11.5px; font-weight:660; padding:2px 9px; border-radius:99px;
+  background:color-mix(in srgb,var(--tier-color) 16%,var(--surface));
   color:var(--tier-color);
 }
-.prism-track-box { position:relative; height:28px; display:flex; align-items:center }
+.prism-track-box { position:relative; height:28px; display:flex; align-items:center; padding:0 10px }
 .prism-track {
-  position:relative; width:100%; height:7px; border-radius:99px;
-  background:var(--line); overflow:hidden;
+  position:relative; width:100%; height:6px; border-radius:99px;
+  background:var(--muted); overflow:hidden;
 }
 .prism-track-fill {
   height:100%; border-radius:99px;
   background:linear-gradient(90deg,#38bdf8,var(--tier-color));
-  transition:width 150ms var(--ease-out);
+  transition:width 140ms var(--ease-out);
 }
+.prism-detents {
+  position:absolute; left:10px; right:10px; top:50%; transform:translateY(-50%);
+  display:flex; justify-content:space-between; pointer-events:none;
+}
+.prism-detents i {
+  width:6px; height:6px; border-radius:50%; background:var(--line);
+  transition:background-color 140ms ease-out;
+}
+.prism-detents i.passed { background:var(--tier-color) }
 .prism-range {
   position:absolute; inset:0; width:100%; height:100%; margin:0;
   opacity:0; cursor:pointer; z-index:2;
@@ -165,16 +201,19 @@
   position:absolute; top:50%; width:18px; height:18px; border-radius:50%;
   background:var(--surface); border:3px solid var(--tier-color);
   box-shadow:0 1px 6px var(--shadow);
-  transform:translate(-50%,-50%); pointer-events:none;
-  transition:left 150ms var(--ease-out), border-color 150ms ease-out;
+  transform:translate(-50%,-50%); pointer-events:none; z-index:1;
+  transition:left 140ms var(--ease-out), border-color 140ms ease-out;
 }
-.prism-ticks { display:flex; justify-content:space-between; gap:4px }
+.prism-ticks {
+  display:flex; gap:3px; padding:3px; border-radius:11px; background:var(--muted);
+}
 .prism-ticks button {
-  flex:1; min-height:28px; padding:2px 4px; border-radius:8px;
-  font-size:12px; font-weight:540; color:var(--hint); text-align:center;
+  flex:1; min-height:30px; padding:2px 4px; border-radius:8px;
+  font-size:12px; font-weight:560; color:var(--hint); text-align:center;
 }
 .prism-ticks button[aria-pressed=true] {
-  color:var(--tier-color); background:color-mix(in srgb,var(--tier-color) 14%,transparent); font-weight:680;
+  color:var(--tier-color); background:var(--surface); font-weight:680;
+  box-shadow:0 1px 4px var(--shadow);
 }
 .prism-slider-desc { font-size:11.5px; color:var(--hint); line-height:1.45 }
 .prism-locked {

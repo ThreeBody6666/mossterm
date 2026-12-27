@@ -336,7 +336,7 @@ h1 { text-align:center; font-size:clamp(25px,7vw,32px); font-weight:680; letter-
 .tin { display:flex; align-items:center; flex:none; gap:10px; padding:2px 3px 2px 13px; border-radius:16px; border:1px solid var(--line); background:#192b24; font:15px var(--mono) }
 .tin input { flex:1; height:40px }
 .tin svg { width:20px; color:var(--green) }
-#toast { position:fixed; left:50%; bottom:calc(96px + var(--edge-bottom)); z-index:10; pointer-events:none; transform:translate3d(-50%,10px,0) scale(.94); background:var(--ink); color:var(--paper); padding:10px 16px; border-radius:18px; max-width:85vw; width:max-content; font-size:13px; text-align:center; opacity:0; will-change:transform,opacity; transition:opacity 180ms var(--ease-out), transform 260ms var(--ease-spring) }
+#toast { position:fixed; left:50%; top:calc(var(--edge-top) + 52px); bottom:auto; z-index:10; pointer-events:none; transform:translate3d(-50%,-8px,0) scale(.95); background:var(--ink); color:var(--paper); padding:7px 14px; border-radius:99px; max-width:85vw; width:max-content; font-size:12.5px; font-weight:520; text-align:center; box-shadow:0 4px 14px var(--shadow); opacity:0; will-change:transform,opacity; transition:opacity 180ms var(--ease-out), transform 240ms var(--ease-spring) }
 #toast.show { opacity:1; transform:translate3d(-50%,0,0) scale(1) }
 @media(min-width:760px) {
   :root { --sheet-limit:calc(var(--safe-height) - 12px) }
