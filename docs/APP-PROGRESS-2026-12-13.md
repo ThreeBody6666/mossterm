@@ -407,6 +407,15 @@ Android 15 x86_64 专用模拟器的初版独立包 `uicheck94` 上，浅色和�
 - **构建与全量回归**：完整包 `MossTerm-0.9.3.apk`（242,950,221 字节，SHA-256 `8746f1458f8cb9028b829a8033c0078a89c096bda24ae93b1b9127ccda925a8c`）、轻量包 `MossTerm-0.9.3-lite.apk`（4,534,269 字节，SHA-256 `c6f2c6ae2fc67e1677f64a5607ef2351435efc0bdeef4110966702a82a3d4f59`）、演示页 `MossTerm-0.9.3-demo.html`（642,917 字节，SHA-256 `55740351851a3eb037bcbc99e3d7464add6ad3c95cf71598c8446d450155f9ee`）。13 组前端 917 项（plugins 34、vscreen 9、engines 54、hive 13、ui 79、motion 45、insets 229、features 94、workbench 155、channels 71、appjs 56、markdown 44、bridge 34）+ `test-native` 442 项 + `offline --browser` 133 项 + APK Full 29 / Lite 28 + `WEB_DEMO` UI 106 项 + `back` 81 项全通（0 失败、0 跳过）；v2/v3 签名与 zipalign 通过，versionCode 107 / versionName 0.9.3。
 - **未验证**：真机在已登录 Codex / Antigravity 账号下官方 `modes` 与 `session/request_permission` 选项的真实交互（离线夹具已覆盖协议路径）。
 
+### 6.25 MossTerm v0.9.4（vc108）补「完全权限」、按 dsh-Go 重做思考与工具过程行（2026-12-28）
+
+- **补齐「完全权限」并核实引擎能力**：bundled codex-acp 1.12.0 的 ACP `modes` 为空、`session/set_mode` 只保存字符串不改变权限（源码核对）。按官方 codex-acp 的 per-session `_meta.codex` 实现应用级「完全权限」：`session/new`/`session/resume` 带 `sandbox: "danger-full-access"` + `approvalPolicy: "never"`，启动参数加 `--mcp-approval-policy=allow`；Antigravity 走官方 `--dangerously-skip-permissions`。只读分析仍优先并覆盖完全权限。
+- **参考 dsh-Go 的权限页**：`LocalEngine.permissions` 改为三档预设（只读分析 / 工作区可写 / 完全权限）+ 风险确认（开启完全权限需二次确认）+ 完全权限常驻警示胶囊（`#btnMode` fallback）与设置摘要；新增 `Codex.permissionFullAccess()` / `setPermissionFullAccess(boolean)`。
+- **按 dsh-Go 过程行重做思考与工具调用**（ThinkingPill / ToolRow / TurnProcess 风格）：思考为单行「思考中…」+ 3 行实时窗口 + 首行预览，点开看全文，结束自动收起；工具行为 32px 单行「动词 · 摘要 + 状态」，点开代码井看命令/输出/diff/exit code；一轮结束把思考+工具折入「已完成 · N 次工具调用 · 1 段思考」`step-group`。`rawOutput` / `delta` / `exitCode` / `diff` 提取下沉 `src/www/app.js`，删除 `plugins.js` 原先的 DOM 补丁式增强（`tool-meta` / `live` 框）。
+- **测试**：RuntimeTest +4 项完全权限断言（_meta.codex、mcp-approval-policy、只读覆盖、Antigravity flag），native 446；test-plugins +4 项（完全权限风险确认/警示胶囊、思考行/过程组等）38。13 组前端 921 项 + native 446 + offline --browser 133 + APK Full 29 / Lite 28 + WEB_DEMO UI 106 + back 81 = **1,744 项断言全通（0 失败、0 跳过）**。
+- **构建与产物**：`MossTerm-0.9.4.apk`（242,954,317 字节，SHA-256 `a7cf53dff51b7cd20758d1fd7b352a6d1dd3c6f04faf4d3064187040ddf07e4f`）、`MossTerm-0.9.4-lite.apk`（4,534,269 字节，SHA-256 `fcc14b378c1a7dbc5d1876a4c52285653804be156ab35fb981ba08a1748d372a`）、`MossTerm-0.9.4-demo.html`（646,131 字节，SHA-256 `0b07a368d9c13c7c3bfdba66f41c56686618d3b0605a6cb52b8fe60302cf697b`）；v2/v3 签名与 zipalign 通过，versionCode 108 / versionName 0.9.4。
+- **未验证**：真机已登录 Codex / Antigravity 账号下「完全权限」实际跳过确认执行与官方 ACP 模式交互。
+
 ## 7. 测试
 
 ### 7.1 vc90 离线回归

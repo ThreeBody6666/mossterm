@@ -1356,6 +1356,19 @@ public class CodexShellXX extends Activity {
             }
         }
 
+        /** 应用级「完全权限」开关：新会话使用官方 Codex danger-full-access + never（Antigravity 为 --dangerously-skip-permissions）。 */
+        @JavascriptInterface
+        public boolean permissionFullAccess() {
+            return "1".equals(getSharedPreferences(PREFS, MODE_PRIVATE).getString("permission.full_access", ""));
+        }
+
+        @JavascriptInterface
+        public boolean setPermissionFullAccess(boolean on) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString("permission.full_access", on ? "1" : "").apply();
+            return on;
+        }
+
         /** 回答一次 session/request_permission：true=allow_once，false=拒绝；过期/不存在返回 false。 */
         @JavascriptInterface
         public boolean acpPermission(String requestId, boolean allow) {
@@ -2300,6 +2313,7 @@ public class CodexShellXX extends Activity {
         final AtomicInteger nextId = new AtomicInteger(1);
 
         final String version;
+        final SharedPreferences sessionPrefs;
         final Object runtimeRepo;
         final Object runtime;
         final Method mLaunch;
@@ -2374,6 +2388,7 @@ public class CodexShellXX extends Activity {
 
         AcpSession(SharedPreferences sp, String version, Object runtimeRepo, Object runtime, Method mLaunch) {
             this.version = version;
+            this.sessionPrefs = sp;
             this.runtimeRepo = runtimeRepo;
             this.runtime = runtime;
             this.mLaunch = mLaunch;
@@ -2570,6 +2585,12 @@ public class CodexShellXX extends Activity {
             JSONObject params = new JSONObject();
             params.put("cwd", cwd);
             params.put("mcpServers", new JSONArray());
+            if (!restricted && fullAccessEnabled()) {
+                JSONObject codex = new JSONObject();
+                codex.put("sandbox", "danger-full-access");
+                codex.put("approvalPolicy", "never");
+                params.put("_meta", new JSONObject().put("codex", codex));
+            }
             return params;
         }
 
@@ -2780,10 +2801,18 @@ public class CodexShellXX extends Activity {
         String commandLine() {
             // A user can change agy's routing file in the terminal. A stored conversation must never follow it.
             if (isDirect() || !validEngine(engine,channel==null?"":channel.id,restricted)) throw new IllegalStateException("引擎、渠道和权限不匹配");
-            if (isAntigravity()) return "exec /root/.codex-mobile/bin/antigravity acp --stdio --disable-telemetry";
+            if (isAntigravity()) return "exec /root/.codex-mobile/bin/antigravity acp --stdio --disable-telemetry" +
+                    (fullAccessEnabled() && !restricted ? " --dangerously-skip-permissions" : "");
             if (restricted) return "exec /root/.codex-mobile/bin/codex-acp --message-streaming --sandbox=read-only --mcp-approval-policy=deny";
+            if (fullAccessEnabled()) return "exec /root/.codex-mobile/bin/codex-acp --message-streaming --mcp-approval-policy=allow";
             // Do not pin --sandbox on normal sessions: the official ACP mode list must include all modes.
             return "exec /root/.codex-mobile/bin/codex-acp --message-streaming";
+        }
+
+        /** 应用级「完全权限」开关（官方 Codex danger-full-access + never，或 Antigravity --dangerously-skip-permissions）。 */
+        boolean fullAccessEnabled() {
+            try { return sessionPrefs != null && "1".equals(sessionPrefs.getString("permission.full_access", "")); }
+            catch (Throwable t) { return false; }
         }
 
         /** Older agents supply session.models instead of a model config option. */

@@ -82,9 +82,6 @@ const Plugins = (() => {
 
   // Live streaming thought & tool tracking (memory-only, never persisted to storage)
   const thoughtState = { active: false, text: '', startedAt: 0, elapsedMs: 0, open: true, userToggled: false, node: null, timer: 0 };
-  const toolMetaMap = new Map(); // toolCallId -> { startedAt, finishedAt, exitCode, lastStreamText, userToggled, status }
-  const toolMsgMap = new Map(); // toolCallId -> last message object (survives state.acpTools reset on acp_done)
-  let toolTickTimer = 0;
 
   function loadFlags() {
     const out = {};
@@ -249,6 +246,11 @@ const Plugins = (() => {
     return null;
   }
 
+  function appPermission() {
+    if (typeof LocalEngine === 'undefined' || typeof LocalEngine.permissionValue !== 'function') return null;
+    return { value: LocalEngine.permissionValue(), label: LocalEngine.permissionLabel ? LocalEngine.permissionLabel() : '' };
+  }
+
   function applyOfficialMode(info, value) {
     if (!info || !value) return;
     if (value === info.current?.value && !ACP.configPending) return;
@@ -277,9 +279,18 @@ const Plugins = (() => {
     const btn = $('#btnMode');
     if (!btn) return;
     const info = resolveOfficialModes();
-    const show = !!info && info.items.length >= 2;
+    const appPerm = !info ? appPermission() : null;
+    const show = (!!info && info.items.length >= 2) || !!(appPerm && appPerm.value === 'full-access');
     btn.hidden = !show;
     if (!show) return;
+    if (!info && appPerm) {
+      btn.dataset.risk = 'danger';
+      btn.disabled = false;
+      const lbl = $('#modePillLabel');
+      if (lbl) lbl.textContent = appPerm.label || '完全权限';
+      btn.setAttribute('aria-label', '运行权限：' + (appPerm.label || '完全权限'));
+      return;
+    }
     const cur = info.current || info.items[0];
     btn.dataset.risk = cur.risk || 'normal';
     btn.disabled = info.source === 'config' ? !Picker.canSet() : (state.busy || state.readOnly || ACP.phase !== 'ready');
@@ -290,7 +301,12 @@ const Plugins = (() => {
 
   function openModeSheet() {
     const info = resolveOfficialModes();
-    if (!info) return;
+    if (!info) {
+      const appPerm = appPermission();
+      if (appPerm && appPerm.value === 'full-access' && typeof LocalEngine !== 'undefined'
+          && typeof LocalEngine.permissions === 'function') LocalEngine.permissions();
+      return;
+    }
     pendingDangerMode = '';
     ensureAuxSheets();
     showPanel('modeSheet');
@@ -666,12 +682,7 @@ const Plugins = (() => {
     if (foot) foot.textContent = Picker.anti() ? '可在「扩展插件」开启滑条模式' : '即时生效于下一轮对话';
   }
 
-  /* ===== Live Streaming Thought Card & Tool Output (MIT Original) ===== */
-  function formatDuration(ms) {
-    const sec = Math.max(0, (Number(ms) || 0) / 1000);
-    return sec < 10 ? sec.toFixed(1) + 's' : Math.round(sec) + 's';
-  }
-
+  /* ===== Live Streaming Thinking (dsh-Go style process row) ===== */
   function extractThoughtChunkText(u) {
     const c = u?.content;
     if (typeof c === 'string') return c;
@@ -682,6 +693,11 @@ const Plugins = (() => {
     return '';
   }
 
+  function thoughtPreview(text) {
+    const line = String(text || '').trimStart().split('\n')[0] || '';
+    return line.replace(/\*\*/g, '').trim();
+  }
+
   function ensureThoughtCard() {
     const feed = $('#feed');
     if (!feed) return null;
@@ -689,19 +705,21 @@ const Plugins = (() => {
     const card = document.createElement('div');
     card.className = 'moss-thought';
     card.dataset.live = 'true';
-    card.dataset.open = 'true';
-    card.innerHTML = `<button type="button" class="moss-thought-head" aria-expanded="true">
-      <i class="moss-thought-dot" aria-hidden="true"></i>
-      <span class="moss-thought-title">正在思考…</span>
-      <span class="moss-thought-time">0.0s</span>
+    card.dataset.open = 'false';
+    card.innerHTML = `<button type="button" class="moss-thought-head" aria-expanded="false">
+      <span class="moss-thought-glyph" aria-hidden="true">${icon('orbit')}</span>
+      <span class="moss-thought-title">思考中…</span>
+      <span class="moss-thought-preview"></span>
       <span class="moss-thought-chev" aria-hidden="true">▾</span>
     </button>
-    <div class="moss-thought-body"></div>`;
+    <div class="moss-thought-body">
+      <div class="moss-thought-ticker"></div>
+      <div class="moss-thought-full"></div>
+    </div>`;
     card.querySelector('.moss-thought-head').onclick = () => {
       thoughtState.userToggled = true;
       thoughtState.open = !thoughtState.open;
-      card.dataset.open = String(thoughtState.open);
-      card.querySelector('.moss-thought-head').setAttribute('aria-expanded', String(thoughtState.open));
+      updateThoughtDom();
     };
     const msgNodes = $$('.msg', feed);
     const activeIdx = state?.acpMsg ? state.messages.indexOf(state.acpMsg) : -1;
@@ -715,20 +733,22 @@ const Plugins = (() => {
   function updateThoughtDom() {
     const card = thoughtState.node;
     if (!card || !card.isConnected) return;
-    const elapsed = thoughtState.active ? (Date.now() - thoughtState.startedAt) : thoughtState.elapsedMs;
-    card.dataset.live = String(thoughtState.active);
-    card.dataset.open = String(thoughtState.open);
+    const active = thoughtState.active, open = thoughtState.open;
+    card.dataset.live = String(active);
+    card.dataset.open = String(open);
     const head = card.querySelector('.moss-thought-head');
     const title = card.querySelector('.moss-thought-title');
-    const time = card.querySelector('.moss-thought-time');
-    const body = card.querySelector('.moss-thought-body');
-    if (head) head.setAttribute('aria-expanded', String(thoughtState.open));
-    if (title) title.textContent = thoughtState.active ? '正在思考…' : '思考过程';
-    if (time) time.textContent = thoughtState.active ? formatDuration(elapsed) : `已思考 ${formatDuration(elapsed)}`;
-    if (body) {
-      body.textContent = thoughtState.text;
-      if (thoughtState.active && thoughtState.open) body.scrollTop = body.scrollHeight;
+    const preview = card.querySelector('.moss-thought-preview');
+    const ticker = card.querySelector('.moss-thought-ticker');
+    const full = card.querySelector('.moss-thought-full');
+    if (head) head.setAttribute('aria-expanded', String(open));
+    if (title) title.textContent = active ? '思考中…' : '思考';
+    if (preview) preview.textContent = (!active && !open) ? thoughtPreview(thoughtState.text) : '';
+    if (ticker) {
+      ticker.textContent = thoughtState.text;
+      if (active && !open) ticker.scrollTop = ticker.scrollHeight;
     }
+    if (full) full.textContent = open ? thoughtState.text : '';
   }
 
   function handleThoughtChunk(u) {
@@ -737,196 +757,45 @@ const Plugins = (() => {
     if (!thoughtState.active) {
       thoughtState.active = true;
       thoughtState.text = '';
-      thoughtState.startedAt = Date.now();
-      thoughtState.elapsedMs = 0;
-      thoughtState.open = true;
+      thoughtState.open = false;
       thoughtState.userToggled = false;
       thoughtState.node = null;
-      if (thoughtState.timer) clearInterval(thoughtState.timer);
-      thoughtState.timer = setInterval(updateThoughtDom, 200);
     }
     thoughtState.text = (thoughtState.text + piece).slice(-12000);
     ensureThoughtCard();
     updateThoughtDom();
   }
 
-  function finishThought(autoCollapse = true) {
-    if (!thoughtState.active) return;
+  function finishThought(collapse = true) {
+    if (!thoughtState.active && !collapse) return;
     thoughtState.active = false;
-    thoughtState.elapsedMs = Math.max(100, Date.now() - thoughtState.startedAt);
-    if (thoughtState.timer) { clearInterval(thoughtState.timer); thoughtState.timer = 0; }
-    if (autoCollapse && !thoughtState.userToggled) thoughtState.open = false;
+    if (collapse) thoughtState.open = false;
     updateThoughtDom();
   }
 
-  function extractToolExtraText(u) {
-    const parts = [];
-    const push = s => { if (typeof s === 'string' && s) parts.push(s); };
-    if (typeof u.delta === 'string') push(u.delta);
-    else if (u.delta && typeof u.delta === 'object') push(u.delta.text || u.delta.output || u.delta.stdout || u.delta.stderr || '');
-    if (typeof u.chunk === 'string') push(u.chunk);
-    else if (u.chunk && typeof u.chunk === 'object') push(u.chunk.text || u.chunk.output || u.chunk.stdout || u.chunk.stderr || '');
-    const raw = u.rawOutput;
-    if (typeof raw === 'string') {
-      push(raw);
-    } else if (raw && typeof raw === 'object') {
-      if (typeof raw.aggregatedOutput === 'string') push(raw.aggregatedOutput);
-      else if (typeof raw.formatted_output === 'string') push(raw.formatted_output);
-      else if (typeof raw.output === 'string') push(raw.output);
-      else {
-        if (typeof raw.stdout === 'string') push(raw.stdout);
-        if (typeof raw.stderr === 'string') push((raw.stdout ? '\n' : '') + raw.stderr);
-      }
-    }
-    return parts.join('');
-  }
-
-  function extractToolExitCode(u) {
-    const raw = u?.rawOutput && typeof u.rawOutput === 'object' ? u.rawOutput : null;
-    for (const cand of [u?.exitCode, u?.exit_code, raw?.exitCode, raw?.exit_code, raw?.code]) {
-      if (typeof cand === 'number' && Number.isFinite(cand)) return cand;
-    }
-    return null;
-  }
-
-  function toolContentHasText(content) {
-    if (!Array.isArray(content)) return false;
-    return content.some(item => item && (
-      (item.type === 'text' && typeof item.text === 'string' && item.text.length > 0) ||
-      (item.type === 'content' && item.content?.type === 'text' && item.content.text) ||
-      item.type === 'diff'
-    ));
-  }
-
-  function normalizeToolStatus(raw) {
-    if (!raw) return '';
-    if (raw === 'completed' || raw === 'ok' || raw === 'done') return 'ok';
-    if (raw === 'failed' || raw === 'cancelled' || raw === 'error' || raw === 'bad') return 'bad';
-    return 'run';
-  }
-
-  function preprocessToolUpdate(rawText, payload, u) {
-    const tid = u.toolCallId || u.id || '';
-    if (!tid) return { tid: '', text: rawText };
-    let meta = toolMetaMap.get(tid);
-    if (!meta) {
-      meta = { startedAt: Date.now(), finishedAt: 0, exitCode: null, lastStreamText: '', userToggled: false, status: 'run' };
-      toolMetaMap.set(tid, meta);
-    }
-    const st = normalizeToolStatus(u.status);
-    if (st) {
-      meta.status = st;
-      if (st !== 'run' && !meta.finishedAt) meta.finishedAt = Date.now();
-    }
-    const code = extractToolExitCode(u);
-    if (code !== null) meta.exitCode = code;
-
-    // Merge rawOutput / delta / chunk into u.content with cumulative dedup so app.js renders real-time output
-    const extra = extractToolExtraText(u);
-    if (extra && !toolContentHasText(u.content)) {
-      let appendText = extra;
-      if (meta.lastStreamText && extra.startsWith(meta.lastStreamText)) {
-        appendText = extra.slice(meta.lastStreamText.length);
-      }
-      meta.lastStreamText = (meta.lastStreamText + appendText).slice(-12000);
-      if (appendText) {
-        const cloned = { ...payload, update: { ...u, content: [...(Array.isArray(u.content) ? u.content : []), { type: 'text', text: appendText }] } };
-        return { tid, text: JSON.stringify(cloned) };
-      }
-    }
-    return { tid, text: rawText };
-  }
-
-  function syncToolTimers() {
-    let anyRunning = false;
-    for (const meta of toolMetaMap.values()) {
-      if (meta.status === 'run') { anyRunning = true; break; }
-    }
-    if (anyRunning && !toolTickTimer) {
-      toolTickTimer = setInterval(() => {
-        let live = false;
-        for (const [tid, meta] of toolMetaMap.entries()) {
-          if (meta.status === 'run') { live = true; enhanceToolCard(tid, true); }
-        }
-        if (!live) stopToolTimers();
-      }, 250);
-    } else if (!anyRunning) {
-      stopToolTimers();
-    }
-  }
-
-  function stopToolTimers() {
-    if (toolTickTimer) { clearInterval(toolTickTimer); toolTickTimer = 0; }
-  }
-
-  function enhanceToolCard(tid, timerTickOnly = false) {
-    if (!tid || typeof state === 'undefined') return;
-    let msg = state.acpTools ? state.acpTools[tid] : null;
-    if (!msg) {
-      const saved = toolMsgMap.get(tid);
-      if (saved && Array.isArray(state.messages) && state.messages.includes(saved)) msg = saved;
-    }
-    const meta = toolMetaMap.get(tid);
-    if (!msg || !msg.tool || !meta) return;
-    toolMsgMap.set(tid, msg);
-    const idx = state.messages.indexOf(msg);
-    if (idx < 0) return;
+  function foldThoughtWithSteps(thoughtNode, toolNodes) {
+    if (!thoughtNode || !thoughtNode.isConnected) return;
+    if (typeof Workbench !== 'undefined' && typeof Workbench.foldEnabled === 'function' && !Workbench.foldEnabled()) return;
     const feed = $('#feed');
-    const msgNode = feed ? $$('.msg', feed)[idx] : null;
-    if (!msgNode) return;
-    const toolEl = msgNode.querySelector('.tool');
-    const headEl = msgNode.querySelector('.tool-h');
-    const bodyEl = msgNode.querySelector('.tool-b');
-    if (!toolEl || !headEl) return;
-
-    if (!headEl.dataset.mossBound) {
-      headEl.dataset.mossBound = '1';
-      headEl.addEventListener('click', () => { meta.userToggled = true; });
+    if (!feed) return;
+    const group = toolNodes.map(n => n.closest && n.closest('.step-group')).find(Boolean);
+    if (group) {
+      const sum = group.querySelector('summary');
+      group.insertBefore(thoughtNode, sum ? sum.nextSibling : group.firstChild);
+      const count = group.querySelectorAll('.tool').length;
+      const bad = group.querySelectorAll('.tool[data-status="bad"]').length;
+      if (sum) sum.innerHTML = `${icon('check')}<span>已完成 · ${count} 次工具调用 · 1 段思考</span><span>${bad ? bad + ' 项失败' : ''}</span>${icon('down')}`;
+      return;
     }
-
-    const st = msg.tool.status || meta.status;
-    if (st !== 'run' && !meta.finishedAt) meta.finishedAt = Date.now();
-    meta.status = st;
-
-    if (!timerTickOnly && !meta.userToggled) {
-      const shouldOpen = st === 'run' || st === 'bad';
-      msg.tool.open = shouldOpen;
-      toolEl.classList.toggle('open', shouldOpen);
-      headEl.setAttribute('aria-expanded', String(shouldOpen));
-      if (bodyEl) bodyEl.hidden = !shouldOpen;
-    }
-
-    // Separate sibling .tool-meta keeps .tool-st text ("运行中"/"完成"/"失败") intact for existing tests
-    let metaEl = headEl.querySelector('.tool-meta');
-    if (!metaEl) {
-      metaEl = document.createElement('span');
-      metaEl.className = 'tool-meta';
-      const stEl = headEl.querySelector('.tool-st');
-      if (stEl) headEl.insertBefore(metaEl, stEl);
-      else headEl.appendChild(metaEl);
-    }
-    const elapsed = (meta.finishedAt || Date.now()) - meta.startedAt;
-    const exitHtml = meta.exitCode !== null
-      ? `<span class="tool-exit${meta.exitCode === 0 ? '' : ' bad'}">exit ${meta.exitCode}</span>`
-      : '';
-    metaEl.innerHTML = `${formatDuration(elapsed)}${exitHtml}`;
-
-    if (bodyEl) {
-      bodyEl.classList.toggle('live', st === 'run');
-      if (msg.tool.output && !bodyEl.querySelector('.tool-live-bar')) {
-        const bar = document.createElement('div');
-        bar.className = 'tool-live-bar';
-        bar.innerHTML = `<span>${st === 'run' ? '实时输出流' : '命令输出'}</span><button type="button" data-copy-tool-out>复制输出</button>`;
-        bar.querySelector('[data-copy-tool-out]').onclick = e => {
-          e.stopPropagation();
-          if (typeof copyText === 'function') copyText(msg.tool.output || '');
-          else try { navigator.clipboard?.writeText(msg.tool.output || ''); } catch (_) {}
-        };
-        bodyEl.insertBefore(bar, bodyEl.firstChild);
-      }
-      if (st === 'run' && msg.tool.open) bodyEl.scrollTop = bodyEl.scrollHeight;
-    }
-    syncToolTimers();
+    const section = document.createElement('details');
+    section.className = 'step-group';
+    const bad = toolNodes.filter(n => n.querySelector && n.querySelector('.tool[data-status="bad"]')).length;
+    const label = toolNodes.length ? `已完成 · ${toolNodes.length} 次工具调用${thoughtNode ? ' · 1 段思考' : ''}` : '已完成 · 1 段思考';
+    section.innerHTML = `<summary>${icon('check')}<span>${label}</span><span>${bad ? bad + ' 项失败' : ''}</span>${icon('down')}</summary>`;
+    const first = thoughtNode || toolNodes[0];
+    feed.insertBefore(section, first);
+    section.appendChild(thoughtNode);
+    toolNodes.forEach(n => section.appendChild(n));
   }
 
   function wrapNativeStreaming() {
@@ -970,24 +839,20 @@ const Plugins = (() => {
             }
             if (type === 'agent_message_chunk') {
               const c = u.content || {};
-              if (c.type === 'text' && typeof c.text === 'string' && c.text.length > 0) finishThought(true);
+              if (c.type === 'text' && typeof c.text === 'string' && c.text.length > 0) finishThought(false);
               return orig.apply(this, arguments);
-            }
-            if (type === 'tool_call' || type === 'tool_call_update') {
-              const prep = preprocessToolUpdate(text, payload, u);
-              const res = orig.call(this, id, kind, prep.text, connectionId, turnId);
-              if (prep.tid) {
-                enhanceToolCard(prep.tid, false);
-                // patchMsg re-renders the card on the next frame; re-apply the live decorations after that render.
-                requestAnimationFrame(() => enhanceToolCard(prep.tid, false));
-              }
-              return res;
             }
           }
         }
         if (connOk && (kind === 'acp_done' || kind === 'acp_error' || kind === 'acp_auth')) {
+          const thoughtNode = thoughtState.node;
+          const toolNodes = kind === 'acp_done'
+            ? Object.values(state.acpTools || {}).map(m => messageNodes.get(m)).filter(n => n && n.isConnected)
+            : [];
           finishThought(true);
-          stopToolTimers();
+          const res = orig.apply(this, arguments);
+          if (kind === 'acp_done' && thoughtNode && thoughtNode.isConnected) foldThoughtWithSteps(thoughtNode, toolNodes);
+          return res;
         }
       }
       return orig.apply(this, arguments);

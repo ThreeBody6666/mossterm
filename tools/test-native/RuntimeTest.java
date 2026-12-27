@@ -607,5 +607,29 @@ public final class RuntimeTest {
                 && "read-only".equals(new JSONObject(update.readyInfo).optJSONObject("modes").optString("currentModeId")),
                 "current_mode_update 在空闲时也透传并更新 readyInfo");
         ms.closeQuietly(); bad.closeQuietly(); update.closeQuietly();
+
+        SharedPreferences fullPrefs = (SharedPreferences) Proxy.newProxyInstance(
+                RuntimeTest.class.getClassLoader(), new Class<?>[]{SharedPreferences.class}, (proxy, method, args) -> {
+                    if ("getString".equals(method.getName()) && args != null && args.length >= 1) {
+                        if ("permission.full_access".equals(args[0])) return "1";
+                        return args.length > 1 ? args[1] : null;
+                    }
+                    return null;
+                });
+        AcpSession full = new AcpSession(fullPrefs, "test", null, null, null);
+        full.engine = "codex";
+        JSONObject np = full.newSessionParams();
+        JSONObject codexMeta = np.optJSONObject("_meta") == null ? null : np.optJSONObject("_meta").optJSONObject("codex");
+        check(codexMeta != null && "danger-full-access".equals(codexMeta.optString("sandbox"))
+                && "never".equals(codexMeta.optString("approvalPolicy")),
+                "完全权限通过官方 session/new _meta.codex 下发 danger-full-access + never");
+        check(full.commandLine().contains("--mcp-approval-policy=allow"), "完全权限 Codex 启动允许 MCP 授权");
+        full.restricted = true;
+        check(!full.newSessionParams().has("_meta") && full.commandLine().contains("--sandbox=read-only"),
+                "只读分析覆盖完全权限");
+        full.restricted = false;
+        full.engine = "antigravity";
+        check(full.commandLine().contains("--dangerously-skip-permissions"), "Antigravity 完全权限使用官方 --dangerously-skip-permissions");
+        full.closeQuietly();
     }
 }

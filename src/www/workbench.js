@@ -689,7 +689,7 @@ const Workbench = (() => {
       const bad=run.filter(m=>m.tool.status==='bad').length;
       const stopped=run.some(m=>m.tool.status==='stopped');
       const section=document.createElement('details'); section.className='step-group';
-      section.innerHTML=`<summary>${icon('term')}执行过程 · ${run.length} 步<span>${bad?bad+' 项失败':stopped?'已中断':'已结束'}</span>${icon('down')}</summary>`;
+      section.innerHTML=`<summary>${icon('check')}<span>已完成 · ${run.length} 次工具调用</span><span>${bad?bad+' 项失败':stopped?'已中断':''}</span>${icon('down')}</summary>`;
       section.open=!!bad || run.some(m=>m.tool.open);
       feed.insertBefore(section,nodes[0]); nodes.forEach(n=>section.appendChild(n)); run=[];
     };
@@ -1598,6 +1598,6 @@ const Workbench = (() => {
     document.addEventListener('visibilitychange',()=>{ if (document.hidden && state.queue.length) pauseQueue(); });
   }
   return {bind,reset,refresh,back,canLeave,hidden,submit,afterTurn,pauseQueue,enterSends:()=>prefs.enter!==false,
-    attach,renderRefs,native,share,messageAction,messageExtras,messageActions,foldSteps,locate,suggest,dismissCommands,commandKey,previewImage,
+    attach,renderRefs,native,share,messageAction,messageExtras,messageActions,foldSteps,foldEnabled:()=>prefs.fold!==false,locate,suggest,dismissCommands,commandKey,previewImage,
     page,actions,go,features,inputText,exportFile,search,note,empty,row,profile,channelDetail,channelModels,pinModel,alertSummary,setTone,openPlugins};
 })();

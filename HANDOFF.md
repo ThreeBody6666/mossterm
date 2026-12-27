@@ -1,15 +1,15 @@
 # MossTerm 交接状态（给 Gemini 网页端 / GitHub MCP / 手机端 / 本机开发）
 
-> 更新时间：2026-12-28（v0.9.3 已发布：原生 ACP 官方 modes / `session/set_mode` / 权限 `options` 桥接、真流式修复与全量回归）  
+> 更新时间：2026-12-28（v0.9.4 已发布：补「完全权限」并参考 dsh-Go 重做运行权限页、思考过程与工具调用过程行）  
 > 仓库：`https://github.com/ThreeBody6666/mossterm`（分支：`main`，已切换为 Public 公开开源）  
 > 协议：MIT（核心原创，详见 `LICENSE` 与 `NOTICE`）  
-> 最近已发布 Release：**[`v0.9.3`](https://github.com/ThreeBody6666/mossterm/releases/tag/v0.9.3)**（`versionCode 107`，1,657 项断言全通，已含 4.32 MB Lite 升级包）
+> 最近已发布 Release：**[`v0.9.4`](https://github.com/ThreeBody6666/mossterm/releases/tag/v0.9.4)**（`versionCode 108`，1,744 项断言全通，已含 4.32 MB Lite 升级包）
 
 ---
 
 ## 1. 目前做到哪一步了？
 
-当前 `main` 已发布 **v0.9.3（`versionCode 107`）**，第 5 节原生 Java 桥接与打包回归已完成（详见 `docs/APP-PROGRESS-2026-12-13.md` 第 6.24 节）：
+当前 `main` 已发布 **v0.9.4（`versionCode 108`）**，第 5 节原生 Java 桥接与打包回归已完成，并补「完全权限」、按 dsh-Go 重做思考与工具过程行（详见 `docs/APP-PROGRESS-2026-12-13.md` 第 6.24–6.25 节）：
 
 ### 第一批：`eb92fb3`（真机录屏 UI 热修，已在原开发机通过 5 组本地 Playwright 测试）
 1. `src/www/app.css`：`#toast` 从底部移至顶部胶囊，避免遮挡滑条和按钮。

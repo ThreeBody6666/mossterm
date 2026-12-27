@@ -201,8 +201,8 @@ function execInProject(cmd) {
 }
 function newSession(cwd = state.cwd, channel = state.channel, restricted=state.restricted, engine=state.engine,
     channelModel=channel ? (channel===state.channel && state.channelModel) ||
-      (hasBridge && typeof Codex.openChannel==='function' && Workbench.profile(channel)?.model) || '' : '') {
-  const changing=engine!==state.engine || channel!==state.channel || channelModel!==state.channelModel || restricted!==state.restricted;
+      (hasBridge && typeof Codex.openChannel==='function' && Workbench.profile(channel)?.model) || '' : '', forceNew=false) {
+  const changing=forceNew || engine!==state.engine || channel!==state.channel || channelModel!==state.channelModel || restricted!==state.restricted;
   if (changing && (!canSwitch() || state.resuming)) return false;
   if (channel && hasBridge && typeof Codex.openChannel==='function' && !Workbench.profile(channel)?.unlocked) {
     if (Workbench.profile(channel)) Workbench.channelDetail(channel,channelModel,engine);
@@ -650,9 +650,10 @@ function renderSettings() {
   $('#btnModel').setAttribute('aria-label',(state.channel?'选择渠道模型，':'模型与推理强度，')+displayModel);
   $('#btnChannels').hidden=Picker.anti() || !(hasBridge && typeof Codex.channelList==='function');
   $('#btnRuntime').hidden=!(hasBridge && typeof Codex.acpStopIdle==='function');
-  $('#btnScope').hidden=Picker.direct() || Picker.anti() || !(hasBridge && typeof Codex.acpScoped==='function');
+  $('#btnScope').hidden=Picker.direct() || !hasBridge;
   $('#runtimeSummary').textContent=$('#engineStatus').textContent;
-  $('#scopeSummary').textContent=state.restricted?'只读分析':'工作区可写';
+  $('#scopeSummary').textContent=typeof LocalEngine!=='undefined' && typeof LocalEngine.permissionLabel==='function'
+    ? LocalEngine.permissionLabel() : (state.restricted?'只读分析':'工作区可写');
   $('#activeChannel').textContent=state.channel ? Workbench.profile()?.name || '已移除':'Codex 默认';
   $('#configOptions').hidden=!!state.channel && !Workbench.profile();
   $('#modelValue').textContent=Picker.title('model')||'查看模型';
@@ -727,11 +728,34 @@ function scrollBottom(force = false) {
 }
 function toolHTML(t) {
   const label = { run:'运行中', ok:'完成', bad:'失败', stopped:'已停止' }[t.status] || '已结束';
-  const detail = t.archived ? '本地记录只保留工具的执行状态。' :
-    (t.cmd && t.cmd !== t.name ? `<div class="tool-cmd">${esc(t.cmd)}</div>` : '') + esc(t.output || '暂无输出');
-  return `<div class="tool"><button class="tool-h" data-action="tool" aria-expanded="${!!t.open}">
-    ${icon('term')}<span class="tool-nm">${esc(t.name)}</span><span class="tool-st ${esc(t.status)}">${label}</span>${icon('down')}
+  const verb = t.verb || '工具', summary = t.summary || t.name || '';
+  const exit = Number.isFinite(t.exitCode)
+    ? `<span class="tool-exit${t.exitCode === 0 ? '' : ' bad'}">exit ${t.exitCode}</span>` : '';
+  const detail = t.archived ? '<p class="note">本地记录只保留工具的执行状态。</p>' : (
+    (t.cmd ? `<div class="tool-cmd"><span class="tool-prompt">$</span>${esc(t.cmd)}</div>` : '') +
+    (t.diff ? `<pre class="tool-diff">${diffHTML(t.diff)}</pre>` : '') +
+    `<pre class="tool-out">${esc(t.output || (t.status === 'run' ? '等待输出…' : '无输出'))}</pre>` +
+    `<div class="tool-foot">${exit}<button type="button" class="tool-copy" data-action="copyTool">复制输出</button></div>`);
+  return `<div class="tool" data-status="${esc(t.status || '')}" data-kind="${esc(t.kind || '')}">
+    <button class="tool-h" data-action="tool" aria-expanded="${!!t.open}">
+    <span class="tool-ic" aria-hidden="true">${icon(toolIcon(t))}</span><span class="tool-nm"><b class="tool-verb">${esc(verb)}</b><span class="tool-sep">·</span><span class="tool-sum">${esc(summary)}</span></span><span class="tool-st ${esc(t.status)}">${label}</span>${icon('down')}
     </button><div class="tool-b"${t.open ? '' : ' hidden'}>${detail}</div></div>`;
+}
+function toolIcon(t) {
+  const k = String(t.kind || '').toLowerCase();
+  if (k === 'execute') return 'term';
+  if (k === 'edit' || k === 'delete' || k === 'move') return 'diff';
+  if (k === 'read') return 'file';
+  if (k === 'search') return 'search';
+  if (k === 'fetch') return 'orbit';
+  if (k === 'think') return 'plan';
+  return 'gear';
+}
+function diffHTML(text) {
+  return String(text).split('\n').map(line => {
+    const cls = line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : line.startsWith('@@') ? 'hunk' : '';
+    return cls ? `<span class="${cls}">${esc(line)}</span>` : esc(line);
+  }).join('\n');
 }
 function msgBodyHTML(m) {
   if (m.tool) return toolHTML(m.tool);
@@ -771,6 +795,7 @@ function messageNode(m) {
         break;
       }
       case 'tool': m.tool.open = !m.tool.open; patchMsg(m, false); break;
+      case 'copyTool': copyText(m.tool.output || ''); break;
       case 'login': state.channel ? Workbench.channelDetail(state.channel) : Picker.signIn(); break;
       default: Workbench.messageAction(button.dataset.action,m,button);
     }
@@ -1145,7 +1170,7 @@ function upsertAcpTool(u) {
   const id = u.toolCallId || u.id || 'tool-' + Date.now();
   let m = Object.hasOwn(state.acpTools,id) && state.acpTools[id];
   if (!m) {
-    m = { role:'assistant', tool:{ name:'工具', cmd:'', status:'run', output:'', open:false } };
+    m = { role:'assistant', tool:{ name:'工具', cmd:'', status:'run', output:'', open:false, verb:'工具', summary:'', kind:'', exitCode:null, diff:'' } };
     state.acpTools[id] = m;
     const idx = state.messages.indexOf(state.acpMsg);
     if (idx < 0) return;
@@ -1155,13 +1180,99 @@ function upsertAcpTool(u) {
     $('#feed').insertBefore(node,messageNodes.get(state.acpMsg));
   }
   const t = m.tool;
+  if (u.kind) t.kind = String(u.kind);
   if (u.title || u.name) t.name = String(u.title || u.name);
   const cmd = u.rawInput?.command || u.rawInput?.cmd;
   if (cmd) t.cmd = Array.isArray(cmd) ? cmd.join(' ') : String(cmd);
-  if (u.status) t.status = ({ completed:'ok', failed:'bad', cancelled:'stopped' })[u.status] || 'run';
-  const extra = toolContentText(u.content);
-  if (extra && !t.output.endsWith(extra)) t.output = (extra.startsWith(t.output) ? extra : t.output + extra).slice(-12000);
+  const shown = toolDisplay(u, t);
+  if (shown.verb) t.verb = shown.verb;
+  if (shown.summary) t.summary = shown.summary;
+  if (u.status) t.status = ({ completed:'ok', ok:'ok', failed:'bad', error:'bad', cancelled:'stopped', stopped:'stopped' })[u.status] || 'run';
+  mergeToolOutput(t, toolContentText(u.content));
+  mergeToolOutput(t, toolRawText(u));
+  const diff = toolChangesText(u);
+  if (diff) t.diff = diff;
+  const code = toolExitCode(u);
+  if (code !== null) t.exitCode = code;
+  const duration = u.rawOutput?.durationMs ?? u.rawInput?.durationMs;
+  if (typeof duration === 'number' && Number.isFinite(duration)) t.durationMs = duration;
   patchMsg(m); checkpoint();
+}
+function toolChangeList(u) {
+  const raw = u.rawInput && typeof u.rawInput === 'object' ? u.rawInput : null;
+  const out = u.rawOutput && typeof u.rawOutput === 'object' ? u.rawOutput : null;
+  const list = Array.isArray(raw?.changes) ? raw.changes : Array.isArray(out?.changes) ? out.changes : null;
+  return Array.isArray(list) ? list : [];
+}
+function toolChangePaths(u) {
+  const paths = toolChangeList(u).map(c => c && (c.path || c.file_path || '')).filter(Boolean);
+  if (!paths.length) return '';
+  return paths.slice(0, 2).join('、') + (paths.length > 2 ? ` 等 ${paths.length} 个文件` : '');
+}
+function toolChangesText(u) {
+  const list = toolChangeList(u);
+  if (!list.length) return '';
+  return list.map(c => {
+    const path = c.path || c.file_path || '';
+    const diff = c.diff || c.patch || '';
+    return (path ? path + '\n' : '') + diff;
+  }).filter(Boolean).join('\n');
+}
+function toolDisplay(u, t) {
+  const title = String(u.title || u.name || t.name || '').trim();
+  const kind = String(u.kind || t.kind || '').toLowerCase();
+  const raw = u.rawInput && typeof u.rawInput === 'object' ? u.rawInput : null;
+  const map = { execute:'运行', edit:'编辑', read:'读取', delete:'删除', move:'移动', search:'搜索', fetch:'网页', think:'思考', switch_mode:'模式' };
+  let verb = map[kind] || '';
+  let summary = '';
+  if (kind === 'execute') summary = t.cmd || title;
+  else if (kind === 'edit' || kind === 'delete' || kind === 'move') summary = toolChangePaths(u) || (title === 'file change' ? '文件改动' : title);
+  else if (kind === 'read') summary = raw?.path || raw?.file_path || title;
+  else if (kind === 'fetch') summary = raw?.query || title;
+  else if (kind === 'search') summary = raw?.pattern || raw?.query || title;
+  else if (title) summary = title;
+  if (!verb) {
+    const m = title.match(/^(读取|编辑|写入|运行|搜索|查找|查看|执行|修改|创建|删除|网页|思考)\s*(.*)$/);
+    if (m) { verb = m[1]; summary = m[2] || title; }
+    else { verb = '工具'; summary = title; }
+  }
+  if (!summary) summary = title || '工具调用';
+  return { verb, summary };
+}
+function toolRawText(u) {
+  const parts = [];
+  const push = s => { if (typeof s === 'string' && s) parts.push(s); };
+  if (typeof u.delta === 'string') push(u.delta);
+  else if (u.delta && typeof u.delta === 'object') push(u.delta.text || u.delta.output || u.delta.stdout || u.delta.stderr || '');
+  if (typeof u.chunk === 'string') push(u.chunk);
+  else if (u.chunk && typeof u.chunk === 'object') push(u.chunk.text || u.chunk.output || u.chunk.stdout || u.chunk.stderr || '');
+  const raw = u.rawOutput;
+  if (typeof raw === 'string') push(raw);
+  else if (raw && typeof raw === 'object') {
+    if (typeof raw.aggregatedOutput === 'string') push(raw.aggregatedOutput);
+    else if (typeof raw.formatted_output === 'string') push(raw.formatted_output);
+    else if (typeof raw.output === 'string') push(raw.output);
+    else {
+      if (typeof raw.stdout === 'string') push(raw.stdout);
+      if (typeof raw.stderr === 'string') push((raw.stdout ? '\n' : '') + raw.stderr);
+    }
+  }
+  return parts.join('');
+}
+function mergeToolOutput(t, text) {
+  if (!text) return;
+  if (text === t.output) return;
+  if (t.output && text.startsWith(t.output)) t.output = text;
+  else if (t.output && t.output.endsWith(text)) return;
+  else t.output += text;
+  if (t.output.length > 12000) t.output = t.output.slice(-12000);
+}
+function toolExitCode(u) {
+  const raw = u.rawOutput && typeof u.rawOutput === 'object' ? u.rawOutput : null;
+  for (const cand of [u.exitCode, u.exit_code, raw?.exitCode, raw?.exit_code, raw?.code]) {
+    if (typeof cand === 'number' && Number.isFinite(cand)) return cand;
+  }
+  return null;
 }
 function toolContentText(content) {
   if (!Array.isArray(content)) return '';

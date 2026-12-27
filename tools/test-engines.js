@@ -162,8 +162,8 @@ async function main(){
     check(await page.evaluate(()=>lab.config.map(o=>o.id).join()==='variant,budget' && lab.config.every(o=>o.connection===ACP.connectionId) &&
       modelValue('model')==='mock-b' && modelValue('reasoning_effort')==='high'),'按真实配置 ID 和连接设置模型及推理档位');
     await tap('#modelPrefs');
-    check(await el('#btnChannels').isHidden() && await el('#btnScope').isHidden() && await el('#modelValue').textContent()==='测试模型 B' &&
-      (await el('#version').textContent()).includes('0.4.1 Preview · vc90'),'反重力设置不混入 Codex 渠道和只读权限，显示已确认模型和新版本');
+    check(await el('#btnChannels').isHidden() && await el('#btnScope').isVisible() && await el('#modelValue').textContent()==='测试模型 B' &&
+      (await el('#version').textContent()).includes('0.4.1 Preview · vc90'),'反重力设置不混入 Codex 渠道，保留运行权限入口并显示已确认模型和新版本');
     await tap('#btnSheetDone');await el('#inp').fill('只发给反重力');await tap('#btnSend');await tap('#btnEngine');
     check(await el(codex).isDisabled() && await page.evaluate(()=>lab.prompts.length===1 && lab.prompts[0].engine==='antigravity'),
       '运行期间拒绝切换，问题只交给目标引擎');

@@ -166,17 +166,32 @@ h1 { text-align:center; font-size:clamp(25px,7vw,32px); font-weight:680; letter-
 .failure { border-left:3px solid var(--bad); padding-left:12px; color:var(--bad); white-space:pre-wrap; font-size:14px; line-height:1.6 }
 .failure button { display:block; color:var(--green); min-height:42px; font-weight:600 }
 .msg.activity { margin-top:9px; font-size:13px }
-.tool { border:1px solid var(--line); border-radius:14px; background:var(--surface); color:var(--body); overflow:hidden }
-.tool-h { display:flex; align-items:center; width:100%; min-height:46px; padding:6px 12px; gap:9px; text-align:left }
-.tool-h svg { width:17px; height:17px }
-.tool-h svg:last-child { transition:transform 220ms var(--ease-out) }
-.tool-nm { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-family:var(--mono) }
-.tool-st { color:var(--hint); font-size:12px; flex:none }
-.tool-st.ok { color:var(--green) }
+.tool { color:var(--body); margin:2px 0 }
+.tool-h { display:flex; align-items:center; width:100%; min-height:32px; padding:4px 8px; gap:8px; text-align:left; border-radius:10px }
+.tool-h:active { background:var(--wash) }
+.tool-ic { width:22px; height:22px; border-radius:7px; display:grid; place-items:center; flex:none; background:var(--wash); color:var(--green) }
+.tool-ic svg { width:14px; height:14px }
+.tool-nm { flex:1; min-width:0; display:flex; align-items:center; gap:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px }
+.tool-verb { font-weight:600; color:var(--hint); flex:none }
+.tool-sep { color:var(--faint); flex:none }
+.tool-sum { overflow:hidden; text-overflow:ellipsis; font-family:var(--mono); font-size:12.5px; color:var(--hint) }
+.tool-st { color:var(--faint); font-size:11.5px; flex:none }
+.tool-st.run { color:var(--green) }
+.tool-st.ok { color:var(--hint) }
 .tool-st.bad { color:var(--bad) }
-.tool-h[aria-expanded=true] svg:last-child { transform:rotate(180deg) }
-.tool-b { max-height:40vh; padding:12px; background:var(--muted); border-top:1px solid var(--line); overflow:auto; font:12.5px/1.6 var(--mono); white-space:pre-wrap; animation:fade-down 180ms var(--ease-out) }
-.tool-cmd { color:var(--green); margin-bottom:8px }
+.tool-h > svg:last-child { width:16px; height:16px; color:var(--faint); flex:none; transition:transform 200ms var(--ease-out) }
+.tool-h[aria-expanded=true] > svg:last-child { transform:rotate(180deg) }
+.tool-b { margin:2px 0 6px 30px; padding:10px 12px; border-left:1px solid var(--line); overflow:auto; animation:fade-down 180ms var(--ease-out) }
+.tool-cmd { font:12.5px/1.6 var(--mono); color:var(--body); margin-bottom:8px; white-space:pre-wrap; word-break:break-word }
+.tool-prompt { color:var(--green); margin-right:6px }
+.tool-out, .tool-diff { margin:0; max-height:32vh; overflow:auto; font:12px/1.6 var(--mono); white-space:pre-wrap; word-break:break-word; color:var(--body) }
+.tool-diff .add { color:var(--green) }
+.tool-diff .del { color:var(--bad) }
+.tool-diff .hunk { color:var(--hint) }
+.tool-foot { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px }
+.tool-exit { font:11px var(--mono); padding:1px 6px; border-radius:6px; background:var(--wash); color:var(--green) }
+.tool-exit.bad { background:var(--warn); color:var(--bad) }
+.tool-copy { min-height:28px; padding:0 8px; border-radius:8px; font-size:11.5px; color:var(--green); background:var(--surface); border:1px solid var(--line) }
 @keyframes spin { to { transform:rotate(360deg) } }
 @keyframes pulse-dot { 0%,100% { opacity:1; transform:scale(1) } 50% { opacity:.35; transform:scale(.82) } }
 @keyframes icon-pop { from { opacity:.4; transform:scale(.72) } }

@@ -254,36 +254,63 @@ const LocalEngine=(()=>{
     const time=new Date().toTimeString().slice(0,8);history.push({time,status});
     if(history.length>12)history.shift();
   }
+  const fullKey='permission.full_access';
+  function fullAccess(){
+    try {
+      if(hasBridge && typeof Codex.permissionFullAccess==='function') return !!Codex.permissionFullAccess();
+      return storage.getItem(fullKey)==='1';
+    } catch(_){ return false; }
+  }
+  function setFullAccess(on){
+    try {
+      if(hasBridge && typeof Codex.setPermissionFullAccess==='function') Codex.setPermissionFullAccess(!!on);
+      storage.setItem(fullKey,on?'1':'');
+    } catch(_){}
+  }
+  function permissionValue(){ return state.restricted?'read-only':fullAccess()?'full-access':'write'; }
+  function permissionLabel(){ return state.restricted?'只读分析':fullAccess()?'完全权限':'工作区可写'; }
   function permissions(previous=Workbench.features){
     if (Picker.direct()) return toast('纯聊天不运行项目工具');
-    if (state.engine==='antigravity') {
-      return Workbench.page('Antigravity 运行权限',{
-        body:Workbench.note('Antigravity 使用自己的工具权限设置。需要 Codex 的只读分析模式时，请切换到 Codex 并新建对话。'),
-        back:previous
-      });
-    }
-    const read=state.restricted;
+    const anti=state.engine==='antigravity', current=permissionValue();
+    const rows=[
+      !anti?['read','只读分析','search','以 read-only 启动引擎，拒绝额外授权，适合阅读代码和检查改动。']:null,
+      ['write','工作区可写','new','允许修改工作区；引擎另行请求权限时按官方策略逐次询问。'],
+      ['full','完全权限','run','官方 danger-full-access + 不询问：可修改任意文件并执行任意命令，跳过确认。'],
+    ].filter(Boolean);
     Workbench.page('运行权限',{
       head:Workbench.note('每个对话固定一种运行权限。切换时会新建空白对话，原有记录和待发消息留在原对话。'),
-      body:Workbench.row(read?'check':'search','只读分析'+(read?' · 当前':''),'read','以 read-only 启动引擎，拒绝额外授权，适合阅读代码和检查改动。')+
-        Workbench.row(!read?'check':'new','工作区可写'+(!read?' · 当前':''),'write','以 workspace-write 启动引擎，允许修改工作区。引擎另行请求权限时逐次询问。')+
-        '<div class="help-entry"><h3>适用范围</h3><p>此设置用于模型调用的工具。你主动执行的终端命令、导入文件和编辑器保存仍能修改项目。计划提示和运行权限分别设置。</p></div>'+
-        Workbench.note('沙箱实际执行能力取决于设备内核及运行时。处理不可信代码前请备份项目。'),
+      body:rows.map(([id,name,sym,desc])=>Workbench.row(current===id?'check':sym,name+(current===id?' · 当前':''),id,desc)).join('')+
+        '<div class="help-entry"><h3>适用范围</h3><p>此设置用于模型调用的工具。你主动执行的终端命令、导入文件和编辑器保存仍能修改项目。虚拟屏安全红线独立生效，不受完全权限影响。</p></div>'+
+        Workbench.note(anti?'Antigravity 使用官方 --dangerously-skip-permissions 开启完全权限。':'完全权限使用官方 Codex danger-full-access 与 approvalPolicy=never 预设；只读分析仍固定 read-only 并拒绝额外授权。'),
       back:previous
     });
     $('#workBody').onclick=e=>{
-      const key=e.target.closest('[data-go]')?.dataset.go;if(!['read','write'].includes(key))return;
-      const restricted=key==='read';
-      if(restricted===read)return closePanel();
+      const key=e.target.closest('[data-go]')?.dataset.go;if(!['read','write','full'].includes(key))return;
+      if(key===current)return closePanel();
       if (!canSwitch()) return;
-      if(!restricted){
+      if(key==='full'){
+        Workbench.actions('开启完全权限？',Workbench.note('完全权限会跳过工具确认，并允许模型修改任意文件、执行任意命令（'+(anti?'Antigravity 官方 --dangerously-skip-permissions':'Codex 官方 danger-full-access + never')+'）。仅在信任当前项目时使用。')+
+          Workbench.note('虚拟屏安全红线独立生效，不受此开关影响。')+
+          '<div class="choices"><button data-go="back">取消</button><button data-go="confirm" class="action">开启完全权限</button></div>',id=>{
+            if(id==='back')return permissions(previous);
+            if(id==='confirm' && canSwitch()){
+              setFullAccess(true);
+              newSession(state.cwd,state.channel,false,state.engine,undefined,true);
+            }
+          });return;
+      }
+      if(key==='write' && state.restricted){
         Workbench.actions('新建可写对话',Workbench.note('模型可以在工作区内修改文件。请确认当前的项目目录。')+Workbench.note(state.cwd)+
           '<div class="choices"><button data-go="back">取消</button><button data-go="confirm" class="action">新建可写对话</button></div>',id=>{
             if(id==='back')return permissions(previous);
-            if(id==='confirm' && canSwitch())newSession(state.cwd,state.channel,false);
+            if(id==='confirm' && canSwitch()){
+              setFullAccess(false);
+              newSession(state.cwd,state.channel,false,state.engine,undefined,true);
+            }
           });return;
       }
-      newSession(state.cwd,state.channel,true);
+      setFullAccess(false);
+      newSession(state.cwd,state.channel,key==='read',state.engine,undefined,true);
     };
   }
   function stopped(){
@@ -306,7 +333,7 @@ const LocalEngine=(()=>{
       ['本机环境',app.ubuntu===true?'Ubuntu 已解压':app.ubuntu===false?'等待安装或解压':'Ubuntu ARM64'],
       ['运行时接口',app.runtimeIssue || app.launcher===false?'不可用':app.launcher===true?'可用':'未报告'],
       ['传输方式',Picker.direct()?'纯聊天 · HTTPS 直连':ACP.mode==='http'?'HTTP 备用连接':'原生 ACP'],
-      ['运行权限',Picker.direct()?'仅文字，无项目工具':state.engine==='antigravity'?'Antigravity 引擎管理':state.restricted?'只读分析':'工作区可写'],
+      ['运行权限',Picker.direct()?'仅文字，无项目工具':permissionLabel()],
       ['当前任务',state.stopping?'正在停止':info.queued?'等待启动':state.busy||info.busy?'运行中':'空闲'],
       ['待发消息',state.queue.length+' 条']
     ];
@@ -347,5 +374,5 @@ const LocalEngine=(()=>{
       stopped();open(previous);
     };
   }
-  return {autoStart,askBeforeInstall,record,permissions,stopped,open};
+  return {autoStart,askBeforeInstall,record,permissions,stopped,open,fullAccess,setFullAccess,permissionValue,permissionLabel};
 })();

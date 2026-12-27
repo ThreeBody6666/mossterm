@@ -35,13 +35,16 @@ input[type=checkbox]{flex:none;height:19px;width:19px;margin:0;cursor:pointer}
 .code .bar button{min-width:max-content;color:#c6dfd4;padding:0 9px}
 .macts button[aria-pressed=true] svg{fill:var(--green);color:var(--green)}
 .located .mbody{outline:2px solid var(--green);outline-offset:4px;border-radius:10px}
-.step-group{width:min(100%,722px);margin:14px auto 0}
-.step-group summary{display:flex;align-items:center;list-style:none;gap:8px;font-size:13px;font-weight:550;color:var(--body);padding:8px 12px;min-height:44px;border-radius:14px;background:var(--muted);cursor:pointer}
+.step-group{width:min(100%,722px);margin:8px auto 0}
+.step-group summary{display:flex;align-items:center;list-style:none;gap:8px;font-size:13px;color:var(--hint);padding:4px 8px;min-height:32px;border-radius:10px;cursor:pointer}
+.step-group summary:active{background:var(--wash)}
 .step-group summary::-webkit-details-marker{display:none}
-.step-group summary span{margin-left:auto;font-size:12px;font-weight:400;color:var(--hint)}
-.step-group summary svg{width:17px;height:17px}
+.step-group summary span{font-size:12px;font-weight:400;color:var(--faint);flex:none}
+.step-group summary span:first-of-type{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.step-group summary svg{width:16px;height:16px;color:var(--faint);flex:none}
 .step-group summary svg:last-child{transition:transform 220ms var(--ease-out)}
 .step-group[open] summary svg:last-child{transform:rotate(180deg)}
+.step-group > .moss-thought,.step-group > .msg{margin-top:0}
 .thread-bar{width:min(100%,770px);padding:4px var(--pad);margin:0 auto;display:flex;overflow-x:auto;gap:6px;flex:none;scrollbar-width:none}
 .thread-bar button,.file-tools button,.compact-buttons button,.link{display:flex;align-items:center;justify-content:center;gap:6px;min-height:38px;padding:0 11px;font-size:13px;line-height:1.25;color:var(--green);background:var(--wash);white-space:nowrap;border-radius:12px;flex:none}
 .thread-bar button{max-width:80%;min-height:33px;border-radius:30px}

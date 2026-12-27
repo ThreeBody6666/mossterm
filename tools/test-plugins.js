@@ -23,8 +23,10 @@ const baseFixture = '(' + engines.slice(engines.indexOf('function install()'), e
 
 const pluginFixture = `
 (() => {
-  const lab = window.pluginLab = { quotaCalls: [], adbCalls: [], swipeCalls: [], updateCalls: [], permissionCalls: [] };
+  const lab = window.pluginLab = { quotaCalls: [], adbCalls: [], swipeCalls: [], updateCalls: [], permissionCalls: [], fullAccess: false };
   Codex.acpPermissionOption = (id, optionId) => { lab.permissionCalls.push([id, optionId]); return true; };
+  Codex.permissionFullAccess = () => lab.fullAccess;
+  Codex.setPermissionFullAccess = on => { lab.fullAccess = !!on; return lab.fullAccess; };
   Codex.queryQuota = eng => {
     lab.quotaCalls.push(eng);
     setTimeout(() => {
@@ -173,6 +175,23 @@ async function main() {
     check(await page.evaluate(() => document.querySelector('#effortPillLabel').textContent === '高'),
       '选择 Codex 推理档位后胶囊即时同步');
 
+    // 2a-2. 完全权限（官方 Codex danger-full-access + never）
+    await page.evaluate(() => LocalEngine.permissions());
+    await page.waitForSelector('#workBody [data-go=full]');
+    await tap('#workBody [data-go=full]');
+    await page.waitForSelector('#actionBody [data-go=confirm]');
+    check(await page.evaluate(() => document.querySelector('#actionBody').textContent.includes('danger-full-access')),
+      '完全权限切换先显示官方配置与风险确认');
+    await tap('#actionBody [data-go=confirm]');
+    await page.waitForFunction(() => window.pluginLab.fullAccess === true && !state.restricted);
+    check(await page.evaluate(() => LocalEngine.permissionLabel() === '完全权限' && !document.querySelector('#btnMode').hidden
+      && document.querySelector('#btnMode').dataset.risk === 'danger' && document.querySelector('#modePillLabel').textContent === '完全权限'),
+      '开启完全权限后显示常驻警示胶囊（引擎未下发官方模式时）');
+    await tap('#btnMode');
+    await page.waitForSelector('#workBody [data-go=write]');
+    await tap('#workBody [data-go=write]');
+    await page.waitForFunction(() => window.pluginLab.fullAccess === false && !state.restricted);
+
     // 2b. Official ACP Mode Pill & Sheet (hidden when engine sends no modes, shown when provided, danger mode requires confirmation)
     check(await page.evaluate(() => document.querySelector('#btnMode').hidden),
       '引擎未下发官方模式时模式胶囊默认隐藏零侵入');
@@ -193,31 +212,44 @@ async function main() {
       document.querySelector('#modePillLabel').textContent === '全自动'),
       '确认开启官方高权限模式后常驻警示胶囊并可随时点按切回');
 
-    // 2c. Live Streaming Thinking (agent_thought_chunk) & Live Command Output (rawOutput + exitCode + auto-collapse)
+    // 2c. Live thinking (dsh-Go style process row) & tool rows
     await page.fill('#inp', '测试流式思考与命令');
     await tap('#btnSend');
     await page.evaluate(() => {
       const { turnId, sessionId } = window.lab.info;
       window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '正在定位关键模块…' } } });
     });
-    await page.waitForSelector('.moss-thought[data-live="true"][data-open="true"]');
-    check(await page.evaluate(() => document.querySelector('.moss-thought-body').textContent.includes('正在定位关键模块')),
-      '收到 agent_thought_chunk 实时展开思考流式卡片');
+    await page.waitForSelector('.moss-thought[data-live="true"]');
+    check(await page.evaluate(() => {
+      const t = document.querySelector('.moss-thought');
+      return t && t.dataset.open === 'false' && document.querySelector('.moss-thought-title')?.textContent === '思考中…'
+        && document.querySelector('.moss-thought-ticker')?.textContent.includes('正在定位关键模块');
+    }), '收到 agent_thought_chunk 显示单行思考过程与实时窗口');
 
     await page.evaluate(() => {
       const { turnId, sessionId } = window.lab.info;
-      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'tool_call', toolCallId: 'stream-1', title: 'npm test', status: 'in_progress' } });
+      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'tool_call', toolCallId: 'stream-1', title: 'npm test', kind: 'execute', status: 'in_progress', rawInput: { command: 'npm test' } } });
       window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'tool_call_update', toolCallId: 'stream-1', status: 'in_progress', rawOutput: { stdout: 'line 1\n' } } });
       window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'tool_call_update', toolCallId: 'stream-1', status: 'in_progress', rawOutput: { stdout: 'line 1\nline 2\n' } } });
     });
     await frame();
     check(await page.evaluate(() => {
+      const row = document.querySelector('.activity .tool');
+      const tb = document.querySelector('.activity .tool-b');
+      return row && document.querySelector('.tool-verb')?.textContent === '运行'
+        && document.querySelector('.tool-sum')?.textContent === 'npm test'
+        && document.querySelector('.activity .tool-st')?.textContent === '运行中'
+        && tb && tb.hidden;
+    }), '运行中工具以单行过程行显示（动词 + 摘要 + 状态），默认收起详情');
+    await tap('.activity .tool-h');
+    await frame();
+    check(await page.evaluate(() => {
       const tb = document.querySelector('.activity .tool-b');
       const txt = tb?.textContent || '';
-      return tb && !tb.hidden && tb.classList.contains('live') &&
-        txt.includes('line 1') && txt.includes('line 2') &&
-        txt.split('line 1').length === 2;
-    }), '运行中命令默认展开实时滚动输出区，并去重拼接 rawOutput 增量流');
+      return tb && !tb.hidden && txt.includes('line 1') && txt.includes('line 2') && txt.split('line 1').length === 2;
+    }), '点开工具行后展示去重后的实时输出');
+    await tap('.activity .tool-h');
+    await frame();
 
     await page.evaluate(() => {
       const { turnId, sessionId } = window.lab.info;
@@ -226,14 +258,20 @@ async function main() {
     });
     await frame();
     check(await page.evaluate(() => {
+      const g = document.querySelector('.step-group');
+      const thought = document.querySelector('.moss-thought');
+      const sum = g?.querySelector('summary')?.textContent || '';
+      return !!g && !g.open && sum.includes('1 次工具调用') && sum.includes('1 段思考')
+        && thought?.dataset.live === 'false' && thought?.dataset.open === 'false'
+        && thought?.querySelector('.moss-thought-preview')?.textContent.includes('正在定位关键模块');
+    }), '一轮结束后思考与工具折入过程组，思考收起为一行预览');
+    await tap('.step-group summary');
+    await page.waitForSelector('.step-group[open] .activity .tool-h');
+    check(await page.evaluate(() => {
       const tb = document.querySelector('.activity .tool-b');
       const st = document.querySelector('.activity .tool-st');
-      const meta = document.querySelector('.activity .tool-meta');
-      const thought = document.querySelector('.moss-thought');
-      return tb && tb.hidden && st?.textContent === '完成' &&
-        meta?.textContent.includes('exit 0') &&
-        thought?.dataset.live === 'false' && thought?.dataset.open === 'false';
-    }), '命令完成后展示 exit 0 并自动折叠，思考卡片随正文完成自动收起');
+      return tb && tb.hidden && st?.textContent === '完成' && tb.textContent.includes('exit 0');
+    }), '展开过程组可见工具行，完成后保持收起并显示 exit 0');
 
     // 2d. Official session/request_permission options rendered as buttons
     await page.evaluate(() => {
