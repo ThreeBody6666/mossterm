@@ -2,9 +2,9 @@
 
 MossTerm（原 Codex Mobile）是一个独立的 Android 开源移动研发工作台，基于 WebView、Ubuntu / PRoot 和 ACP 桥，支持浏览编辑项目、与 Codex / 反重力 / 自定义模型商对话、查询官方订阅额度与运行本机终端命令。项目与 OpenAI、DeepSeek 和 Antigravity 均无隶属关系。
 
-**MossTerm 0.9.0（vc104）** 现已发布：三期核心功能全部集齐！新增 **独立后台虚拟屏控机（Virtual Screen Control）**——支持 Root / Shizuku / 无线 ADB 三档自动探测，独立创建 `VirtualDisplay` 运行目标应用与自测界面（绝不抢占主屏），内置实时画面穿透点击、敏感界面安全红线、包白名单、200 步预算、操作审计日志与红色「一键急停」，并可一键同步到 **蜂巢群聊模式（Hive Mode）**。
+**MossTerm 0.9.1（vc105）** 现已发布：修复 Antigravity 官方额度查询空白卡片问题（改为递归 JSON 解析与防空兜底）；首次解压 Ubuntu 运行时新增 **0% → 100% 环形百分比进度动效**；将引擎显示名恢复为原名 **Antigravity**（与 `Codex` 统一）；并新增 **`--lite` 轻量升级包（仅 4.3 MB）**，已安装过 Ubuntu 运行时的老用户或纯聊天用户可秒速覆盖升级。
 
-`v0.9.0` 使用正式包名 `com.codexmobile.terminalapp`（应用名 `MossTerm`），签名与 `v0.6.0`–`v0.8.0` 一致，可直接覆盖升级；如设备装过旧版 `v0.3.7`，安装前需先卸载旧版。只想发文字时，点顶栏选「纯聊天」，添加受信任的 HTTPS 模型渠道即可，无需启动 Ubuntu。本机编程需要 ARM64 设备。
+`v0.9.1` 使用正式包名 `com.codexmobile.terminalapp`（应用名 `MossTerm`），签名与 `v0.6.0`–`v0.9.0` 一致，可直接覆盖升级。首次安装本机编程请先安装完整包（含 Ubuntu rootfs），后续版本均可用 4.3 MB 的 Lite 包秒速覆盖更新。
 
 [上手指南与检查表](docs/QUICKSTART-v94.md) · [开发与测试记录](docs/APP-PROGRESS-2026-12-13.md) · [MIT License](LICENSE)
 
@@ -66,6 +66,7 @@ node tools/make-demo.js
 
 | 版本 | 验证结果 |
 |---|---|
+| 0.9.1 正式版 · vc105 | 修复 Antigravity 额度递归解析空白问题；首次解压 Ubuntu 运行时新增 `0% → 100%` 环形进度动画；恢复引擎原名 **Antigravity** 并适配 320–390px 顶栏；新增 `--lite` 4.3 MB 轻量升级包。全量 16 组回归（含 Full 27 + Lite 26 包校验）共 **1,581 项断言全通（0 失败、0 跳过）**。 |
 | 0.9.0 正式版 · vc104 | 上线 **独立后台虚拟屏控机**：新增 `PrivilegeBroker.java`（Root/Shizuku/无线 ADB 三档探测与安全 argv 执行）与 `VirtualScreenController.java`（`DisplayManager` 虚拟屏、API 34+ 特权降级、敏感包黑名单、白名单、200 步预算、一键急停与审计日志），前端新增 `vscreen.js`/`vscreen.css` 面板与蜂巢联动。16 组离线回归 **1,549 项断言全通（0 失败、0 跳过）**。 |
 | 0.8.0 正式版 · vc103 | 上线 **蜂巢群聊模式（Hive Mode）**：原生 `SessionRegistry` 并发多实例 + `HiveCoordinator.java` 原子调度与 Git Worktree 隔离，前端新增 `hive.js`/`hive.css` 群聊、三方指挥切换、双人 PK、写手/审稿闭环、任务黑板与随时插话。15 组离线回归 **1,505 项断言全通（0 失败、0 跳过）**。 |
 | 0.7.0 正式版 · vc102 | 正式更名 **MossTerm**，正式版统一替换全套 15 枚绿色复古终端图标；重做居中原生启动页与淡出过渡；根治点击卡顿（去除整屏缩放/常驻层/重阴影、错峰系统栏 IPC）；新增 Codex 与反重力官方订阅额度查询（`QuotaQuery.java`）。14 组离线回归 **1,453 项断言全通（0 失败、0 跳过）**。 |
@@ -86,7 +87,7 @@ node tools/make-demo.js
 | 0.3.8 · vc84 | 2026-12-25 已安装。取自 22:28 源码快照，首次启动自动安装 rootfs，约 94 秒后完成 ACP 初始化并建立会话。在线请求因未登录被阻止。 |
 | 0.3.7 · vc82 | 2026-12-19 真机确认顶栏空白消失。更换签名安装 vc84 前已卸载。 |
 
-`v0.9.0` 正式包产物为 `out/MossTerm-0.9.0.apk`，大小 242,900,934 字节，SHA-256 为 `74deb5939753e62afc02225f749d4e17bcff5d8bc8d17ae076cf163f1d25b649`；离线演示页 `MossTerm-0.9.0-demo.html`（507,385 字节，SHA-256 `424f43ab9adfd8105890c28abc06c32e15db461d5c28d5d329894fbb7b7b9f48`）。会话设置底部可查看版本编号。重新构建时签名和时间等因素会影响哈希。
+`v0.9.1` 轻量升级包 `out/MossTerm-0.9.1-lite.apk`（4,484,982 字节，SHA-256 `f6298ce8760d1ab98b584ab6956e07355883c0c3b4469be7e7d7bf9ab0b0cbb6`）；完整包 `out/MossTerm-0.9.1.apk`（242,905,030 字节，SHA-256 `ccc33ffe23ca04bd6badc673e746e1d17fb87319a26393cdd5c209fa01ff5544`）；离线演示页 `MossTerm-0.9.1-demo.html`（512,151 字节，SHA-256 `612dc2d03d5ec0d56dc1c6cfae8f3227b718d03f9ff5e39551dbf99635e21744`）。会话设置底部可查看版本编号。重新构建时签名和时间等因素会影响哈希。
 
 ### 2026-12-27 模拟器实测
 

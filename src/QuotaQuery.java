@@ -9,8 +9,10 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -141,7 +143,7 @@ public final class QuotaQuery {
             boolean fin = p.waitFor(timeoutMs, TimeUnit.MILLISECONDS);
             if (!fin) {
                 destroyQuietly(p);
-                finish(gen, errorJson("antigravity", false, "查询反重力额度超时"));
+                finish(gen, errorJson("antigravity", false, "查询 Antigravity 额度超时"));
                 tOut.join(300); tErr.join(300);
                 return;
             }
@@ -151,7 +153,7 @@ public final class QuotaQuery {
             finish(gen, parseAntigravityOutput(p.exitValue(), out, err));
         } catch (Throwable t) {
             destroyQuietly(p);
-            finish(gen, errorJson("antigravity", false, "无法查询反重力额度"));
+            finish(gen, errorJson("antigravity", false, "无法查询 Antigravity 额度"));
         }
     }
 
@@ -338,48 +340,47 @@ public final class QuotaQuery {
         return bal.isEmpty() || "null".equals(bal) ? "有可用积分" : "积分余额 " + bal;
     }
 
-    /** 解析 Antigravity `antigravity usage --json` 输出（兼容多种 JSON 字段与纯文本回退）。 */
+    static final String AGY_EMPTY_NOTE = "已连接 Antigravity 账号，当前未返回细项配额（可在终端运行 antigravity usage 查看）";
+    private static final String[] AGY_LABEL_KEYS = {"groupName", "display_label", "label", "displayName",
+            "display_name", "name", "model", "modelId", "group", "id"};
+    private static final String[] AGY_RESET_KEYS = {"quota_reset_time", "resetTime", "reset_time", "resetsAt", "resets_at"};
+    private static final String[] AGY_PLAN_KEYS = {"plan", "planName", "plan_name", "plan_tier",
+            "current_tier", "paid_tier", "tier", "subscription"};
+    private static final String[] AGY_CREDIT_KEYS = {"remaining_credits", "available_credits",
+            "available_prompt_credits", "available_flow_credits", "available_flex_credits", "flex_credit_quota"};
+
+    /** 解析 Antigravity `antigravity usage --json` 输出（递归遍历任意嵌套 JSON，并保留纯文本回退）。 */
     static String parseAntigravityOutput(int exitCode, String stdout, String stderr) {
         String combined = ((stdout == null ? "" : stdout) + "\n" + (stderr == null ? "" : stderr)).toLowerCase(Locale.US);
         if (exitCode != 0) {
             if (combined.contains("not logged") || combined.contains("login") || combined.contains("auth")
                     || combined.contains("unauthenticated") || combined.contains("401")) {
-                return errorJson("antigravity", true, "请先登录反重力 Google 账号后再查询额度");
+                return errorJson("antigravity", true, "请先登录 Antigravity Google 账号后再查询额度");
             }
-            return errorJson("antigravity", false, "未能获取反重力额度，请确认网络和登录状态后重试");
+            return errorJson("antigravity", false, "未能获取 Antigravity 额度，请确认网络和登录状态后重试");
         }
         String text = stdout == null ? "" : stdout.trim();
-        if (text.isEmpty()) return errorJson("antigravity", false, "反重力未返回额度数据");
-        try {
-            JSONArray items = new JSONArray();
-            String plan = "";
-            String credits = "";
-            if (text.startsWith("{")) {
-                JSONObject root = new JSONObject(text);
-                plan = firstNonEmpty(root, "plan", "planName", "plan_name", "tier", "subscription");
-                credits = extractCredits(root);
-                JSONArray list = firstArray(root, "models", "quotas", "items", "buckets", "usage");
-                if (list != null) collectAgyItems(items, list);
-                else if (root.has("remaining_percentage") || root.has("remaining_fraction")
-                        || root.has("remainingFraction") || root.has("remainingPercent")) {
-                    JSONObject single = buildAgyItem(root, "可用额度");
-                    if (single != null) items.put(single);
-                }
-            } else if (text.startsWith("[")) {
-                collectAgyItems(items, new JSONArray(text));
-            }
-            if (items.length() > 0 || !plan.isEmpty() || !credits.isEmpty()) {
+        if (text.isEmpty()) return errorJson("antigravity", false, "Antigravity 未返回额度数据");
+        if (text.startsWith("{") || text.startsWith("[")) {
+            try {
+                Object root = text.startsWith("{") ? new JSONObject(text) : new JSONArray(text);
+                JSONArray items = new JSONArray();
+                Set<String> seen = new HashSet<>();
+                collectAgyRecursive(root, 0, "", items, seen);
+                String plan = formatPlan(findAgyString(root, 0, AGY_PLAN_KEYS));
+                String credits = extractCredits(root);
                 JSONObject out = new JSONObject();
                 out.put("ok", true);
                 out.put("engine", "antigravity");
                 if (!plan.isEmpty()) out.put("plan", plan);
                 if (!credits.isEmpty()) out.put("credits", credits);
                 out.put("items", items);
+                if (items.length() == 0) out.put("note", AGY_EMPTY_NOTE);
                 out.put("fetchedAt", System.currentTimeMillis());
                 return out.toString();
+            } catch (Throwable ignored) {
+                // Malformed JSON falls through to sanitized plain-text lines.
             }
-        } catch (Throwable ignored) {
-            // Fall through to sanitized plain-text lines.
         }
         // 纯文本回退：过滤掉可能含邮箱/token 的行，仅保留简短额度摘要
         JSONArray lines = new JSONArray();
@@ -400,39 +401,58 @@ public final class QuotaQuery {
             out.put("fetchedAt", System.currentTimeMillis());
             return out.toString();
         } catch (Throwable t) {
-            return errorJson("antigravity", false, "解析反重力额度失败");
+            return errorJson("antigravity", false, "解析 Antigravity 额度失败");
         }
     }
 
-    private static void collectAgyItems(JSONArray out, JSONArray list) throws Exception {
-        for (int i = 0; i < list.length() && out.length() < 12; i++) {
-            JSONObject row = list.optJSONObject(i);
-            if (row == null) continue;
-            JSONObject item = buildAgyItem(row, "模型 " + (i + 1));
-            if (item != null) out.put(item);
+    /** Depth-limited recursive walk: any nested node with a quota field becomes one item. */
+    private static void collectAgyRecursive(Object node, int depth, String inheritedLabel,
+                                             JSONArray out, Set<String> seen) throws Exception {
+        if (node == null || depth > 8 || out.length() >= 12) return;
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            String own = firstNonEmpty(o, AGY_LABEL_KEYS);
+            String label = own.isEmpty() ? inheritedLabel : own;
+            int remaining = agyRemaining(o);
+            if (remaining >= 0) {
+                if (label.isEmpty()) label = "额度 " + (out.length() + 1);
+                if (label.length() > 42) label = label.substring(0, 42) + "…";
+                if (seen.add(label)) addAgyItem(out, label, remaining, o);
+            }
+            Iterator<String> keys = o.keys();
+            while (keys.hasNext() && out.length() < 12 && depth < 8) {
+                Object value = o.opt(keys.next());
+                if (value instanceof JSONObject || value instanceof JSONArray)
+                    collectAgyRecursive(value, depth + 1, label, out, seen);
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray arr = (JSONArray) node;
+            for (int i = 0; i < arr.length() && depth <= 8 && out.length() < 12; i++) {
+                Object value = arrayValueAt(arr, i);
+                if (value instanceof JSONObject || value instanceof JSONArray)
+                    collectAgyRecursive(value, depth + 1, inheritedLabel, out, seen);
+            }
         }
     }
 
-    private static JSONObject buildAgyItem(JSONObject row, String fallbackLabel) throws Exception {
-        JSONObject q = row.optJSONObject("quotaInfo");
-        if (q == null) q = row.optJSONObject("quota");
-        if (q == null) q = row;
-        int remaining = -1;
-        if (q.has("remaining_percentage")) remaining = clampPercent(q.optDouble("remaining_percentage", -1));
-        else if (q.has("remainingPercent")) remaining = clampPercent(q.optDouble("remainingPercent", -1));
-        else if (q.has("remaining_fraction")) remaining = clampFraction(q.optDouble("remaining_fraction", -1));
-        else if (q.has("remainingFraction")) remaining = clampFraction(q.optDouble("remainingFraction", -1));
-        else if (q.has("usedPercent")) remaining = 100 - clampPercent(q.optDouble("usedPercent", -1));
-        else if (q.has("used_percentage")) remaining = 100 - clampPercent(q.optDouble("used_percentage", -1));
-        if (remaining < 0) return null;
-        String label = firstNonEmpty(row, "label", "displayName", "display_name", "name", "model", "modelId", "id");
-        if (label.isEmpty()) label = fallbackLabel;
-        if (label.length() > 42) label = label.substring(0, 42) + "…";
+    private static int agyRemaining(JSONObject q) {
+        if (q.has("remaining_percentage")) return clampPercent(q.optDouble("remaining_percentage", -1));
+        if (q.has("remainingPercent")) return clampPercent(q.optDouble("remainingPercent", -1));
+        if (q.has("remaining_fraction")) return clampFraction(q.optDouble("remaining_fraction", -1));
+        if (q.has("remainingFraction")) return clampFraction(q.optDouble("remainingFraction", -1));
+        if (q.has("used_percentage")) return 100 - clampPercent(q.optDouble("used_percentage", -1));
+        if (q.has("usedPercent")) return 100 - clampPercent(q.optDouble("usedPercent", -1));
+        if (q.has("min_remaining_quota_percent")) return clampPercent(q.optDouble("min_remaining_quota_percent", -1));
+        if (q.has("percentFull")) return 100 - clampPercent(q.optDouble("percentFull", -1));
+        return -1;
+    }
+
+    private static void addAgyItem(JSONArray out, String label, int remaining, JSONObject row) throws Exception {
         JSONObject item = new JSONObject();
         item.put("label", label);
         item.put("remaining", remaining);
         item.put("used", 100 - remaining);
-        String resetStr = firstNonEmpty(q, "resetTime", "reset_time", "resetsAt", "resets_at");
+        String resetStr = firstNonEmpty(row, AGY_RESET_KEYS);
         if (!resetStr.isEmpty()) {
             try {
                 long sec = Long.parseLong(resetStr);
@@ -442,7 +462,50 @@ public final class QuotaQuery {
                 if (resetStr.length() <= 40) item.put("resetText", resetStr);
             }
         }
-        return item;
+        out.put(item);
+    }
+
+    private static String findAgyString(Object node, int depth, String[] keys) {
+        if (node == null || depth > 8) return "";
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            for (String k : keys) {
+                if (o.has(k) && !o.isNull(k)) {
+                    String s = safeValue(o.opt(k));
+                    if (!s.isEmpty()) return s;
+                }
+            }
+            Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                Object v = o.opt(it.next());
+                if (v instanceof JSONObject || v instanceof JSONArray) {
+                    String s = findAgyString(v, depth + 1, keys);
+                    if (!s.isEmpty()) return s;
+                }
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) {
+                String s = findAgyString(arrayValueAt(a, i), depth + 1, keys);
+                if (!s.isEmpty()) return s;
+            }
+        }
+        return "";
+    }
+
+    private static Object arrayValueAt(JSONArray a, int i) {
+        try { return a.getClass().getMethod("opt", int.class).invoke(a, i); }
+        catch (Throwable ignored) { return a.optJSONObject(i); }
+    }
+
+    private static String safeValue(Object raw) {
+        if (raw == null) return "";
+        if (!(raw instanceof String) && !(raw instanceof Number) && !(raw instanceof Boolean)) return "";
+        String s = String.valueOf(raw).trim();
+        String low = s.toLowerCase(Locale.US);
+        if (s.isEmpty() || "null".equals(low) || s.contains("@") || low.contains("token")
+                || low.contains("bearer") || low.contains("secret")) return "";
+        return s;
     }
 
     private static int clampPercent(double v) {
@@ -456,22 +519,17 @@ public final class QuotaQuery {
         return Math.max(0, Math.min(100, (int) Math.round(v * 100.0)));
     }
 
-    private static String extractCredits(JSONObject root) {
-        for (String k : new String[]{"remaining_credits", "available_credits", "available_prompt_credits", "available_flex_credits"}) {
-            if (root.has(k) && !root.isNull(k)) {
-                String v = String.valueOf(root.opt(k)).trim();
-                if (!v.isEmpty() && !"null".equals(v)) return "剩余积分 " + v;
-            }
-        }
-        return "";
+    private static String extractCredits(Object root) {
+        String v = findAgyString(root, 0, AGY_CREDIT_KEYS);
+        return v.isEmpty() ? "" : "剩余积分 " + v;
     }
 
     private static String firstNonEmpty(JSONObject obj, String... keys) {
         if (obj == null) return "";
         for (String k : keys) {
             if (!obj.has(k) || obj.isNull(k)) continue;
-            String v = String.valueOf(obj.opt(k)).trim();
-            if (!v.isEmpty() && !"null".equals(v) && !v.contains("@")) return v;
+            String v = safeValue(obj.opt(k));
+            if (!v.isEmpty()) return v;
         }
         return "";
     }

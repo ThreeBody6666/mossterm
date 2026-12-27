@@ -257,8 +257,8 @@ const LocalEngine=(()=>{
   function permissions(previous=Workbench.features){
     if (Picker.direct()) return toast('纯聊天不运行项目工具');
     if (state.engine==='antigravity') {
-      return Workbench.page('反重力运行权限',{
-        body:Workbench.note('反重力使用自己的工具权限设置。需要 Codex 的只读分析模式时，请切换到 Codex 并新建对话。'),
+      return Workbench.page('Antigravity 运行权限',{
+        body:Workbench.note('Antigravity 使用自己的工具权限设置。需要 Codex 的只读分析模式时，请切换到 Codex 并新建对话。'),
         back:previous
       });
     }
@@ -306,7 +306,7 @@ const LocalEngine=(()=>{
       ['本机环境',app.ubuntu===true?'Ubuntu 已解压':app.ubuntu===false?'等待安装或解压':'Ubuntu ARM64'],
       ['运行时接口',app.runtimeIssue || app.launcher===false?'不可用':app.launcher===true?'可用':'未报告'],
       ['传输方式',Picker.direct()?'纯聊天 · HTTPS 直连':ACP.mode==='http'?'HTTP 备用连接':'原生 ACP'],
-      ['运行权限',Picker.direct()?'仅文字，无项目工具':state.engine==='antigravity'?'反重力引擎管理':state.restricted?'只读分析':'工作区可写'],
+      ['运行权限',Picker.direct()?'仅文字，无项目工具':state.engine==='antigravity'?'Antigravity 引擎管理':state.restricted?'只读分析':'工作区可写'],
       ['当前任务',state.stopping?'正在停止':info.queued?'等待启动':state.busy||info.busy?'运行中':'空闲'],
       ['待发消息',state.queue.length+' 条']
     ];
@@ -321,7 +321,7 @@ const LocalEngine=(()=>{
     if(ACP.mode==='native' && info.closed && info.connectionId===ACP.connectionId && info.startupDiagnostic)
       details.push(['启动失败',info.startupDiagnostic]);
     Workbench.page('本机引擎',{
-      body:`<div class="profile"><h3>${esc($('#engineStatus').textContent)}</h3><p>${esc(Picker.direct()?'纯聊天 · '+modelValue('model'):state.cwd)}</p><b>${esc(state.engine==='antigravity'?'反重力 · Antigravity':state.channel?Workbench.profile()?.name||'渠道已移除':'Codex 默认')}</b></div>
+      body:`<div class="profile"><h3>${esc($('#engineStatus').textContent)}</h3><p>${esc(Picker.direct()?'纯聊天 · '+modelValue('model'):state.cwd)}</p><b>${esc(state.engine==='antigravity'?'Antigravity':state.channel?Workbench.profile()?.name||'渠道已移除':'Codex 默认')}</b></div>
         <div class="foot-row"><button id="runtimeRefresh">刷新</button><button id="runtimeStop" ${blocked?'disabled':''}>停止</button><button class="action" id="runtimeStart" ${busy || unavailable?'disabled':''}>${unavailable?'不可用':live?'重新连接':'启动'}</button></div>
         ${offerDirect?'<div class="engine-guide">'+Workbench.note(issue || '本机引擎未连接。可选择自定义 HTTPS 服务，只发送文字。')+'<button class="link" id="runtimeDirect">选择纯聊天渠道</button></div>':''}
         <label class="row"><input type="checkbox" id="runtimeAuto" ${autoStart()?'checked':''}>打开编程对话时自动启动本机引擎</label>`+

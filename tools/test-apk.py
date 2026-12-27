@@ -29,6 +29,7 @@ def main():
     parser.add_argument('base', type=Path)
     parser.add_argument('shell', type=Path, help='D8 output classes.dex')
     parser.add_argument('--web-out', type=Path, help='new directory for UI tests')
+    parser.add_argument('--lite', action='store_true', help='lite APK omits assets/runtime/rootfs-arm64.tar.xz')
     args = parser.parse_args()
     www = Path(__file__).resolve().parents[1] / 'src' / 'www'
     expected = {f.name for f in www.iterdir() if f.is_file() and not f.name.startswith('.')}
@@ -52,11 +53,15 @@ def main():
         meta = 'assets/runtime/manifest.json'
         check(pkg.read(meta) == base.read(meta), '运行时清单与底包一致')
         info = json.loads(pkg.read(meta))
-        rootfs = pkg.getinfo('assets/runtime/' + info['rootfs'])
-        check(rootfs.compress_type == ZIP_STORED and rootfs.file_size == info['rootfsBytes'],
-              f'rootfs 未压缩存储，{rootfs.file_size} 字节')
-        with pkg.open(rootfs) as f:
-            check(digest(f) == info['rootfsSha256'], 'rootfs SHA-256 与清单一致')
+        rootfs_name = 'assets/runtime/' + info['rootfs']
+        if args.lite:
+            check(rootfs_name not in names, 'lite 包已省略 ' + rootfs_name)
+        else:
+            rootfs = pkg.getinfo(rootfs_name)
+            check(rootfs.compress_type == ZIP_STORED and rootfs.file_size == info['rootfsBytes'],
+                  f'rootfs 未压缩存储，{rootfs.file_size} 字节')
+            with pkg.open(rootfs) as f:
+                check(digest(f) == info['rootfsSha256'], 'rootfs SHA-256 与清单一致')
         if args.web_out:
             args.web_out.mkdir(parents=True, exist_ok=False)
             for asset in sorted(expected):

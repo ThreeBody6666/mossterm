@@ -2093,6 +2093,7 @@ public class CodexShellXX extends Activity {
             boolean installing = job != null && runtimeJobActive(job);
             if (!installing && Boolean.TRUE.equals(ready.invoke(runtime))) return;
             owner.event("acp_status", "正在安装 Ubuntu 运行时，首次启动可能需要几分钟…");
+            emitInstallProgress(owner, 2, "正在准备 Ubuntu 运行时镜像…", false);
             if (!installing) {
                 try {
                     repo.getClass().getMethod("c").invoke(repo);
@@ -2108,11 +2109,15 @@ public class CodexShellXX extends Activity {
         }
 
         long start = System.nanoTime();
+        int lastPct = 2;
         while (System.nanoTime() - start < 600_000_000_000L) {
             if (owner.closed) throw new IllegalStateException("ACP 会话已关闭");
             Object job = runtimeInstallJob(repo);
             if (job == null || !runtimeJobActive(job)) {
-                if (Boolean.TRUE.equals(ready.invoke(runtime))) return;
+                if (Boolean.TRUE.equals(ready.invoke(runtime))) {
+                    emitInstallProgress(owner, 100, "Ubuntu 运行时已就绪", true);
+                    return;
+                }
                 String status = runtimeStatus(repo);
                 boolean failed = status.contains("phase=ERROR")
                         || status.contains("step=安装已取消")
@@ -2120,10 +2125,53 @@ public class CodexShellXX extends Activity {
                 String outcome = failed ? "Ubuntu 运行时安装失败" : "Ubuntu 安装任务已结束，但运行时仍未就绪";
                 throw new IllegalStateException(outcome + "：" + status);
             }
+            long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
+            String st = runtimeStatus(repo);
+            int pct = Math.max(lastPct, estimateInstallPercent(st, elapsedMs));
+            lastPct = pct;
+            emitInstallProgress(owner, pct, installStepLabel(st, pct), false);
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException("等待 Ubuntu 运行时安装时被中断");
-            Thread.sleep(1000);
+            Thread.sleep(500);
         }
         throw new IllegalStateException("等待 Ubuntu 运行时安装超时：" + runtimeStatus(repo));
+    }
+
+    static int estimateInstallPercent(String status, long elapsedMs) {
+        if (status != null) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("progress=([0-9]+(?:\\.[0-9]+)?)").matcher(status);
+            if (m.find()) {
+                try {
+                    double v = Double.parseDouble(m.group(1));
+                    int p = v <= 1.0 && v > 0 ? (int) Math.round(v * 100.0) : (int) Math.round(v);
+                    return Math.max(1, Math.min(99, p));
+                } catch (NumberFormatException ignored) {}
+            }
+        }
+        // Smooth asymptotic curve over ~90s typical extraction so the user sees steady progress.
+        double frac = 1.0 - Math.exp(-(elapsedMs / 1000.0) / 42.0);
+        return Math.max(3, Math.min(96, (int) Math.round(3 + frac * 93.0)));
+    }
+
+    static String installStepLabel(String status, int pct) {
+        if (status != null) {
+            int idx = status.indexOf("step=");
+            if (idx >= 0) {
+                int end = status.indexOf(',', idx);
+                String raw = (end > idx ? status.substring(idx + 5, end) : status.substring(idx + 5)).trim();
+                if (!raw.isEmpty() && raw.length() <= 48 && !"null".equals(raw)) return raw;
+            }
+        }
+        if (pct < 15) return "正在校验 Ubuntu 运行时镜像…";
+        if (pct < 78) return "正在解压 Ubuntu 24.04 运行环境…";
+        if (pct < 95) return "正在配置 Node 与本地 CLI 工具…";
+        return "即将完成，正在启动本地引擎…";
+    }
+
+    private static void emitInstallProgress(AcpSession owner, int percent, String step, boolean done) {
+        try {
+            String safe = step == null ? "" : step.replace("\\", "\\\\").replace("\"", "\\\"");
+            owner.event("acp_install", "{\"percent\":" + percent + ",\"step\":\"" + safe + "\",\"done\":" + done + "}");
+        } catch (Throwable ignored) {}
     }
 
     static Object runtimeInstallJob(Object repo) throws Exception {
@@ -2670,7 +2718,7 @@ public class CodexShellXX extends Activity {
 
         boolean isAntigravity() { return "antigravity".equals(engine); }
         boolean isDirect() { return "direct".equals(engine); }
-        String engineName() { return isDirect() ? "纯聊天" : isAntigravity() ? "反重力" : "Codex"; }
+        String engineName() { return isDirect() ? "纯聊天" : isAntigravity() ? "Antigravity" : "Codex"; }
 
         String commandLine() {
             // A user can change agy's routing file in the terminal. A stored conversation must never follow it.
@@ -3351,7 +3399,7 @@ public class CodexShellXX extends Activity {
             boolean auth = blob.contains("auth") || blob.contains("login") || blob.contains("log in")
                     || blob.contains("401") || blob.contains("unauthorized") || blob.contains("not logged");
             if (!auth) return null;
-            if (isAntigravity()) return "反重力需要独立登录。点「去登录」，在 Google 授权页完成登录。";
+            if (isAntigravity()) return "Antigravity 需要独立登录。点「去登录」，在 Google 授权页完成登录。";
             return "Codex 未登录。请在 App 的终端里执行：\n\ncodex login\n\n"
                     + "或点击终端里的「浏览器登录」「设备码登录」「API Key 登录」完成授权，再回来说话。\n\n原始错误：" + msg;
         }

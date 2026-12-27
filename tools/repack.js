@@ -18,12 +18,13 @@ const zlib = require('zlib');
 
 const rawArgs = process.argv.slice(2);
 const preview = rawArgs.includes('--preview');
+const lite = rawArgs.includes('--lite');
 const labelArg = rawArgs.find(s => s.startsWith('--label='));
 const appLabel = labelArg ? labelArg.slice('--label='.length) : (preview ? 'MossTerm Preview' : 'MossTerm');
-const args = rawArgs.filter(s => s !== '--preview' && !s.startsWith('--label='));
+const args = rawArgs.filter(s => s !== '--preview' && s !== '--lite' && !s.startsWith('--label='));
 const [srcApk, outApk, wwwDir, newDex, versionName, versionCodeStr] = args;
 if (!srcApk || !outApk || !wwwDir || !newDex || args.length > 6 || args.some(s => s.startsWith('--'))) {
-  console.error('usage: node repack.js <src.apk> <out.apk> <wwwDir> <newClasses2.dex> [versionName] [versionCode] [--preview] [--label=Name]');
+  console.error('usage: node repack.js <src.apk> <out.apk> <wwwDir> <newClasses2.dex> [versionName] [versionCode] [--preview] [--lite] [--label=Name]');
   process.exit(2);
 }
 if (path.resolve(srcApk) === path.resolve(outApk)) throw new Error('请勿覆盖基础 APK');
@@ -327,6 +328,7 @@ const entries = readZip(src);
 console.log('entries:', entries.length);
 const runtime = entries.find(e => e.name === 'assets/runtime/rootfs-arm64.tar.xz');
 if (!runtime || runtime.method !== 0) throw new Error('必须提供未压缩存储的 rootfs-arm64.tar.xz');
+if (lite) console.log('lite build: omitted rootfs-arm64.tar.xz');
 
 const replace = new Map();
 
@@ -387,7 +389,7 @@ const replace = new Map();
 
 // 组装
 const DROP = /^META-INF\/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC))$/i;
-const items = entries.filter((e) => !DROP.test(e.name)).map((e) => {
+const items = entries.filter((e) => !DROP.test(e.name) && !(lite && e === runtime)).map((e) => {
   if (replace.has(e.name)) {
     const r = replace.get(e.name);
     return { name: e.name, data: r.data, method: r.method };

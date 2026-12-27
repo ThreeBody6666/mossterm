@@ -400,6 +400,14 @@ async function main() {
       '反重力额度展示模型名称与剩余比例');
     await page.evaluate(()=>{state.engine='codex';renderSettings();});
     await tap('#btnSheetDone');
+    // 首次安装 Ubuntu 百分比环形进度动效
+    await page.evaluate(()=>{onNative('acp','acp_install',JSON.stringify({percent:42,step:'正在解压 Ubuntu 24.04 运行环境…',done:false}),ACP.connectionId);});
+    await visible('#installOverlay');
+    check((await text('#installPct'))==='42%' && (await text('#installStep')).includes('Ubuntu 24.04'),
+      '首次安装运行时展示百分比环形进度与阶段提示');
+    await page.evaluate(()=>{onNative('acp','acp_ready',JSON.stringify({engine:'codex',configOptions:fixture.options}),ACP.connectionId);});
+    await hidden('#installOverlay');
+    check(true,'引擎就绪后自动收起安装进度覆盖层');
     await page.evaluate(()=>{
       for(let i=0;i<270;i++)state.messages.push({role:i%2?'assistant':'user',text:'定位测试-'+i+'-编号'});
       render();saveCurrent();

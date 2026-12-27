@@ -78,8 +78,8 @@ check(chats.remove(chat.id) && !open().read(chat.id) && !storage.has('codex.chat
     '[{"role":"assistant","text":"新回复"}]','回放文件仅导出正文和角色，不携带本地引擎身份');
   const pages=vm.runInContext('ChatCard',scope).paginate({measureText:()=>({width:1})},[
     {role:'assistant',engine,text:'一行\n'.repeat(110)}]);
-  check(pages.length>1 && pages.every(p=>p.blocks.every(b=>b.author==='反重力')) &&
-    Transcript.render(reopen().read(id).messages,'md').includes('## 反重力') &&
+  check(pages.length>1 && pages.every(p=>p.blocks.every(b=>b.author==='Antigravity')) &&
+    Transcript.render(reopen().read(id).messages,'md').includes('## Antigravity') &&
     Transcript.render(reopen().read(old.id).messages,'txt').startsWith('Codex') &&
     Transcript.author(Transcript.parseReplay(exported)[0])==='助手',
     '跨页长图和文本使用被选回复的作者，外来回放不冒充特定引擎');

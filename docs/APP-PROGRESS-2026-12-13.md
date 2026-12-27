@@ -1,6 +1,6 @@
-# MossTerm（原 Codex Mobile）开发与测试记录（更新至 0.9.0 正式版）
+# MossTerm（原 Codex Mobile）开发与测试记录（更新至 0.9.1 正式版）
 
-最新正式版为 **MossTerm 0.9.0（vc104）**（独立后台虚拟屏控机，见 6.21）。0.8.0 蜂巢群聊见 6.20，0.7.0 更名/启动页/额度查询见 6.19，0.6.0 见 6.18。初次使用请看[上手指南与检查表](QUICKSTART-v94.md)。
+最新正式版为 **MossTerm 0.9.1（vc105）**（额度递归解析修复、首次安装百分比环形动效、`Antigravity` 恢复原名与 `--lite` 4.3MB 轻量包，见 6.22）。0.9.0 见 6.21，0.8.0 见 6.20，0.7.0 见 6.19。初次使用请看[上手指南与检查表](QUICKSTART-v94.md)。
 
 ## 1. 目标
 
@@ -375,6 +375,13 @@ Android 15 x86_64 专用模拟器的初版独立包 `uicheck94` 上，浅色和�
 - **前端虚拟屏控机面板**（`src/www/vscreen.js` + `src/www/vscreen.css`）：可从「设置 → 虚拟屏控机」或「蜂巢群聊顶栏」进入，提供显式授权开关、三档检测状态、实时预览画面与坐标穿透点击、返回/桌面/文本/启动应用控制、包白名单编辑、操作审计日志、常驻红色「一键急停」以及「同步到蜂巢」按钮。
 - **构建与全量回归**：产物 `MossTerm-0.9.0.apk`（242,900,934 字节，SHA-256 `74deb5939753e62afc02225f749d4e17bcff5d8bc8d17ae076cf163f1d25b649`）与 `MossTerm-0.9.0-demo.html`（507,385 字节，SHA-256 `424f43ab9adfd8105890c28abc06c32e15db461d5c28d5d329894fbb7b7b9f48`）。16 组离线回归共 **1,549 项断言全通（0 失败、0 跳过）**（`apk` 27、`native` 406 含 33 项 `VirtualScreenTest`、`appjs` 56、`markdown` 44、`features` 94、`bridge` 28、`engines` 54、`hive` 13、`vscreen` 9、`ui` 104、`workbench` 155、`channels` 71、`motion` 45、`insets` 229、`offline` 133、`back` 81）。
 - **未验证**：真机在 Root / Shizuku / 无线 ADB 环境下的实际 `VirtualDisplay` 创建、跨应用 `am start --display` 投屏与 Android 15/16 特权降级行为。
+
+### 6.22 MossTerm v0.9.1（vc105）额度空白修复、首次安装进度动画、恢复 Antigravity 原名与 Lite 升级包（2026-12-27）
+
+- **Antigravity 额度查询空白修复**（`src/QuotaQuery.java`）：改为通用递归 JSON 遍历（限深 8 层、按 label 去重），覆盖 `quotaSummary.groups` / `groupName` / `remaining_percentage` / `used_percentage` / `quota_reset_time` 等嵌套结构与递归提取 `plan`/`credits`，同时在 0 条数据时输出清晰提示而非空白卡片（新增 4 项 `QuotaQueryTest` 断言）。
+- **首次安装 Ubuntu 运行时百分比动效**（`src/CodexShellXX.java` + `src/www/index.html`/`app.css`/`app.js`）：`ensureRuntime()` 每 500ms 推送 `acp_install` 进度与阶段（解析 `progress=` 或平滑渐进估算），前端展示 SVG 环形进度、`0% → 100%` 大号数字、阶段条与「先用纯聊天 / 后台安装」入口，就绪自动收起。
+- **恢复引擎原名 `Antigravity`**：全局将“反重力”改回原名 `Antigravity`（蜂巢仍兼容 `@反重力` 别名），并优化 320–410px 窄屏顶栏间距使 `Codex | Antigravity` 零重叠。
+- **`--lite` 轻量升级包**：`tools/repack.js --lite` 省略 227MB 的 `rootfs-arm64.tar.xz`，生成 **4.28 MB** 升级包 `MossTerm-0.9.1-lite.apk`（SHA-256 `f6298ce8…cbb6`），完整包 `MossTerm-0.9.1.apk`（242,905,030 字节，SHA-256 `ccc33ffe…5544`）。全量 16 组回归（含 Full 27 + Lite 26 包校验）共 **1,581 项断言全通（0 失败、0 跳过）**。
 
 ## 7. 测试
 

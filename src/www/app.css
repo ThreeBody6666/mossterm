@@ -269,6 +269,22 @@ h1 { text-align:center; font-size:clamp(25px,7vw,32px); font-weight:680; letter-
 .quota-fill.low { background:var(--bad) }
 .quota-meta { font-size:12px; color:var(--hint); display:flex; flex-wrap:wrap; gap:6px 12px }
 .quota-err { color:var(--bad) }
+/* First-run Ubuntu runtime extraction progress overlay */
+.install-overlay { position:fixed; inset:0; z-index:8; display:grid; place-items:center; padding:24px; background:rgba(8,30,26,.46); animation:backdrop-in 200ms var(--ease-out) both }
+.install-card { width:min(100%,336px); padding:26px 22px 20px; border-radius:24px; background:var(--surface); border:1px solid var(--line); box-shadow:0 10px 30px var(--shadow); display:flex; flex-direction:column; align-items:center; text-align:center; gap:10px; animation:dialog-in 240ms var(--ease-spring) both }
+.install-ring-wrap { position:relative; width:108px; height:108px; display:grid; place-items:center; margin-bottom:2px }
+.install-ring { width:108px; height:108px; transform:rotate(-90deg) }
+.install-track { fill:none; stroke:var(--muted); stroke-width:7 }
+.install-arc { fill:none; stroke:var(--green); stroke-width:7; stroke-linecap:round; stroke-dasharray:263.9; stroke-dashoffset:263.9; transition:stroke-dashoffset 420ms var(--ease-out) }
+.install-pct { position:absolute; font-size:25px; font-weight:720; letter-spacing:-.03em; color:var(--ink); font-variant-numeric:tabular-nums }
+.install-card h3 { font-size:17px; font-weight:660; letter-spacing:-.02em; margin:0 }
+.install-step { font-size:13px; color:var(--green); font-weight:560; min-height:20px; margin:0 }
+.install-bar { width:100%; height:6px; border-radius:99px; background:var(--muted); overflow:hidden; margin-top:2px }
+.install-bar-fill { height:100%; width:0%; border-radius:99px; background:var(--green); transition:width 420ms var(--ease-out) }
+.install-hint { font-size:12px; color:var(--hint); line-height:1.5; margin:2px 0 4px }
+.install-actions { display:flex; gap:8px; width:100%; justify-content:center; margin-top:4px }
+.install-actions button { flex:1; min-height:40px; border-radius:12px; font-size:13px; font-weight:580; background:var(--muted); color:var(--body) }
+#installDirect { background:var(--wash); color:var(--green) }
 .action { flex:none; background:var(--accent); color:var(--on-accent); padding:0 17px; min-height:42px; border-radius:14px; font-size:14px; font-weight:580 }
 .action:disabled { opacity:.45 }
 #configHint,.meta { padding:2px 11px 9px }

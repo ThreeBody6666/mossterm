@@ -1,7 +1,7 @@
 /* Keep engine-supplied choices and models from the selected channel separate. */
 const Picker = (() => {
   const has = method => hasBridge && typeof Codex[method] === 'function';
-  const names = {codex:'Codex',antigravity:'反重力',direct:'纯聊天'};
+  const names = {codex:'Codex',antigravity:'Antigravity',direct:'纯聊天'};
   const reasonNames = {minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'超高',max:'最高',auto:'自动',none:'关闭'};
   let requested = '', switching = '', login = null, error = '', composing = false, pendingModel='', pinnedOnly=false;
   const label = () => names[state.engine] || names.codex;
@@ -163,8 +163,8 @@ const Picker = (() => {
     $('#engineApply').hidden=!switching;
     $('#engineApply').disabled=!!blocked;
     $('#engineApply').textContent=switching?'新建'+names[switching]+'对话':'';
-    $('#engineHint').textContent=blocked?'请等待当前任务完成再切换引擎。':!ok?'此版本暂不支持反重力，请使用新版 Android 应用。':
-      switching==='antigravity' ? '反重力使用独立账号和工具权限。新对话不载入 Codex 的渠道、只读设置或聊天内容。' :
+    $('#engineHint').textContent=blocked?'请等待当前任务完成再切换引擎。':!ok?'此版本暂不支持 Antigravity，请使用新版 Android 应用。':
+      switching==='antigravity' ? 'Antigravity 使用独立账号和工具权限。新对话不载入 Codex 的渠道、只读设置或聊天内容。' :
       switching==='codex'?'将使用 Codex 默认账号，在 '+state.cwd+' 新建编程对话。原有记录和草稿会保留。':'切换会新建对话，原有记录和草稿会保留。';
   }
   function change(id) {
@@ -184,7 +184,7 @@ const Picker = (() => {
   const progressLabel=()=>login?.checkOnly?'正在检查…':'登录中…';
   function signIn(checkOnly=false) {
     if (!anti()) return openTerminal(checkOnly?'check':'login');
-    if (!has('antigravityLogin'))return toast('此版本缺少反重力登录功能');
+    if (!has('antigravityLogin'))return toast('此版本缺少 Antigravity 登录功能');
     if (login || state.busy || state.resuming || ACP.phase==='starting')return toast('请等待当前操作完成');
     try {
       const result=Codex.antigravityLogin(!!checkOnly);
@@ -193,7 +193,7 @@ const Picker = (() => {
         renderSettings();
       }
       else toast(result==='busy'?'登录窗口已打开':'请先等待 Ubuntu 运行时就绪');
-    } catch (_) {toast('无法启动反重力登录');}
+    } catch (_) {toast('无法启动 Antigravity 登录');}
   }
   function result(data) {
     if (!login || !!data.checkOnly!==login.checkOnly) return;
@@ -203,11 +203,11 @@ const Picker = (() => {
     login=null;
     if (!valid || data.cancelled) { renderSettings(); return; }
     if (data.ok) {
-      ACP.auth='logged_in';toast('反重力已登录');
+      ACP.auth='logged_in';toast('Antigravity 已登录');
       if (!state.busy && (!current.checkOnly || ACP.phase==='auth'))reconnect();
     } else {
       if (current.checkOnly || ACP.auth!=='logged_in') ACP.auth='logged_out';
-      toast(data.error||'尚未登录反重力');
+      toast(data.error||'尚未登录 Antigravity');
     }
     renderSettings();
   }

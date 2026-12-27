@@ -303,7 +303,7 @@ public final class OfflineSessionTest {
                 String[] ev;
                 do {ev=anti.events.poll(25,TimeUnit.SECONDS);} while(ev!=null && ev[0].equals("acp_status"));
                 if(ev==null || !ev[0].equals("acp_auth"))throw new AssertionError("反重力 " + scenario + " 未返回登录提示 " + (ev==null?"超时":ev[0]+" "+ev[1]));
-                check(ev[1].contains("反重力") && ev[1].contains("Google") && !ev[1].contains("Codex") && anti.authDetail.toLowerCase().contains("authentication required"),
+                check(ev[1].contains("Antigravity") && ev[1].contains("Google") && !ev[1].contains("Codex") && anti.authDetail.toLowerCase().contains("authentication required"),
                       "真实 ARM64 反重力"+scenario+"会话返回独立 Google 登录提示");
                 check("antigravity".equals(new JSONObject(CodexShellXX.sessionState(anti,true)).getString("engine")) && anti.closed
                         && !anti.ready && "logged_out".equals(anti.auth) && anti.sessionId.isEmpty() && rt.references==0,

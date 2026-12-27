@@ -96,7 +96,7 @@ async function main(){
       await page.setViewportSize({width,height});await frame();
       check(await page.evaluate(()=>{
         const other=document.querySelector('#engOther'), title=document.querySelector('#btnEngine'), top=document.querySelector('.top');
-        return other.textContent==='反重力' && other.clientWidth>0 && title.scrollWidth<=title.clientWidth+1 &&
+        return other.textContent==='Antigravity' && other.clientWidth>0 && title.scrollWidth<=title.clientWidth+1 &&
           other.getBoundingClientRect().right<=title.querySelector('svg').getBoundingClientRect().left+1 && top.scrollWidth<=top.clientWidth+1;
       }),'顶栏直接显示双引擎入口，无重叠 '+width+'×'+height);
     }
@@ -146,7 +146,7 @@ async function main(){
       !document.querySelector('#inp').value && ACP.options.length===0 && store.items.length===1),'反重力只启动一次，不继承原引擎的对话和模型');
     await page.evaluate(()=>lab.auth());
     check(await page.evaluate(()=>ACP.phase==='auth' && ACP.auth==='logged_out' && state.readOnly && !lab.jobs.length &&
-      document.querySelector('#engineDetail').textContent.includes('反重力')), '未登录显示反重力提示，不启用备用桥');
+      document.querySelector('#engineDetail').textContent.includes('Antigravity')), '未登录显示 Antigravity 提示，不启用备用桥');
     await page.evaluate(()=>{document.querySelector('#toast').style.opacity='0';});await shot('signin');
     await tap('#btnRetry');
     check(await el('#btnRetry').isDisabled() && await page.evaluate(()=>lab.login.length===1 && lab.login[0]===false),'独立登录启动后禁止重复点按');

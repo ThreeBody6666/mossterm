@@ -1,7 +1,7 @@
 /* Conversation tools share the same UI, both in the Android build and in the offline tour.
  * Nothing here creates a second transport or silently switches a model or directory. */
 const Transcript = (() => {
-  const author = m => m.role === 'user' ? '我' : m.engine==='direct'?'纯聊天':m.engine==='antigravity'?'反重力':m.engine==='codex'?'Codex':'助手';
+  const author = m => m.role === 'user' ? '我' : m.engine==='direct'?'纯聊天':m.engine==='antigravity'?'Antigravity':m.engine==='codex'?'Codex':'助手';
   function mask(s) {
     return String(s)
       .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gi,'[已隐藏私钥]')
@@ -1360,7 +1360,7 @@ const Workbench = (() => {
       ['项目','terminal','term','终端','在当前项目执行命令'],
       ['项目','import','download','导入图片和文件','复制到当前项目的 imports 目录',supports('importFiles')],
       ['对话','new','new','新对话',Picker.direct()?'以当前模型开始空白纯聊天':'沿用当前项目目录'],
-      ['对话','engines','orbit','切换引擎',Picker.hasDirect()?'Codex、反重力与纯聊天':'Codex 与反重力 Antigravity',supports('acpEngine') || Picker.hasDirect()],
+      ['对话','engines','orbit','切换引擎',Picker.hasDirect()?'Codex、Antigravity 与纯聊天':'Codex 与 Antigravity',supports('acpEngine') || Picker.hasDirect()],
       ['对话','model','model','选择模型','查看模型与推理强度'],
       ['对话','channels','model','模型渠道','添加模型商、拉取模型、测试连接和纯聊天',supports('channelList')],
       ['对话','permission','gear','运行权限',state.restricted?'只读分析，拒绝额外授权':'工作区可写，按次确认额外权限',!Picker.direct() && !Picker.anti() && supports('acpScoped')],
@@ -1415,7 +1415,7 @@ const Workbench = (() => {
   }
   function help() {
     const sections=[
-      ['引擎和模型','点顶部的引擎名称切换 Codex 和反重力。新对话沿用项目文件，原记录、草稿和待发消息留在原对话。反重力需单独登录 Google。点输入栏下的模型名，搜索名称或型号，再按需调整推理强度。可用选项由引擎提供。'],
+      ['引擎和模型','点顶部的引擎名称切换 Codex 和 Antigravity。新对话沿用项目文件，原记录、草稿和待发消息留在原对话。Antigravity 需单独登录 Google。点输入栏下的模型名，搜索名称或型号，再按需调整推理强度。可用选项由引擎提供。'],
       ['从项目开始','点首页的项目文件，进入文件夹后选择「在此新建对话」。终端和对话将共用这个目录。要查找正文或文件名，可在全部功能中选择「搜索项目」。'],
       ['查看提交','在已有 Git 仓库打开「代码改动」，可查工作区、提交历史和本地分支。点分支只查看记录。查看单次提交或某个文件的差异后，可以起草审查请求，检查后再发送。'],
       ['转移项目','从 ZIP 导入到新目录，或勾选文件保存为 ZIP。隐藏项、常见密钥、依赖目录及 .git 历史会跳过。导出的 ZIP 适合分享源码，不能用作完整备份。'],

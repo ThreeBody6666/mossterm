@@ -48,6 +48,27 @@ public final class QuotaQueryTest {
                 "Antigravity 模型比例解析正确");
         check(!agyParsed.toString().contains("secret@example.com"), "Antigravity 结果不包含邮箱");
 
+        // 3b. Antigravity 嵌套 quotaSummary.groups（真机空白卡片的回归）
+        String agyNested = "{\"email\":\"secret@example.com\",\"plan\":\"Pro\",\"available_credits\":42,"
+                + "\"quotaSummary\":{\"groups\":["
+                + "{\"groupName\":\"Claude\",\"remaining_percentage\":73,\"quota_reset_time\":\"1790000000\"},"
+                + "{\"groupName\":\"Gemini\",\"min_remaining_quota_percent\":55}]}}";
+        JSONObject nested = new JSONObject(QuotaQuery.parseAntigravityOutput(0, agyNested, ""));
+        check(nested.getBoolean("ok") && "antigravity".equals(nested.getString("engine")), "Antigravity 嵌套 JSON 解析 ok");
+        check(nested.getJSONArray("items").length() == 2
+                && "Claude".equals(nested.getJSONArray("items").getJSONObject(0).getString("label"))
+                && nested.getJSONArray("items").getJSONObject(0).getInt("remaining") == 73
+                && nested.getJSONArray("items").getJSONObject(0).has("resetAt")
+                && nested.getJSONArray("items").getJSONObject(1).getInt("remaining") == 55,
+                "quotaSummary.groups 递归提取 groupName/remaining_percentage/quota_reset_time");
+        check("Pro".equals(nested.getString("plan")) && nested.getString("credits").contains("42")
+                && !nested.toString().contains("secret@example.com"), "嵌套 JSON 的 plan/credits 递归提取且不泄邮箱");
+        String agyEmpty = "{\"email\":\"secret@example.com\",\"quotaSummary\":{\"groups\":[]}}";
+        JSONObject empty = new JSONObject(QuotaQuery.parseAntigravityOutput(0, agyEmpty, ""));
+        check(empty.getBoolean("ok") && empty.getJSONArray("items").length() == 0
+                && empty.getString("note").contains("Antigravity")
+                && !empty.toString().contains("secret@example.com"), "Antigravity 无细项时返回明确 note 不是空卡片");
+
         // 4. Antigravity 纯文本回退（脱敏过滤邮箱与 token）
         String agyText = "Account: secret@example.com\nBearer tok123\nGemini Pro: 90% remaining\nResets in 2h";
         JSONObject agyFallback = new JSONObject(QuotaQuery.parseAntigravityOutput(0, agyText, ""));

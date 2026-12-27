@@ -349,7 +349,7 @@ function renderSessions() {
     const date = new Date(item.updated);
     const when = item.updated ? (date.getMonth()+1) + ' 月 ' + date.getDate() + ' 日' : '';
     const detail = item.legacy ? '旧版仅保留标题' : current && state.busy ? '运行中' : item.draft ? '草稿' : current ? '当前对话' : when;
-    const project = (item.engine==='direct'?' · 纯聊天':item.engine==='antigravity'?' · 反重力':'')+
+    const project = (item.engine==='direct'?' · 纯聊天':item.engine==='antigravity'?' · Antigravity':'')+
       (item.channel?' · '+(Workbench.profile(item.channel)?.name || '已移除渠道'):'')+
       (item.channelModel?' · '+item.channelModel:'')+(item.restricted?' · 只读':'')+(item.folder?' · '+item.folder:'')+
       (item.engine!=='direct' && item.cwd && item.cwd !== appInfo.root ? ' · ' + String(item.cwd).split('/').pop() : '');
@@ -421,7 +421,7 @@ function engineStatus(phase, detail = '', options) {
   document.body.dataset.phase = phase;
   $('#engineStatus').textContent = labels[phase];
   $('#engineNotice').hidden = !detail;
-  $('#engineDetail').textContent = phase === 'auth' ? (state.channel ? '请检查当前渠道的密钥和权限' : Picker.anti()?'反重力需要单独登录 Google':'需要登录 Codex 才能继续对话') : detail;
+  $('#engineDetail').textContent = phase === 'auth' ? (state.channel ? '请检查当前渠道的密钥和权限' : Picker.anti()?'Antigravity 需要单独登录 Google':'需要登录 Codex 才能继续对话') : detail;
   $('#btnRetry').hidden = !['error','auth','stopped','setup'].includes(phase);
   const setup=Picker.hasDirect() && !Picker.direct() && (phase==='setup' || phase==='error' || (phase==='auth' && !Picker.anti()));
   $('#btnProviderSetup').hidden=!setup || (!!state.channel && (!Workbench.profile()?.unlocked || phase==='auth'));
@@ -440,7 +440,7 @@ function launchConnection({engine,cwd,channel,restricted,channelModel}, reset, r
   } else if (channel && channelModel && channelModel!==Workbench.profile(channel)?.model) {
     throw Error('此版本无法切换渠道模型。');
   } else if (engine==='antigravity' && (reset || resume)) {
-    if (channel || restricted || typeof Codex.acpEngine!=='function') throw Error('当前版本无法使用此反重力会话。');
+    if (channel || restricted || typeof Codex.acpEngine!=='function') throw Error('当前版本无法使用此 Antigravity 会话。');
     result=Codex.acpEngine(cwd,resume,'antigravity');
   }
   else if (restricted && (reset || resume)) result=Codex.acpScoped?.(cwd,resume,channel,true) || 'unsupported';
@@ -452,7 +452,7 @@ function launchConnection({engine,cwd,channel,restricted,channelModel}, reset, r
     if (reset) Codex.acpStop?.();
     result = Codex.acpStart();
   }
-  if (result === 'missing') throw Error('当前运行时未包含反重力，请检查安装包。');
+  if (result === 'missing') throw Error('当前运行时未包含 Antigravity，请检查安装包。');
   if (result === 'busy') throw Error('上一项任务仍在运行，请稍后重试。');
   if (result === 'locked') throw Error('需要重新输入此渠道的 API Key。');
   if (result === 'invalid') throw Error('无法打开此项目目录，请重新选择工作区。');
@@ -551,7 +551,7 @@ function renderQuota() {
   if (!show) return;
   const loading = quotaState.loading && quotaState.engine === eng;
   const data = quotaState.byEngine[eng];
-  $('#quotaTitle').textContent = Picker.anti() ? '反重力官方额度' : 'Codex 订阅额度';
+  $('#quotaTitle').textContent = Picker.anti() ? 'Antigravity 官方额度' : 'Codex 订阅额度';
   const planEl = $('#quotaPlan');
   planEl.hidden = !(data?.ok && data.plan);
   planEl.textContent = data?.plan || '';
@@ -625,11 +625,11 @@ function renderSettings() {
   $('#engName').textContent=$('#engineValue').textContent=Picker.label();
   const both=!Picker.direct() && hasBridge && typeof Codex.acpEngine==='function';
   $('#engOther').hidden=!both;
-  $('#engOther').textContent=Picker.anti()?'Codex':'反重力';
+  $('#engOther').textContent=Picker.anti()?'Codex':'Antigravity';
   $('#btnEngine').classList.toggle('has-pair',both);
-  $('#btnEngine').setAttribute('aria-label',(both?'切换 Codex 与反重力':'切换引擎')+'，当前为'+Picker.label()+(direct?'':'，工作区 '+state.cwd));
+  $('#btnEngine').setAttribute('aria-label',(both?'切换 Codex 与 Antigravity':'切换引擎')+'，当前为'+Picker.label()+(direct?'':'，工作区 '+state.cwd));
   $('#authTitle').textContent = hasBridge ? Picker.label()+' · ' + account : 'MossTerm';
-  $('#termLogin').textContent=Picker.anti()?'反重力登录':'设备码登录';
+  $('#termLogin').textContent=Picker.anti()?'Antigravity 登录':'设备码登录';
   $('#termBrowser').hidden=$('#termApiKey').hidden=Picker.anti();
   $('.account .mark').innerHTML=icon(Picker.direct()?'chat':Picker.anti()?'orbit':'run');
   $('#authDetail').textContent = !hasBridge ? '预览模式，无法连接本地引擎' :
@@ -990,8 +990,32 @@ function escalateToHttp(ph) {
   engineStatus('starting', '正在连接备用通道…', []);
   startHttp(prompt, ph);
 }
+let installDismissed = false;
+function updateInstallProgress(data) {
+  const overlay = $('#installOverlay');
+  if (!overlay) return;
+  const pct = Math.max(0, Math.min(100, Math.round(Number(data?.percent) || 0)));
+  const done = !!data?.done || pct >= 100;
+  $('#installPct').textContent = pct + '%';
+  $('#installStep').textContent = data?.step || (done ? 'Ubuntu 运行时已就绪' : '正在安装 Ubuntu 运行环境…');
+  const circ = 263.9;
+  $('#installArc').style.strokeDashoffset = String((circ * (1 - pct / 100)).toFixed(1));
+  $('#installBarFill').style.width = pct + '%';
+  $('#installDirect').hidden = !Picker.hasDirect();
+  if (done) {
+    setTimeout(() => { overlay.hidden = true; installDismissed = false; }, 320);
+  } else if (!installDismissed) {
+    overlay.hidden = false;
+  }
+}
+function hideInstallOverlay() {
+  const overlay = $('#installOverlay');
+  if (overlay) overlay.hidden = true;
+  installDismissed = false;
+}
 function handleAcpEvent(kind, text) {
   if (ACP.mode !== 'native') return;
+  if (kind === 'acp_install') return updateInstallProgress(json(text));
   if (kind === 'acp_permission') return requestApproval(json(text));
   if (kind === 'acp_permission_clear') return removeApproval(json(text).requestId);
   const m = state.acpMsg;
@@ -999,6 +1023,7 @@ function handleAcpEvent(kind, text) {
     engineStatus('starting', text);
     if (m?.pending && !state.stopping) { m.status = text; patchMsg(m); }
   } else if (kind === 'acp_ready') {
+    hideInstallOverlay();
     const info = nativeState();
     const capabilities = json(text);
     if (!matchesProject(info) || (capabilities.engine && capabilities.engine!==state.engine) ||
@@ -1021,6 +1046,7 @@ function handleAcpEvent(kind, text) {
   } else if (kind === 'acp_config_error') {
     finishConfig(text || '未能更改配置');
   } else if (['acp_auth','acp_error','acp_start_error','acp_runtime_error'].includes(kind)) {
+    hideInstallOverlay();
     const auth = kind === 'acp_auth';
     const info = nativeState();
     if (Picker.direct() && kind==='acp_error' && !info.closed && info.ready &&
@@ -1789,6 +1815,8 @@ function bindUI() {
   $('#btnTerm').onclick = $('#settingsTerm').onclick = () => openTerminal();
   $('#btnLogin').onclick = () => state.channel ? Workbench.go('channels') : Picker.signIn(ACP.auth==='logged_in');
   $('#btnQuota').onclick = queryOfficialQuota;
+  $('#installHide').onclick = () => { installDismissed = true; $('#installOverlay').hidden = true; };
+  $('#installDirect').onclick = () => { hideInstallOverlay(); Workbench.go('direct'); };
   $('#btnTermClear').onclick = () => { $('#tout').textContent = ''; };
   $('#termLogin').onclick = () => { if (Picker.anti())return Picker.signIn(); if ($('#tinp').value === LOGIN || $('#tinp').value === BROWSER_LOGIN) $('#tinp').value = ''; termExec(LOGIN); };
   $('#termBrowser').onclick = () => { if (Picker.anti())return; if ($('#tinp').value === LOGIN || $('#tinp').value === BROWSER_LOGIN) $('#tinp').value = ''; termExec(BROWSER_LOGIN); };

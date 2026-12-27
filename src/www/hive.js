@@ -20,7 +20,7 @@ const Hive = (() => {
       board: [],
       seats: [
         { seatId: 'codex', engine: 'codex', label: 'Codex', role: 'writer', connectionId: '', cwd: state.cwd || '/root', worktree: '', state: 'idle', busy: false, activeMsg: null, turnId: '' },
-        { seatId: 'antigravity', engine: 'antigravity', label: '反重力', role: 'reviewer', connectionId: '', cwd: state.cwd || '/root', worktree: '', state: 'idle', busy: false, activeMsg: null, turnId: '' },
+        { seatId: 'antigravity', engine: 'antigravity', label: 'Antigravity', role: 'reviewer', connectionId: '', cwd: state.cwd || '/root', worktree: '', state: 'idle', busy: false, activeMsg: null, turnId: '' },
       ],
       messages: [],
     };
@@ -113,21 +113,21 @@ const Hive = (() => {
       setChair('codex');
       room.board = [
         { id: 't1', title: 'Codex 实现改动并跑测试', owner: 'Codex', status: 'todo' },
-        { id: 't2', title: '反重力只读审查 git diff', owner: '反重力', status: 'todo' },
+        { id: 't2', title: 'Antigravity 只读审查 git diff', owner: 'Antigravity', status: 'todo' },
         { id: 't3', title: '修复审查意见并复测', owner: 'Codex', status: 'todo' },
       ];
       syncBoard();
-      pushSystem('已启用「写手 + 只读审稿闭环」：Codex 改码，反重力自动审查 diff（最多 ' + room.maxHops + ' 跳 / ' + room.maxRounds + ' 轮）。');
+      pushSystem('已启用「写手 + 只读审稿闭环」：Codex 改码，Antigravity 自动审查 diff（最多 ' + room.maxHops + ' 跳 / ' + room.maxRounds + ' 轮）。');
     } else if (kind === 'pk') {
       pkMode = true;
       autoReview = false;
       setChair('user');
-      pushSystem('已启用「双人背靠背 PK」：下条消息将同时发给 Codex 和反重力独立作答，支持一键采纳。');
+      pushSystem('已启用「双人背靠背 PK」：下条消息将同时发给 Codex 和 Antigravity 独立作答，支持一键采纳。');
     } else if (kind === 'free') {
       pkMode = false;
       autoReview = false;
       setChair('user');
-      pushSystem('已切换为「我当老板」模式：用 @Codex、@反重力 或 @全员 自由分工。');
+      pushSystem('已切换为「我当老板」模式：用 @Codex、@Antigravity 或 @全员 自由分工。');
     }
     renderAll();
   }
@@ -142,7 +142,7 @@ const Hive = (() => {
       } catch (_) {}
     }
     room.chair = next;
-    const names = { user: '我指挥', codex: 'Codex 带队', antigravity: '反重力带队' };
+    const names = { user: '我指挥', codex: 'Codex 带队', antigravity: 'Antigravity 带队' };
     pushSystem('指挥权已切换为：' + (names[next] || next));
     renderAll();
   }
@@ -193,7 +193,7 @@ const Hive = (() => {
 
   function addTask(title) {
     if (!room || !title.trim()) return;
-    room.board.push({ id: 't' + (++seq), title: title.trim().slice(0, 80), owner: room.chair === 'antigravity' ? '反重力' : 'Codex', status: 'todo' });
+    room.board.push({ id: 't' + (++seq), title: title.trim().slice(0, 80), owner: room.chair === 'antigravity' ? 'Antigravity' : 'Codex', status: 'todo' });
     syncBoard();
     renderBoard();
   }
@@ -352,7 +352,7 @@ const Hive = (() => {
     if (seat.role === 'reviewer') {
       return `已只读复核当前方案：边界条件清晰、未越权修改文件。**审查通过**。`;
     }
-    return `已收到「${text.slice(0, 40)}」，已完成实现与本地自检。` + (autoReview ? ' @反重力 请只读复核改动。' : '');
+    return `已收到「${text.slice(0, 40)}」，已完成实现与本地自检。` + (autoReview ? ' @Antigravity 请只读复核改动。' : '');
   }
 
   function finishSeatTurn(seat) {
@@ -519,10 +519,10 @@ const Hive = (() => {
     if (!room.messages.length) {
       feed.innerHTML = `<div class="hive-empty">
         <h3>MossTerm 蜂巢协作室</h3>
-        <p>让 Codex 与反重力在同一个房间分工协作，你随时切换主帅或插话拍板。</p>
-        <button class="hive-preset" data-preset="review"><b>写手 + 只读审稿闭环</b><small>Codex 改代码跑测试，反重力只读审查 diff 挑刺，不通过自动打回重修</small></button>
-        <button class="hive-preset" data-preset="pk"><b>双人背靠背 PK</b><small>同一问题同时交给 Codex 和反重力独立给方案，对比后一键采纳</small></button>
-        <button class="hive-preset" data-preset="free"><b>我当老板 · 自由群聊</b><small>随时 @Codex、@反重力 或 @全员，支持随时插话改向</small></button>
+        <p>让 Codex 与 Antigravity 在同一个房间分工协作，你随时切换主帅或插话拍板。</p>
+        <button class="hive-preset" data-preset="review"><b>写手 + 只读审稿闭环</b><small>Codex 改代码跑测试，Antigravity 只读审查 diff 挑刺，不通过自动打回重修</small></button>
+        <button class="hive-preset" data-preset="pk"><b>双人背靠背 PK</b><small>同一问题同时交给 Codex 和 Antigravity 独立给方案，对比后一键采纳</small></button>
+        <button class="hive-preset" data-preset="free"><b>我当老板 · 自由群聊</b><small>随时 @Codex、@Antigravity 或 @全员，支持随时插话改向</small></button>
       </div>`;
       return;
     }
