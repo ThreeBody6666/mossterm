@@ -1,112 +1,250 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
-<title>Codex Mobile</title>
-<link rel="stylesheet" href="app.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Codex Mobile</title>
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="workbench.css">
+  <link rel="stylesheet" href="picker.css">
 </head>
-<body data-engine="codex">
-
-<header class="top">
-  <button class="tb" id="btnDrawer" aria-label="打开会话列表">
-    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
-  </button>
-  <button class="engine" id="btnEngine" aria-label="切换引擎">
-    <span class="edot" aria-hidden="true"></span>
-    <span class="engine-label"><span class="ename" id="engName">Codex</span><span class="esub">Mobile</span></span>
-    <svg class="echev" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
-  </button>
-  <button class="tb" id="btnNew" aria-label="新对话">
-    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-  </button>
-</header>
-
-<main class="feed" id="feed">
-  <div class="hero" id="hero">
-    <div class="hero-meta">
-      <span class="status-dot" aria-hidden="true"></span>
-      <span>READY</span>
-      <span class="rule" aria-hidden="true"></span>
-      <span>WORKSPACE</span>
-      <span class="rule" aria-hidden="true"></span>
-      <span>LOCAL</span>
-    </div>
-
-    <h1>在工作区里，<br><em>直接动手。</em></h1>
-    <p class="sub">读文件、跑命令、改代码。Codex 在你的工作区里执行，过程会留在会话里。</p>
-
-    <div class="suggests" aria-label="快速开始">
-      <button class="sg" data-prompt="看看当前工作区有什么文件，简单说明结构">
-        <span class="sgi" aria-hidden="true">01</span>
-        <span class="sgcopy"><span class="sgt">浏览工作区</span><span class="sgd">看看现有文件与目录</span></span>
-        <svg class="sga" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
-      </button>
-      <button class="sg" data-prompt="解释一下这个项目的目录结构和主要模块">
-        <span class="sgi" aria-hidden="true">02</span>
-        <span class="sgcopy"><span class="sgt">读懂项目</span><span class="sgd">梳理结构与主要模块</span></span>
-        <svg class="sga" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
-      </button>
-      <button class="sg" data-prompt="跑一下测试，把失败的用例列出来">
-        <span class="sgi" aria-hidden="true">03</span>
-        <span class="sgcopy"><span class="sgt">运行测试</span><span class="sgd">执行并列出失败用例</span></span>
-        <svg class="sga" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
-      </button>
-      <button class="sg" data-prompt="帮我看下最近的改动，用 git diff 说明改了什么">
-        <span class="sgi" aria-hidden="true">04</span>
-        <span class="sgcopy"><span class="sgt">查看改动</span><span class="sgd">用 git diff 汇总近期变化</span></span>
-        <svg class="sga" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
-      </button>
-    </div>
-
-    <div class="hero-foot">
-      <span>MODEL</span><b>GPT-6.1 SOL</b>
-      <span class="dot" aria-hidden="true">·</span>
-      <span>REASONING</span><b>ULTRA</b>
-    </div>
-  </div>
-</main>
-
-<div class="composer" id="composer">
-  <div class="cwrap">
-    <span class="cps" aria-hidden="true">›</span>
-    <textarea id="inp" rows="1" aria-label="输入消息" placeholder="告诉 Codex 要做什么，或输入 / 查看命令"></textarea>
-    <button class="send" id="btnSend" aria-label="发送">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+<body>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <symbol id="i-menu" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-new" viewBox="0 0 24 24"><path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M18 3a2.12 2.12 0 0 1 3 3L11 16l-4 1 1-4z"/></symbol>
+    <symbol id="i-term" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="3.5"/><path d="m7 9 3 3-3 3m6 0h4"/></symbol>
+    <symbol id="i-run" viewBox="0 0 24 24"><path d="m5 4 9 8-9 8m9-1h7"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 19 19 5M7 5h12v12"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
+    <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 18V6a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10zM13 3v7h7M8 14h8M8 17h5"/></symbol>
+    <symbol id="i-diff" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M6 9v11m12-5v-5a4 4 0 0 0-4-4h-2.5m3-3-3 3 3 3"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5M17 7l5 5-5 5m-3-14-4 18"/></symbol>
+    <symbol id="i-test" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-6 9a2 2 0 0 0 2 3h12a2 2 0 0 0 2-3l-6-9V3M7 14h10"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L20 6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H6a3 3 0 0 0-3 3v7a2 2 0 0 0 2 2"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H9l-6 3V7a3 3 0 0 1 3-3Z"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><path stroke-width="3.4" d="M5 12h.1M12 12h.1M19 12h.1"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 6h6m5 0h5M4 18h11m4 0h1M4 12h1m4 0h11"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+    <symbol id="i-orbit" viewBox="0 0 24 24"><path d="M3 18C7 18 8 5 12 5s5 13 9 13M8 14.5q4-3 8 0"/><path d="M12 17v4m-2-2h4"/></symbol>
+    <symbol id="i-model" viewBox="0 0 24 24"><path d="M12 3 2.5 8 12 13l9.5-5L12 3Zm-9.5 9 9.5 5 9.5-5m-19 4 9.5 5 9.5-5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-13m-9 4v7m4-7v7"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+    <symbol id="i-queue" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h8m6-4v7m-3-3 3 3 3-3"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.6"/><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="5" r="2.6"/><path d="M6 8v8m12-8c0 7-12 2-12 8"/></symbol>
+    <symbol id="i-img" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-4-4-9 10"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4"/></symbol>
+    <symbol id="i-audio" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3Zm13-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M8 11H4v9a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9h-4m-4 4V3m-4 4 4-4 4 4"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+    <symbol id="i-quote" viewBox="0 0 24 24"><path d="M3 14q0-7 7-9v3q-3 1-3 5h3v6H3Zm11 0q0-7 7-9v3q-3 1-3 5h3v6h-7Z"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9m-9 4h4"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2 3 6 7 1-5 5 1.25 7L12 18l-6.25 3L7 14 2 9l7-1Z"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="m14 3 7 7-3 1-4 4-1 5-9-9 5-1 4-4Zm-5.5 12.5L3 21"/></symbol>
+    <symbol id="i-goal" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12h.1"/></symbol>
+    <symbol id="i-plan" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="17" rx="3"/><rect x="9" y="2" width="6" height="4" rx="1.5"/><path d="M8 11h8m-8 5h5"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c3 0-2-6 3-6h2a4 4 0 0 0 4-4c0-4-4-8-9-8Z"/><path stroke-width="2.8" d="M8 9h.1M12 7h.1M16 9h.1M7 14h.1"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 4v6h-6m6 0a8.5 8.5 0 1 0-.8 6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M9 4a6 6 0 0 0-3 5c0 5-2 6-2 8h16c0-2-2-3-2-8a6 6 0 0 0-3-5M9 4a3 3 0 0 1 6 0M10 20a2.6 2.6 0 0 0 4 0"/></symbol>
+  </defs>
+</svg>
+<div id="app">
+  <header class="top">
+    <button class="icon" id="btnDrawer" aria-label="会话记录" aria-controls="drawer" aria-expanded="false"><svg><use href="#i-menu"/></svg></button>
+    <button class="brand" id="btnEngine" aria-label="切换引擎" aria-haspopup="dialog" aria-controls="enginePicker">
+      <span class="brand-text"><span class="engine-pair"><span id="engName">Codex</span><span id="engOther" hidden></span></span><small id="projectTitle" hidden></small></span><svg><use href="#i-down"/></svg>
     </button>
+    <div class="spacer"></div>
+    <button class="icon" id="btnTools" aria-label="全部功能"><svg><use href="#i-grid"/></svg></button>
+    <button class="icon" id="btnTerm" aria-label="打开终端"><svg><use href="#i-term"/></svg></button>
+    <button class="icon" id="btnNew" aria-label="新对话"><svg><use href="#i-new"/></svg></button>
+  </header>
+  <div id="engineNotice" class="notice" hidden>
+    <span id="engineDetail" role="status"></span>
+    <button id="btnProviderSetup" hidden>模型渠道</button>
+    <button id="btnRetry" hidden>重试</button>
   </div>
-  <div class="cfoot"><span class="cnt" id="cnt"></span><span class="hint"><span class="kbd">ENTER</span> 发送 <span class="kbd">SHIFT</span> + <span class="kbd">ENTER</span> 换行</span></div>
+  <div id="historyNotice" class="notice" hidden><span id="historyDetail"></span><button id="btnContinue">新对话</button></div>
+  <div id="threadBar" class="thread-bar" hidden></div>
+  <main class="feed" id="feed" aria-label="对话内容">
+    <section class="hero" id="hero">
+      <img class="hero-art" alt="" src="studio.svg" width="276" height="158">
+      <img class="hero-art chat-art" alt="" src="chat.svg" width="276" height="158">
+      <h1 id="welcomeTitle">今天做点什么？</h1>
+      <div id="directIntro" hidden>
+        <button id="directModel"><svg><use href="#i-model"/></svg><span></span><svg><use href="#i-down"/></svg></button>
+        <p>只发送文字，不访问项目或执行命令</p>
+        <div class="suggests" aria-label="快速起草">
+          <button data-sample="帮我把下面的想法整理成清晰的行动清单，标明先后顺序。&#10;&#10;"><svg><use href="#i-plan"/></svg>整理想法<svg><use href="#i-arrow"/></svg></button>
+          <button data-sample="请用一个简单例子向我解释这个概念，再指出最容易误解的地方。&#10;&#10;"><svg><use href="#i-chat"/></svg>解释一个概念<svg><use href="#i-arrow"/></svg></button>
+          <button data-sample="帮我把下面的文字改得更简洁自然，保留原意和关键信息。&#10;&#10;"><svg><use href="#i-new"/></svg>润色一段话<svg><use href="#i-arrow"/></svg></button>
+        </div>
+      </div>
+      <button class="workspace" id="btnWorkspace" aria-label="切换项目"><svg><use href="#i-folder"/></svg><span id="workspaceName">切换项目</span><svg><use href="#i-down"/></svg></button>
+      <div class="launch-row" id="launchRow">
+        <button data-go="files"><svg><use href="#i-folder"/></svg>项目文件</button>
+        <button data-go="changes"><svg><use href="#i-diff"/></svg>代码改动</button>
+        <button data-go="features"><svg><use href="#i-grid"/></svg>全部功能</button>
+      </div>
+      <div class="suggests" id="suggests" aria-label="快速开始">
+        <button class="sg" data-prompt="帮我读懂当前项目，找出入口文件、模块关系和本地启动方式。先只读，不改文件。"><svg><use href="#i-code"/></svg><span>读懂这个项目</span><svg><use href="#i-arrow"/></svg></button>
+        <button class="sg" data-prompt="检查当前工作区已暂存和未暂存的 Git 改动，按影响列出潜在问题和对应文件。"><svg><use href="#i-diff"/></svg><span>检查代码改动</span><svg><use href="#i-arrow"/></svg></button>
+        <button class="sg" data-prompt="找到项目的测试命令，运行现有测试并定位失败原因。先给我结果，不要修改代码。"><svg><use href="#i-test"/></svg><span>运行测试并排查问题</span><svg><use href="#i-arrow"/></svg></button>
+      </div>
+    </section>
+  </main>
+  <div class="dock">
+    <button id="jump" class="icon" aria-label="回到最新消息" aria-hidden="true" tabindex="-1"><svg><use href="#i-up"/></svg></button>
+    <div id="commandList" role="listbox" aria-label="快捷指令" hidden></div>
+    <div id="queueBar" hidden></div>
+    <div class="composer" id="composer">
+      <div id="attachment" hidden></div>
+      <textarea id="inp" rows="1" maxlength="24000" aria-label="输入消息" enterkeyhint="send" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="给 Codex 发消息…"></textarea>
+      <div class="controls">
+        <button class="icon" id="btnAdd" aria-label="添加附件与工具"><svg><use href="#i-add"/></svg></button>
+        <button class="model" id="btnModel" aria-label="模型与推理强度" aria-controls="modelPicker" aria-haspopup="dialog"><span id="modelLabel">模型</span><svg><use href="#i-down"/></svg></button>
+        <button class="state" id="btnState" aria-label="引擎状态"><i class="dot"></i><span id="engineStatus" role="status">启动中</span></button>
+        <button class="icon" id="btnMic" aria-label="语音输入" hidden><svg><use href="#i-mic"/></svg></button>
+        <button class="send icon" id="btnSend" aria-label="发送" disabled><svg><use href="#i-up"/></svg></button>
+      </div>
+      <div id="nextActions" hidden><button id="btnInterrupt"><svg><use href="#i-stop"/></svg>中断后发送</button><button id="btnQueue"><svg><use href="#i-queue"/></svg>排队发送</button></div>
+    </div>
+  </div>
 </div>
-
-<div class="scrim" id="scrim"></div>
-<aside class="drawer" id="drawer">
-  <div class="dhead"><span>会话记录</span><button class="tb sm" id="btnCloseDrawer" aria-label="关闭会话列表"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  <button class="dnew" id="btnNew2"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> 新对话</button>
-  <div class="dlist" id="sessionList"></div>
-  <div class="dfoot">
-    <button class="dfitem" id="btnTerm"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M8 10l3 2-3 2M13 15h4"/></svg> 终端</button>
-    <button class="dfitem" id="btnAbout"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 8v.5"/></svg> 关于</button>
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer panel" id="drawer" role="dialog" aria-modal="true" aria-label="会话记录" hidden>
+  <div class="heading">
+    <button class="icon" id="btnCloseDrawer" aria-label="关闭会话记录"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+    <h2>会话记录</h2>
+    <button id="btnNew2"><svg><use href="#i-add"/></svg>新对话</button>
+  </div>
+  <label class="search"><svg><use href="#i-search"/></svg><input id="sessionSearch" type="search" aria-label="搜索标题、正文和项目" placeholder="搜索标题、正文和项目" autocomplete="off" enterkeyhint="search"></label>
+  <div class="tabs" id="sessionTabs" role="group" aria-label="按会话状态筛选"><button data-filter="all" class="on" aria-pressed="true">全部</button><button data-filter="stars" aria-pressed="false">收藏</button><button data-filter="drafts" aria-pressed="false">草稿</button><button data-filter="archive" aria-pressed="false">归档</button></div>
+  <div class="drawer-actions">
+    <button class="row" id="btnFolders"><svg><use href="#i-folder"/></svg><span>文件夹</span><svg><use href="#i-down"/></svg></button>
+    <button class="row" id="btnBatch" aria-label="批量整理对话"><svg><use href="#i-queue"/></svg>批量整理</button>
+  </div>
+  <div id="sessionList"></div>
+  <div class="drawer-footer">
+    <button class="row" id="btnFiles"><svg><use href="#i-folder"/></svg>工作区</button>
+    <button class="row" id="btnAbout"><svg><use href="#i-gear"/></svg>设置</button>
   </div>
 </aside>
-
-<div class="scrim" id="scrim2"></div>
-<div class="sheet" id="sheet">
-  <div class="grab"></div>
-  <h2>选择引擎</h2>
-  <p class="shsub">独立登录与模型，共用工作区和终端。</p>
-  <button class="opt" data-eng="codex"><span class="oic"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3"/></svg></span><span class="otxt"><b>Codex</b><i>codex-acp · 本地沙箱</i></span><svg class="ocheck" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></button>
-  <button class="opt" data-eng="antigravity"><span class="oic"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l8 15H4z"/></svg></span><span class="otxt"><b>反重力</b><i>Antigravity CLI · Google 登录</i></span><svg class="ocheck" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></button>
-  <button class="opt" data-eng="both"><span class="oic"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8h7v8H4zM13 8h7v8h-7z"/></svg></span><span class="otxt"><b>双引擎</b><i>Codex 优先，失败自动回退</i></span><svg class="ocheck" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></button>
-  <button class="done" id="btnSheetDone">完成</button>
-</div>
-
-<div class="termwrap" id="termwrap">
-  <div class="thead"><span class="ttitle">终端 / WORKSPACE</span><button class="tb sm" id="btnTermClose" aria-label="关闭终端"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  <div class="tout" id="tout"></div>
-  <div class="tin"><span class="tps">$</span><input id="tinp" aria-label="终端命令" autocomplete="off" spellcheck="false" placeholder="输入命令"></div>
-</div>
-
+<section id="modelPicker" class="sheet panel picker" role="dialog" aria-modal="true" aria-labelledby="modelHeading" hidden>
+  <div class="pick-head">
+    <h2 id="modelHeading">选择模型</h2>
+    <button id="pickerEngine" class="engine-link" aria-label="切换对话引擎"><span></span><svg><use href="#i-down"/></svg></button>
+    <button id="modelPrefs" class="icon" aria-label="会话设置"><svg><use href="#i-gear"/></svg></button>
+    <button id="modelClose" class="icon" aria-label="关闭模型选择"><svg><use href="#i-close"/></svg></button>
+  </div>
+  <div class="search" id="modelSearch"><svg><use href="#i-search"/></svg><input type="search" id="modelQuery" placeholder="搜索名称、型号或说明" aria-label="搜索模型" aria-controls="modelList" autocomplete="off" autocapitalize="off" spellcheck="false"><span id="modelCount" aria-live="polite" aria-atomic="true"></span><button id="pinnedOnly" aria-pressed="false" aria-label="只看收藏的模型" aria-controls="modelList" hidden><svg><use href="#i-star"/></svg>收藏</button></div>
+  <div id="modelList" role="group" aria-label="可用模型"></div>
+  <div id="pickerStatus" role="status"></div>
+  <div id="providerTools" hidden>
+    <button id="manageProvider"><svg><use href="#i-gear"/></svg><span>渠道详情</span></button>
+    <button id="refreshProvider"><svg><use href="#i-download"/></svg>拉取模型</button>
+    <button class="action" id="switchProviderModel" hidden>新建对话</button>
+  </div>
+  <div id="reasonBar" hidden><div class="reason-heading"><svg><use href="#i-gear"/></svg><span>推理强度</span></div><div id="reasonList" role="group" aria-label="推理强度"></div></div>
+</section>
+<section id="enginePicker" class="sheet panel picker" role="dialog" aria-modal="true" aria-labelledby="engineHeading" hidden>
+  <div class="pick-head"><h2 id="engineHeading">切换引擎</h2><button class="icon" id="engineClose" aria-label="关闭引擎选择"><svg><use href="#i-close"/></svg></button></div>
+  <div id="engineChoices">
+    <button data-engine="codex"><span class="engine-logo"><svg><use href="#i-run"/></svg></span><span><b>Codex</b><small id="codexSource">Codex 账号</small></span><svg class="selected-tick"><use href="#i-check"/></svg></button>
+    <button data-engine="antigravity"><span class="engine-logo"><svg><use href="#i-orbit"/></svg></span><span><b>反重力</b><small>Antigravity · Google 登录</small></span><svg class="selected-tick"><use href="#i-check"/></svg></button>
+    <button data-engine="direct" hidden><span class="engine-logo"><svg><use href="#i-chat"/></svg></span><span><b>纯聊天</b><small id="directSource">直连自定义模型商，仅发送文字</small></span><svg class="selected-tick"><use href="#i-check"/></svg></button>
+  </div>
+  <div id="engineHint" class="note" role="status"></div>
+  <button id="engineApply" class="action full" hidden></button>
+  <div class="engine-actions"><button id="engineChannels" hidden><svg><use href="#i-model"/></svg>模型渠道</button><button id="enginePrefs"><svg><use href="#i-gear"/></svg>会话设置</button></div>
+</section>
+<section class="sheet panel" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+  <div class="heading"><h2 id="sheetTitle">设置</h2><button class="icon" id="btnSheetDone" aria-label="关闭设置"><svg><use href="#i-close"/></svg></button></div>
+  <div class="sheet-body" id="settingsBody">
+    <div class="account"><span class="mark"><svg><use href="#i-run"/></svg></span><div><b id="authTitle">Codex</b><p id="authDetail"></p></div><button class="action" id="btnLogin">登录</button></div>
+    <button class="row" id="engineSelect"><svg><use href="#i-run"/></svg>对话引擎<span id="engineValue">Codex</span><svg><use href="#i-right"/></svg></button>
+    <button class="row" id="btnChannels" hidden><svg><use href="#i-model"/></svg>模型渠道<span id="activeChannel"></span><svg><use href="#i-right"/></svg></button>
+    <button class="row" id="btnRuntime" hidden><svg><use href="#i-run"/></svg>本机引擎<span id="runtimeSummary"></span><svg><use href="#i-right"/></svg></button>
+    <button class="row" id="btnScope" hidden><svg><use href="#i-gear"/></svg>运行权限<span id="scopeSummary"></span><svg><use href="#i-right"/></svg></button>
+    <button class="row" id="btnAlerts" hidden><svg><use href="#i-bell"/></svg>后台任务提醒<span id="alertSummary"></span><svg><use href="#i-right"/></svg></button>
+    <div id="configOptions">
+      <button class="row" id="modelSelect" aria-haspopup="dialog"><svg><use href="#i-model"/></svg>模型<span id="modelValue">—</span><svg><use href="#i-right"/></svg></button>
+      <button class="row" id="reasonSelect" aria-haspopup="dialog"><svg><use href="#i-gear"/></svg>推理强度<span id="reasoningValue">—</span><svg><use href="#i-right"/></svg></button>
+    </div>
+    <p id="configHint" class="note" role="status"></p>
+    <div class="meta" id="usageValue" hidden></div>
+    <button class="row" id="settingsWorkspace"><svg><use href="#i-folder"/></svg>切换项目<span id="settingsPath"></span><svg><use href="#i-right"/></svg></button>
+    <button class="row" id="settingsTerm"><svg><use href="#i-term"/></svg>终端<svg><use href="#i-right"/></svg></button>
+    <label class="row"><svg><use href="#i-gear"/></svg>外观<select id="theme" aria-label="外观"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+    <button class="row" id="btnPrefs"><svg><use href="#i-palette"/></svg>配色、字号和输入习惯<svg><use href="#i-right"/></svg></button>
+    <button class="row" id="settingsMore"><svg><use href="#i-grid"/></svg>全部功能<svg><use href="#i-right"/></svg></button>
+    <p id="version" class="note"></p>
+  </div>
+  <div id="sessionActions" hidden>
+    <label for="titleInput" class="note">会话名称</label><input id="titleInput" maxlength="80" autocomplete="off">
+    <button class="action" id="btnRename">保存名称</button>
+    <button class="row" id="btnPin"></button>
+    <button class="row" id="btnMoveChat"><svg><use href="#i-folder"/></svg>移到文件夹<span></span></button>
+    <button class="row" id="btnArchive"></button>
+    <button class="row" id="btnShareChat"><svg><use href="#i-share"/></svg>选择消息导出</button>
+    <button class="row danger" id="btnDelete"><svg><use href="#i-trash"/></svg>删除本地记录</button>
+    <p class="note" id="deleteDetail" hidden>只删除此应用中的聊天记录，工作区文件保持不变。再点一次确认。</p>
+  </div>
+</section>
+<section class="files panel" id="files" role="dialog" aria-modal="true" aria-label="工作区" hidden>
+  <div class="heading"><button class="icon" id="fileUp" aria-label="上一级"><svg><use href="#i-right"/></svg></button><h2 id="fileName">工作区</h2><button class="icon" id="fileClose" aria-label="关闭工作区"><svg><use href="#i-close"/></svg></button></div>
+  <div class="path" id="filePath"></div>
+  <div id="fileTools" class="file-tools" hidden></div>
+  <div class="search" id="fileFilter"><svg><use href="#i-search"/></svg><input id="fileSearch" type="search" placeholder="筛选当前目录" aria-label="筛选文件" autocomplete="off"></div>
+  <div id="fileList"></div><pre id="fileText" tabindex="0" hidden></pre>
+  <div class="file-actions">
+    <span id="fileHint" class="note" role="status"></span>
+    <button class="action" id="fileAttach" disabled>引用路径</button>
+    <button class="action" id="fileProject" hidden>在此新建对话</button>
+  </div>
+</section>
+<section class="sheet panel" id="actions" role="dialog" aria-modal="true" aria-labelledby="actionTitle" hidden>
+  <div class="heading"><h2 id="actionTitle"></h2><button class="icon" id="actionClose" aria-label="关闭操作"><svg><use href="#i-close"/></svg></button></div>
+  <div id="actionBody"></div>
+</section>
+<section class="panel work-panel" id="work" role="dialog" aria-modal="true" aria-labelledby="workTitle" hidden>
+  <div class="heading"><button class="icon" id="workBack" aria-label="返回"><svg><use href="#i-right"/></svg></button><h2 id="workTitle"></h2><button class="icon" id="workClose" aria-label="关闭"><svg><use href="#i-close"/></svg></button></div>
+  <div id="workHead"></div><div id="workBody"></div><div id="workFoot"></div>
+</section>
+<section class="termwrap panel" id="termwrap" role="dialog" aria-modal="true" aria-label="终端" hidden>
+  <div class="heading"><svg><use href="#i-term"/></svg><h2>终端</h2><button class="icon" id="btnTermClear" aria-label="清屏"><svg><use href="#i-trash"/></svg></button><button class="icon" id="btnTermClose" aria-label="关闭终端"><svg><use href="#i-close"/></svg></button></div>
+  <div class="termIntro">每条命令都在 <code id="termRoot">/root</code> 中独立执行。</div>
+  <div class="tout" id="tout" role="log"></div>
+  <div class="term-actions"><button id="termLogin">设备码登录</button><button id="termBrowser">浏览器登录</button><button id="termApiKey">API Key 登录</button><button id="termCheck">检查登录</button><button id="termReconnect">重新连接</button></div>
+  <div class="tin"><span>$</span><input id="tinp" aria-label="终端命令" enterkeyhint="go" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入命令"><button id="termRun" class="icon" aria-label="执行命令"><svg><use href="#i-up"/></svg></button></div>
+</section>
+<dialog id="permission" aria-labelledby="approvalHeading" aria-describedby="approvalDetail">
+  <h2 id="approvalHeading">允许这次操作？</h2>
+  <div id="approvalDetail">
+    <p id="approvalTitle"></p>
+    <pre id="approvalCommand" dir="ltr"></pre>
+  </div>
+  <p id="approvalNote" class="note"></p>
+  <div class="choices"><button id="btnDeny" autofocus>拒绝</button><button class="action" id="btnApprove" disabled>仅允许这次</button></div>
+</dialog>
+<div id="toast" role="status"></div>
+<script src="conversation.js"></script>
+<script src="workspace.js"></script>
+<script src="project.js"></script>
+<script src="workbench.js"></script>
+<script src="library.js"></script>
+<script src="picker.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

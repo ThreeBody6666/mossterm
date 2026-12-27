@@ -1,0 +1,20 @@
+{
+  "resourcesSha256": "ad00443d8926374686ab1e038335e6d3136352be4b5278444ab6157f097b1d3c",
+  "pngs": {
+    "foreground-108.png": "res/bB.png",
+    "foreground-162.png": "res/yi.png",
+    "foreground-216.png": "res/tP.png",
+    "foreground-324.png": "res/BM.png",
+    "foreground-432.png": "res/CH.png",
+    "square-48.png": "res/9w.png",
+    "square-72.png": "res/yn.png",
+    "square-96.png": "res/FS.png",
+    "square-144.png": "res/RJ.png",
+    "square-192.png": "res/o-.png",
+    "round-48.png": "res/zR.png",
+    "round-72.png": "res/8c.png",
+    "round-96.png": "res/wb.png",
+    "round-144.png": "res/fO.png",
+    "round-192.png": "res/Gc.png"
+  }
+}

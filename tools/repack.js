@@ -2,10 +2,11 @@
 /**
  * 重打包 Codex Mobile APK（不依赖 apktool / aapt2 反编译）。
  *
- * 做三件事：
- *  1. 二进制 AXML 补丁：versionName / versionCode
+ * 打包流程：
+ *  1. 二进制 AXML 补丁：versionName / versionCode，可选 --preview 独立测试包
  *  2. 替换 assets/www/*（含新增 acp-bridge.mjs）
  *  3. 替换 classes2.dex（CodexShellXX 独占该 dex，见 BUILD-REPORT.md）
+ *  4. --preview 在已核对的资源表上使用独立启动图标
  *
  * 其余条目按原始压缩方式逐字节复制，不重编码（避免动到 resources.arsc /
  * 已压缩的 rootfs），压缩方法保持 stored/deflate 原样，之后交给 zipalign。
@@ -15,11 +16,15 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 
-const [, , srcApk, outApk, wwwDir, newDex, versionName, versionCodeStr] = process.argv;
-if (!srcApk || !outApk || !wwwDir || !newDex) {
-  console.error('usage: node repack.js <src.apk> <out.apk> <wwwDir> <newClasses2.dex> [versionName] [versionCode]');
+const preview = process.argv.slice(2).includes('--preview');
+const args = process.argv.slice(2).filter(s => s !== '--preview');
+const [srcApk, outApk, wwwDir, newDex, versionName, versionCodeStr] = args;
+if (!srcApk || !outApk || !wwwDir || !newDex || args.length > 6 || args.some(s => s.startsWith('--'))) {
+  console.error('usage: node repack.js <src.apk> <out.apk> <wwwDir> <newClasses2.dex> [versionName] [versionCode] [--preview]');
   process.exit(2);
 }
+if (path.resolve(srcApk) === path.resolve(outApk)) throw new Error('请勿覆盖基础 APK');
+if (versionCodeStr && !/^[1-9]\d*$/.test(versionCodeStr)) throw new Error('versionCode 必须是正整数');
 
 /* ───────────────────────── zip 读取 ───────────────────────── */
 
@@ -161,7 +166,7 @@ function patchAxm(buf, versionName, versionCode) {
   if (buf.readUInt16LE(sp) !== RES_STRING_POOL_TYPE) throw new Error('no string pool');
   const spHeaderSize = buf.readUInt16LE(sp + 2);
   const spSize = buf.readUInt32LE(sp + 4);
-  const strCount = buf.readUInt32LE(sp + 8);
+  let strCount = buf.readUInt32LE(sp + 8);
   const styleCount = buf.readUInt32LE(sp + 12);
   const spFlags = buf.readUInt32LE(sp + 16);
   const stringsStart = buf.readUInt32LE(sp + 20);
@@ -204,6 +209,22 @@ function patchAxm(buf, versionName, versionCode) {
   for (let i = 0; i < strCount; i++) strings.push(decode(offsets[i]));
 
   const changes = [];
+  let previewLabel = -1;
+  if (preview) {
+    // 包名、权限与两个 provider 名称必须隔离。Activity、Service 等类仍由原 dex 加载。
+    const base = 'com.codexmobile.terminalapp';
+    const id = base + '.preview';
+    for (const suffix of ['', '.files', '.androidx-startup', '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION']) {
+      const old = base + suffix;
+      if (!strings.includes(old)) throw new Error('预览包缺少预期的标识符 ' + old);
+      for (let i = 0; i < strings.length; i++) if (strings[i] === old) strings[i] = id + suffix;
+    }
+    previewLabel = strings.push('Codex Preview') - 1;
+    strCount = strings.length;
+    changes.push('package -> ' + id);
+  } else if (strings.includes('com.codexmobile.terminalapp.preview')) {
+    throw new Error('请使用普通版 APK 作为基础包');
+  }
   if (versionName) {
     const idx = strings.indexOf('0.2.73');
     if (idx < 0) {
@@ -250,8 +271,10 @@ function patchAxm(buf, versionName, versionCode) {
   const out = Buffer.concat([head, spBuf, tail]);
   out.writeUInt32LE(out.length, 4);   // 修正外层 XML chunk size
 
-  // versionCode：在 manifest 起始元素的属性里就地改 32 位整数
-  if (versionCode) {
+  // 属性值中的字符串索引指向新池。仅改应用标签，保留各个服务自身的标签。
+  if (versionCode || preview) {
+    let labelSet = false;
+    let codeSet = false;
     const RES_XML_START_ELEMENT = 0x0102;
     let p = 8 + newSpSize;
     while (p + 8 <= out.length) {
@@ -263,6 +286,7 @@ function patchAxm(buf, versionName, versionCode) {
         // ResXMLTree_attrExt: ns(4) + name(4) + attributeStart(2) + attributeSize(2)
         //                     + attributeCount(2) + idIndex(2) + classIndex(2) + styleIndex(2)
         const ext = p + 16;
+        const tag = strings[out.readUInt32LE(ext + 4)];
         const attrStart = out.readUInt16LE(ext + 8);
         const attrSize = out.readUInt16LE(ext + 10);
         const attrCount = out.readUInt16LE(ext + 12);
@@ -270,16 +294,25 @@ function patchAxm(buf, versionName, versionCode) {
         for (let i = 0; i < attrCount; i++) {
           const nameIdx = out.readUInt32LE(ap + 4);
           const nm = strings[nameIdx];
-          if (nm === 'versionCode' || nm === 'versionCodeMajor') {
+          if (tag === 'manifest' && versionCode && nm === 'versionCode') {
             out.writeUInt32LE(versionCode, ap + 16);       // typedValue.data
+            codeSet = true;
             changes.push(`${nm} -> ${versionCode}`);
+          } else if (preview && tag === 'application' && nm === 'label') {
+            out.writeUInt32LE(previewLabel, ap + 8);      // rawValue
+            out.writeUInt8(0x03, ap + 15);               // TYPE_STRING
+            out.writeUInt32LE(previewLabel, ap + 16);
+            labelSet = true;
+            changes.push('label -> ' + strings[previewLabel]);
           }
           ap += attrSize;
         }
-        break;   // 只改 manifest 根元素
+        if (tag === 'application' || !preview) break;
       }
       p += sz;
     }
+    if (preview && !labelSet) throw new Error('未找到应用标签');
+    if (versionCode && !codeSet) throw new Error('未找到 versionCode');
   }
 
   return { buf: out, changes };
@@ -290,6 +323,8 @@ function patchAxm(buf, versionName, versionCode) {
 const src = fs.readFileSync(srcApk);
 const entries = readZip(src);
 console.log('entries:', entries.length);
+const runtime = entries.find(e => e.name === 'assets/runtime/rootfs-arm64.tar.xz');
+if (!runtime || runtime.method !== 0) throw new Error('必须提供未压缩存储的 rootfs-arm64.tar.xz');
 
 const replace = new Map();
 
@@ -308,7 +343,9 @@ const replace = new Map();
     const st = fs.statSync(path.join(wwwDir, f));
     return st.isFile();
   });
-  const want = new Set(['index.html', 'app.js', 'app.css', 'acp-bridge.mjs']);
+  const want = new Set(['index.html', 'app.js', 'app.css', 'acp-bridge.mjs',
+    'conversation.js', 'workspace.js', 'project.js', 'workbench.js', 'library.js', 'workbench.css', 'picker.js', 'picker.css', 'studio.svg', 'chat.svg']);
+  for (const f of want) if (!files.includes(f)) throw new Error('缺少网页资源 ' + f);
   for (const f of files) {
     if (!want.has(f)) continue;
     const data = fs.readFileSync(path.join(wwwDir, f));
@@ -326,6 +363,24 @@ const replace = new Map();
   if (!old) throw new Error('classes2.dex not found in source apk');
   replace.set('classes2.dex', { data, method: 8 });
   console.log('dex: classes2.dex', old.usize, '->', data.length);
+}
+
+// 4) Preview launcher. The base APK uses obfuscated resource paths. Only modify a known table.
+if (preview) {
+  const icons = require('../src/launcher/resources.json');
+  const table = entries.find(e => e.name === 'resources.arsc');
+  const content = table.method === 0 ? table.raw : zlib.inflateRawSync(table.raw);
+  if (require('node:crypto').createHash('sha256').update(content).digest('hex') === icons.resourcesSha256) {
+    for (const [file,name] of Object.entries(icons.pngs)) {
+      const entry = entries.find(e => e.name === name);
+      if (!entry) throw Error('缺少图标资源 ' + name);
+      const original = entry.method === 0 ? entry.raw : zlib.inflateRawSync(entry.raw);
+      const data = fs.readFileSync(path.resolve(__dirname,'../src/launcher',file));
+      if (!original.subarray(0,24).equals(data.subarray(0,24))) throw Error('图标格式或尺寸不符 ' + file);
+      replace.set(name, {data,method:entry.method});
+    }
+    console.log('preview launcher icons:',Object.keys(icons.pngs).length);
+  } else console.warn('底包资源表不同，保留原有启动图标');
 }
 
 // 组装

@@ -2,7 +2,7 @@
 
 把「只验证链路」推进到「真实对话可用」，并重新打包签名。
 
-- 产物：`F:\AI\codexmobile-work\out\CodexUI-0.3.1-signed.apk`
+- 产物：`<WORK_DIR>\out\CodexUI-0.3.1-signed.apk`
 - 大小：242,531,353 字节
 - SHA-256：`9abdf0e16f89161e0aba2e83beabda4304740ff9012c56ebfabc4dc700aae482`
 - 包名：`com.codexmobile.terminalapp`（未变）
@@ -182,7 +182,7 @@ lead 给的是「`title` 形如 `hook sessionStart`」。实测抓原始报文�
 ```json
 {"update":{"kind":"execute","sessionUpdate":"tool_call","status":"in_progress",
  "title":"hook userPromptSubmit",
- "toolCallId":"codex-hook-user-prompt-submit:0:C:\\Users\\Lenovo\\.codex\\hooks.json"}}
+ "toolCallId":"codex-hook-user-prompt-submit:0:<CODEX_HOME>\\hooks.json"}}
 ```
 
 但后续 `tool_call_update` 的那条 **`title` 字段直接没有**：
@@ -190,7 +190,7 @@ lead 给的是「`title` 形如 `hook sessionStart`」。实测抓原始报文�
 ```json
 {"update":{"content":[{"content":{"text":"status=completed","type":"content"},"type":"content"}],
  "sessionUpdate":"tool_call_update","status":"completed",
- "toolCallId":"codex-hook-user-prompt-submit:0:C:\\Users\\Lenovo\\.codex\\hooks.json"}}
+ "toolCallId":"codex-hook-user-prompt-submit:0:<CODEX_HOME>\\hooks.json"}}
 ```
 
 只按 `title` 过滤的话，`tool_call` 被挡掉了，`tool_call_update` 却会**新建一张空标题的卡片** —— 正好是「hook 噪音刷屏」这个症状。
@@ -385,7 +385,7 @@ codex-acp --message-streaming --sandbox=danger-full-access
 | 工具 | 路径 |
 |---|---|
 | javac | `javac 21.0.10`（PATH） |
-| android.jar | `C:\Users\Lenovo\AppData\Local\Android\Sdk\platforms\android-36\android.jar` |
+| android.jar | `<ANDROID_SDK>\platforms\android-36\android.jar` |
 | d8 | `…\build-tools\36.1.0\lib\d8.jar`（直接 `java -cp` 调，见下） |
 | zipalign | `…\build-tools\36.1.0\zipalign.exe` |
 | apksigner | `…\build-tools\36.1.0\apksigner.bat` |
@@ -413,7 +413,7 @@ $env:JAVA_HOME='C:\Program Files\Microsoft\jdk-21.0.10.7-hotspot'
 java -Xmx1024M -cp "$bt\lib\d8.jar" com.android.tools.r8.D8 --lib $aj --min-api 26 --output $out @files
 ```
 
-**坑 2：`F:\AI\tmp\apktool\apktool_2.9.3.jar` 是坏的。**
+**坑 2：`<APKTOOL_DIR>\apktool_2.9.3.jar` 是坏的。**
 
 3,522,112 字节，`PK\x03\x04` 头正常，但尾部**没有 EOCD**（`PK\x05\x06` 搜不到），`java -jar` / `jar tf` / `System.IO.Compression` 全部报 `zip END header not found`。真实 apktool 2.9.3 是 23 MB。
 
@@ -423,9 +423,9 @@ java -Xmx1024M -cp "$bt\lib\d8.jar" com.android.tools.r8.D8 --lib $aj --min-api 
 
 ```powershell
 $env:JAVA_HOME='C:\Program Files\Microsoft\jdk-21.0.10.7-hotspot'
-$bt = 'C:\Users\Lenovo\AppData\Local\Android\Sdk\build-tools\36.1.0'
-$aj = 'C:\Users\Lenovo\AppData\Local\Android\Sdk\platforms\android-36\android.jar'
-$work = 'F:\AI\codexmobile-work'
+$bt = '<ANDROID_SDK>\build-tools\36.1.0'
+$aj = '<ANDROID_SDK>\platforms\android-36\android.jar'
+$work = '<WORK_DIR>'
 
 # 1) 编译 Java
 Remove-Item "$work\classes" -Recurse -Force -ErrorAction SilentlyContinue
@@ -440,7 +440,7 @@ java -Xmx1024M -cp "$bt\lib\d8.jar" com.android.tools.r8.D8 --lib $aj --min-api 
 
 # 3) 重打包（替换 classes2.dex + assets/www，patch versionName/versionCode）
 node "$work\tools\repack.js" `
-  'F:\AI\codex-handoff\codex-handoff\artifacts\CodexUI-0.3.0-signed.apk' `
+  '<ARTIFACTS_DIR>\CodexUI-0.3.0-signed.apk' `
   "$work\out\CodexUI-0.3.1-unsigned.apk" `
   "$work\src\www" `
   "$work\dexout\classes.dex" `
@@ -462,10 +462,10 @@ node "$work\tools\repack.js" `
 & "$bt\aapt2.exe" dump badging "$work\out\CodexUI-0.3.1-signed.apk"
 ```
 
-keystore（一次，已生成在 `F:\AI\codexmobile-work\codexmobile.keystore`）：
+keystore（一次，已生成在 `<WORK_DIR>\codexmobile.keystore`）：
 
 ```powershell
-keytool -genkeypair -v -keystore F:\AI\codexmobile-work\codexmobile.keystore `
+keytool -genkeypair -v -keystore <WORK_DIR>\codexmobile.keystore `
   -alias codexmobile -keyalg RSA -keysize 2048 -validity 10000 `
   -storepass [REDACTED] -keypass [REDACTED] `
   -dname "CN=Codex Mobile, O=CodexMobile, C=CN"

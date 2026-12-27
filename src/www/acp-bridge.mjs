@@ -4,38 +4,24 @@
  *
  * 为什么需要它：Android 侧的一次性 `exec()` 走的是 proot `--kill-on-exit`，
  * 后台守护进程活不过一次命令。所以这个脚本由前端用 Codex.exec() **前台**拉起
- * （exec 会一直挂着读它的 stdout），在 proot 内常驻，对 WebView 暴露
- * http://127.0.0.1:17817。
- *
- * 只用 Node 内置模块，无第三方依赖。Node 18+。
- *
- * 环境变量：
- *   ACP_BRIDGE_PORT   默认 17817
- *   CODEX_ACP_BIN     默认 /root/.codex-mobile/bin/agy
- *   CODEX_ACP_ARGS    默认 "acp --message-streaming --dangerously-skip-permissions"
+ * 由 stdout 首行把随机端口和本进程的访问凭据交给原生启动者。每次启动独立，
+ * 同机多个版本不会共享会话。只使用 Node 18+ 内置模块。
  */
 
+import { randomBytes } from 'node:crypto';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
-import fs from 'node:fs';
 
 const HOST = '127.0.0.1';
-const PORT = Number(process.env.ACP_BRIDGE_PORT || 17817);
+const PORT = Number(process.env.ACP_BRIDGE_PORT || 0);
+const accessKey = randomBytes(24).toString('hex');
 
 const log = (...a) => { try { console.error('[acp-bridge]', ...a); } catch (_) {} };
 
-function pickBin() {
-  const env = process.env.CODEX_ACP_BIN;
-  if (env) return env;
-  if (fs.existsSync('/root/.codex-mobile/bin/agy')) return '/root/.codex-mobile/bin/agy';
-  return '/root/.codex-mobile/bin/codex-acp';
-}
-
-const BIN = pickBin();
+// This transport is only available for default Codex sessions. Never follow agy's global engine file.
+const BIN = process.env.CODEX_ACP_BIN || '/root/.codex-mobile/bin/codex-acp';
 const CWD = process.env.ACP_CWD || '/root';
-const ARGS = (process.env.CODEX_ACP_ARGS ||
-  (BIN.endsWith('/agy') ? 'acp --message-streaming --dangerously-skip-permissions'
-                        : '--message-streaming --sandbox=danger-full-access'))
+const ARGS = (process.env.CODEX_ACP_ARGS || '--message-streaming --sandbox=workspace-write')
   .split(/\s+/).filter(Boolean);
 
 let child = null;
@@ -43,6 +29,9 @@ let sessionId = '';
 let ready = false;
 let booting = null;
 let nextId = 1;
+let turn = null;  // one accepted prompt, including handshake time
+let auth = 'unknown';
+let authDetail = '';
 
 const pending = new Map();      // id -> {resolve, reject, timer}
 const subscribers = new Set();  // res
@@ -57,26 +46,35 @@ function broadcast(obj) {
 }
 
 /* ───────────── 子进程 ───────────── */
+function resetChild(reason) {
+  const old = child;
+  child = null;
+  ready = false;
+  sessionId = '';
+  stdoutBuf = '';
+  for (const p of pending.values()) {
+    clearTimeout(p.timer);
+    p.reject(reason);
+  }
+  pending.clear();
+  if (old && !old.killed && old.exitCode === null) old.kill();
+}
+
 function startChild() {
-  return new Promise((resolve, reject) => {
-    log('spawn', BIN, ARGS.join(' '));
-    const c = spawn(BIN, ARGS, { stdio: ['pipe', 'pipe', 'pipe'] });
-    child = c;
-    c.on('error', (e) => { log('spawn error', e.message); reject(e); });
-    c.stdout.setEncoding('utf8');
-    c.stdout.on('data', (d) => onStdout(d));
-    c.stderr.setEncoding('utf8');
-    c.stderr.on('data', (d) => log('stderr:', String(d).trimEnd()));
-    c.on('exit', (code, sig) => {
-      log('child exit', code, sig);
-      ready = false;
-      booting = null;
-      for (const [, p] of pending) { try { p.reject(new Error('codex-acp exited (code=' + code + ')')); } catch (_) {} }
-      pending.clear();
-      broadcast({ type: 'error', message: 'codex-acp 进程退出（code=' + code + '）' });
-    });
-    resolve(c);
-  });
+  const proc = spawn(BIN, ARGS, { stdio: ['pipe', 'pipe', 'pipe'] });
+  child = proc;
+  const fail = error => {
+    if (child !== proc) return;
+    const idle = ready && !turn;
+    resetChild(error);
+    if (idle) broadcast({ type:'error', message:'本地引擎已断开，请重新连接。' });
+  };
+  proc.once('error', fail);
+  proc.stdin.on('error', fail);
+  proc.stdout.setEncoding('utf8');
+  proc.stdout.on('data', d => { if (child === proc) onStdout(d); });
+  proc.stderr.resume();
+  proc.once('close', code => fail(new Error('codex-acp 进程退出（code=' + code + '）')));
 }
 
 function onStdout(chunk) {
@@ -87,7 +85,7 @@ function onStdout(chunk) {
     stdoutBuf = stdoutBuf.slice(i + 1);
     if (!line.trim()) continue;
     let msg;
-    try { msg = JSON.parse(line); } catch (_) { log('non-JSON:', line.slice(0, 200)); continue; }
+    try { msg = JSON.parse(line); } catch (_) { log('ignoring non-JSON output'); continue; }
     dispatch(msg);
   }
 }
@@ -96,7 +94,7 @@ function dispatch(msg) {
   const method = msg.method || '';
   if (method) {
     if (msg.id !== undefined && msg.id !== null) { handleAgentRequest(msg); return; }
-    if (method === 'session/update') {
+    if (method === 'session/update' && turn?.sent && !turn.cancelling && ready && msg.params?.sessionId === sessionId) {
       projectUpdate(msg.params || {});
     }
     return;
@@ -118,17 +116,10 @@ function errorText(err) {
 
 function handleAgentRequest(msg) {
   const method = msg.method;
-  const params = msg.params || {};
   const resp = { jsonrpc: '2.0', id: msg.id };
   if (method === 'session/request_permission') {
-    let pick = null;
-    const options = Array.isArray(params.options) ? params.options : [];
-    for (const o of options) if (o && o.kind === 'allow_always') { pick = o.optionId; break; }
-    if (!pick) for (const o of options) if (o && o.kind === 'allow_once') { pick = o.optionId; break; }
-    resp.result = pick
-      ? { outcome: { outcome: 'selected', optionId: pick } }
-      : { outcome: { outcome: 'cancelled' } };
-    log('permission', pick ? 'allow' : 'deny', (params.toolCall && params.toolCall.title) || '');
+    // 备用通道不能替用户授权。
+    resp.result = { outcome: { outcome: 'cancelled' } };
   } else {
     resp.error = { code: -32601, message: 'codex-mobile bridge 不支持: ' + method };
   }
@@ -203,7 +194,7 @@ function initializeParams() {
       terminal: false,
       auth: { terminal: false },
     },
-    clientInfo: { name: 'Codex Mobile', version: '0.3.1' },
+    clientInfo: { name: 'Codex Mobile', version: process.env.ACP_CLIENT_VERSION || 'unknown' },
   };
 }
 
@@ -211,42 +202,72 @@ async function boot() {
   if (ready) return;
   if (booting) return booting;
   booting = (async () => {
-    await startChild();
+    startChild();
     const init = await request('initialize', initializeParams(), 30000);
-    if (!init || Number(init.protocolVersion) < 1) {
+    if (!init || !(Number(init.protocolVersion) >= 1)) {
       throw new Error('ACP protocolVersion=' + (init && init.protocolVersion));
     }
     const created = await request('session/new', { cwd: CWD, mcpServers: [] }, 60000);
     if (!created || !created.sessionId) throw new Error('session/new 未返回 sessionId');
     sessionId = created.sessionId;
     ready = true;
-    log('ready session=' + sessionId);
-    broadcast({ type: 'ready', sessionId });
-  })().catch((e) => { booting = null; throw e; });
+    broadcast({ type: 'ready', sessionId, configOptions: created.configOptions });
+  })().finally(() => { booting = null; });
   return booting;
 }
 
-/* ───────────── prompt 队列 ───────────── */
-let promptChain = Promise.resolve();
-
-function enqueuePrompt(text) {
-  const run = async () => {
+/* The UI owns one active turn. Never queue a duplicate behind a slow startup. */
+async function runPrompt(text) {
+  const current = turn = { sent:false, cancelling:false, timer:null };
+  try {
     await boot();
+    if (turn !== current || current.cancelling) return;
+    if (!subscribers.size) throw new Error('事件流已关闭，未提交请求');
+    current.sent = true;
     const result = await request('session/prompt', {
-      sessionId,
-      prompt: [{ type: 'text', text }],
+      sessionId, prompt: [{ type: 'text', text }],
     }, 30 * 60 * 1000);
-    broadcast({ type: 'done', stopReason: result.stopReason || 'end_turn', usage: result.usage || null });
-  };
-  promptChain = promptChain.then(run, run).catch((e) => {
-    broadcast({ type: 'error', message: String(e && e.message ? e.message : e) });
-  });
-  return promptChain;
+    const stopReason = result.stopReason || 'end_turn';
+    if (stopReason !== 'cancelled') { auth = 'logged_in'; authDetail = ''; }
+    broadcast({ type: 'done', stopReason, usage: result.usage || null });
+  } catch (e) {
+    if (turn !== current) return;
+    const msg = String(e && e.message ? e.message : e);
+    if (/auth|login|log in|401|unauthorized|not logged/i.test(msg)) {
+      auth = 'logged_out';
+      authDetail = msg;
+    }
+    resetChild(e);
+    broadcast({ type: 'error', message: msg });
+  } finally {
+    clearTimeout(current.timer);
+    if (turn === current) turn = null;
+  }
+}
+
+function cancelPrompt() {
+  const current = turn;
+  if (!current) return false;
+  if (current.cancelling) return true;
+  current.cancelling = true;
+  if (!current.sent) {
+    // During boot there is no agent request to cancel. Let initialization finish for the next turn.
+    turn = null;
+    broadcast({ type:'done', stopReason:'cancelled' });
+    return true;
+  }
+  try {
+    child.stdin.write(JSON.stringify({ jsonrpc:'2.0', method:'session/cancel', params:{sessionId} }) + '\n');
+    current.timer = setTimeout(() => {
+      if (turn === current) resetChild(new Error('取消超时，已断开该会话，请检查执行结果。'));
+    }, 2500);
+  } catch (e) { resetChild(e); }
+  return true;
 }
 
 /* ───────────── HTTP ───────────── */
-function cors(res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+function cors(res, origin) {
+  res.setHeader('Access-Control-Allow-Origin', origin || 'null');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   res.setHeader('Cache-Control', 'no-store');
@@ -255,6 +276,7 @@ function cors(res) {
 function readBody(req) {
   return new Promise((resolve) => {
     let b = '';
+    req.setEncoding('utf8');
     req.on('data', (d) => { b += d; if (b.length > 2 * 1024 * 1024) req.destroy(); });
     req.on('end', () => resolve(b));
     req.on('error', () => resolve(''));
@@ -262,16 +284,36 @@ function readBody(req) {
 }
 
 const server = http.createServer(async (req, res) => {
-  cors(res);
-  const url = new URL(req.url, 'http://' + HOST);
-  const path = url.pathname;
-
+  const origin = req.headers.origin;
+  if (origin && origin !== 'null' && origin !== 'file://') {
+    res.writeHead(403); res.end(); return;
+  }
+  cors(res, origin);
+  const prefix = '/' + accessKey + '/';
+  if (!req.url.startsWith(prefix)) { res.writeHead(403); res.end(); return; }
+  const path = req.url.slice(prefix.length - 1);
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
 
   if (path === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    // bridge 字段用来区分「我们自己的桥」和端口被别的服务占了
-    res.end(JSON.stringify({ ok: true, bridge: 'codex-mobile', ready, sessionId, pid: process.pid }));
+    res.end(JSON.stringify({ ok: true, bridge: 'codex-mobile', ready }));
+    return;
+  }
+
+  if (path === '/state' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ busy:!!turn, auth, authDetail, ready, sessionId }));
+    return;
+  }
+
+  if (path === '/cancel' && req.method === 'POST') {
+    if (!cancelPrompt()) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('{"ok":false,"reason":"noop"}');
+      return;
+    }
+    res.writeHead(202, { 'Content-Type': 'application/json' });
+    res.end('{"ok":true}');
     return;
   }
 
@@ -285,7 +327,7 @@ const server = http.createServer(async (req, res) => {
     res.write('data: ' + JSON.stringify({ type: 'hello', ready, sessionId }) + '\n\n');
     subscribers.add(res);
     const hb = setInterval(() => { try { res.write(': ping\n\n'); } catch (_) {} }, 15000);
-    req.on('close', () => { clearInterval(hb); subscribers.delete(res); });
+    res.on('close', () => { clearInterval(hb); subscribers.delete(res); });
     return;
   }
 
@@ -294,18 +336,18 @@ const server = http.createServer(async (req, res) => {
     let text = '';
     try { text = (JSON.parse(body || '{}').text || '').trim(); } catch (_) {}
     if (!text) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end('{"error":"empty text"}'); return; }
+    if (!subscribers.size) { res.writeHead(409); res.end('no event stream'); return; }
+    if (turn) { res.writeHead(409); res.end('already running'); return; }
     const id = Date.now();
-    enqueuePrompt(text);
+    runPrompt(text);
     res.writeHead(202, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ id }));
     return;
   }
 
   if (path === '/stop' && req.method === 'POST') {
-    try { if (child) child.kill('SIGTERM'); } catch (_) {}
-    ready = false; sessionId = '';
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end('{"ok":true}');
+    res.end('{"ok":true}', shutdown);
     return;
   }
 
@@ -313,11 +355,18 @@ const server = http.createServer(async (req, res) => {
   res.end('{"error":"not found"}');
 });
 
+function shutdown() {
+  for (const res of subscribers) res.end();
+  subscribers.clear();
+  resetChild(new Error('本地桥已关闭'));
+  server.close();
+  process.exit(0);
+}
+
 server.listen(PORT, HOST, () => {
-  log('listening http://' + HOST + ':' + PORT + ' bin=' + BIN);
-  // 预热
-  boot().catch((e) => log('preheat failed:', e.message));
+  // 只走启动者的 stdout，不能写入日志。
+  console.log(JSON.stringify({ bridge: 'codex-mobile', port: server.address().port, accessKey }));
 });
 
-process.on('SIGTERM', () => { try { if (child) child.kill('SIGTERM'); } catch (_) {} process.exit(0); });
-process.on('SIGINT', () => { try { if (child) child.kill('SIGTERM'); } catch (_) {} process.exit(0); });
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);

@@ -1,468 +1,1008 @@
-/* ═══════════════════════════════════════════════════
-   Codex UI · 应用逻辑
-   原生侧通过 window.onNative(id, kind, text) 回推命令输出。
-
-   两条 ACP 通道：
-   1) 原生（首选）：CodexShellXX 的 acpStart/acpPrompt/acpStop，持久 codex-acp 子进程；
-   2) HTTP 降级：assets/www/acp-bridge.mjs 在 proot 内跑 Node，暴露
-      http://127.0.0.1:17817 的 /health /prompt /events(SSE) /stop。
-      只有在原生桥不存在或启动失败时才会启用。
-   ═══════════════════════════════════════════════════ */
-
-const $  = (s, r = document) => r.querySelector(s);
-const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-
-const ENGINE = {
-  codex:       { name: 'Codex',  ph: '给 Codex 发消息…' },
-  antigravity: { name: '反重力',  ph: '给反重力发消息…' },
-  both:        { name: '双引擎',  ph: '发给双引擎…' },
-};
-
-const state = {
-  engine: 'codex',
-  messages: [],          // {role, text, tool?, pending?, status?}
-  sessions: [],
-  busy: false,
-  job: null,             // 当前命令 id
-  acpMsg: null,          // 当前 ACP 流式消息
-  acpTools: {},          // toolCallId -> 消息对象
-};
-
+/* Codex Mobile. Keep local transcripts, native ACP context and live transport separate. */
+const $ = (s, parent = document) => parent.querySelector(s);
+const $$ = (s, parent = document) => [...parent.querySelectorAll(s)];
 const hasBridge = typeof Codex !== 'undefined';
-let acpReady = false;
-
-/* ACP 传输状态 */
-const ACP = {
-  mode: 'native',        // native | http | none
-  nativeBroken: false,
-  httpTried: false,
-  lastPrompt: '',
+function json(s) { try { return JSON.parse(s) || {}; } catch (_) { return {}; } }
+function nativeState() { try { return json(Codex.acpState()); } catch (_) { return {}; } }
+function localId() { return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2,12); }
+const appInfo = { root:'/root' };
+const ACP = { mode:'native', phase:'idle', status:'', queuedPrompt:null, options:[], auth:'unknown', configPending:false };
+const state = {
+  messages:[], sessions:[], id:'', sid:'', title:'', cwd:'/root', clipped:false,
+  refs:[], images:[], queue:[], goal:'', plan:false, origin:'', engine:'codex', channel:'', channelModel:'',folder:'',
+  busy:false, stopping:false, restricted:false, job:null, acpMsg:null, acpTools:Object.create(null),
+  resuming:false, readOnly:false, usage:null, historyLimit:12,
 };
+let store, files, panel = '', previousFocus, selectedId, toastT, draftT, checkpointT, cancelT, configT, httpBridge = null;
+let firstOpen=true;
+let conversationEpoch=0;
+let stickBottom = true;
+const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)');
+const preferences = {
+  getItem(key) { return hasBridge ? Codex.prefs(key,null) : null; },
+  setItem(key,value) { if (hasBridge) Codex.prefs(key,value); },
+  removeItem(key) { if (hasBridge) Codex.prefs(key,''); },
+};
+let storage = preferences;
+try { if (window.localStorage) storage = window.localStorage; } catch (_) {}
 
-const HTTP_BASE = 'http://127.0.0.1:17817';
-
-/* ─────────── 启动 ─────────── */
 function boot() {
-  bindUI();
-  loadEngine();
-  loadSessions();
-  autosize();
-  render();
   if (hasBridge) {
+    try { Object.assign(appInfo,json(Codex.info())); } catch (_) {}
     try {
-      const info = JSON.parse(Codex.info());
-      if (!info.runtime || !info.launcher) {
-        toast('运行时未就绪，命令可能无法执行');
-      }
-      if (typeof Codex.acpStart !== 'function') {
-        ACP.mode = 'http';     // 旧版 Java 桥：直接走 HTTP
-      } else {
-        // 预热：异步起 codex-acp，不阻塞 UI
-        try { Codex.acpStart(); } catch (_) {}
-      }
-    } catch (_) {}
+      if (typeof Codex.windowInsets==='function') window.onWindowEdges(json(Codex.windowInsets()));
+    } catch (_) { /* Older versions still use the viewport safe area. */ }
+    if (!appInfo.root || typeof appInfo.root !== 'string') appInfo.root = '/root';
   }
+  let theme = 'auto', legacy;
+  try { legacy = json(preferences.getItem('sessions')); } catch (_) {}
+  try { theme = storage.getItem('codex.theme') || theme; } catch (_) {}
+  applyTheme(theme);
+  selectProject(appInfo.root);
+  $('#version').textContent = 'Codex Mobile' + (appInfo.version ? ' · ' + appInfo.version : '') +
+    (appInfo.pkg?.endsWith('.preview') ? ' Preview' : '') + (appInfo.versionCode ? ' · vc' + appInfo.versionCode : '') +
+    (hasBridge ? (appInfo.nativeAbi?' · '+appInfo.nativeAbi:' · Ubuntu ARM64') : ' · 浏览器预览');
+  store = Conversations.open(storage,legacy,toast,id=>Workbench.profile(id)?.name);
+  state.sessions = store.items;
+  files = createBrowser();
+  Workbench.bind();
+  bindUI();
+  const info = nativeState();
+  const live = !info.closed && (info.busy || info.queued);
+  const liveId = live && typeof info.localId === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(info.localId) ? info.localId : '';
+  let saved = store.read(liveId || store.active);
+  // An activity can be recreated after session/new, but before the first acp_ready reaches the page.
+  // Never stop a live turn or attach its output to a different local transcript.
+  if (live && saved && ((info.cwd || appInfo.root) !== saved.cwd ||
+      (info.engine||'codex')!==saved.engine || (info.channel||'')!==saved.channel || !!info.restricted!==saved.restricted ||
+      !matchesChannelModel(info,saved) ||
+      (saved.sid && info.sessionId && saved.sid !== info.sessionId) ||
+      (!liveId && !(saved.sid && saved.sid === info.sessionId) && !(info.queued && saved.messages.some(m => m.interrupted))))) saved = null;
+  if (saved) restore(saved, info);
+  else {
+    const cwd = live ? info.cwd : store.cwd || info.cwd;
+    state.engine = (live?info.engine:store.engine) || 'codex';
+    state.channel = live ? info.channel||'' : store.channel;
+    state.channelModel = live ? info.channelModel||'' : store.channelModel||'';
+    state.restricted = live ? !!info.restricted : store.restricted;
+    if (cwd) selectProject(cwd);
+    if (live) {
+      if (liveId && !store.items.some(chat => chat.id === liveId)) state.id = liveId;
+      state.sid = info.sessionId || '';
+      const last = {role:'assistant', engine:state.engine, text:'', interrupted:true, turnId:info.turnId};
+      state.messages.push(last);
+      if (!recoverReply(info,last)) reattach(info);
+      else saveCurrent();
+    }
+    render(); warmUp({reset:!live && (!!info.localId || !matchesProject(info))});
+  }
+  firstOpen=false;autosize(); updateSendState();
 }
 
-/* ─────────── 引擎 ─────────── */
-function loadEngine() {
-  let e = 'codex';
-  if (hasBridge) { try { e = Codex.getEngine() || 'codex'; } catch (_) {} }
-  setEngine(e, false);
+function applyTheme(value) {
+  const choice = ['light','dark'].includes(value) ? value : 'auto';
+  $('#theme').value = choice;
+  const dark=typeof appInfo.systemDark==='boolean' ? appInfo.systemDark : systemDark?.matches;
+  document.documentElement.dataset.theme = choice === 'auto' ? (dark ? 'dark' : 'light') : choice;
+  syncChrome();
 }
-
-function setEngine(e, persist = true) {
-  if (!ENGINE[e]) e = 'codex';
-  state.engine = e;
-  document.body.dataset.engine = e;
-  $('#engName').textContent = ENGINE[e].name;
-  $('#inp').placeholder = ENGINE[e].ph;
-  $$('.opt').forEach(o => o.setAttribute('aria-selected', String(o.dataset.eng === e)));
-  if (persist && hasBridge) { try { Codex.setEngine(e); } catch (_) {} }
+// The Android view and its scrim extend under the system icons. Only interactive
+// content needs an inset. Use one source of pixels, even on WebViews with env().
+let windowEdges;
+function setEdgeMetrics() {
+  if (!windowEdges) return;
+  const scale=window.devicePixelRatio || 1;
+  const style=document.documentElement.style;
+  ['left','top','right','bottom'].forEach((side,i)=>{
+    style.setProperty('--edge-'+side,Math.ceil(windowEdges[i]/scale)+'px');
+  });
 }
-
-/* ─────────── 会话 ─────────── */
-function loadSessions() {
+window.onWindowEdges = edges => {
+  if (!Array.isArray(edges) || edges.length!==4 || !edges.every(v=>Number.isFinite(v) && v>=0)) return;
+  if (windowEdges && edges.every((v,i)=>v===windowEdges[i])) return;
+  windowEdges=edges.slice();
+  setEdgeMetrics();
+  if (window.__cmReady) {
+    resetDrawerDrag();
+    autosize();
+    if (stickBottom && state.messages.length) scrollBottom();
+  }
+};
+// These colors control icon contrast. The WebView paints both bar backgrounds,
+// including different shades along the same edge and the transition between them.
+function syncChrome() {
   if (!hasBridge) return;
   try {
-    const raw = Codex.prefs('sessions', null);
-    if (raw) state.sessions = JSON.parse(raw) || [];
-  } catch (_) { state.sessions = []; }
-}
-
-function saveSessions() {
-  if (!hasBridge) return;
-  try { Codex.prefs('sessions', JSON.stringify(state.sessions.slice(0, 40))); } catch (_) {}
-}
-
-/** 新对话：真正丢掉旧的 codex session，下次 acpStart 会重新 session/new。 */
-function newSession() {
-  if (state.messages.length) {
-    state.sessions.unshift({
-      id: Date.now(),
-      title: (state.messages[0]?.text || '新对话').slice(0, 26),
-    });
-    saveSessions();
-  }
-  if (hasBridge) {
-    if (typeof Codex.acpStop === 'function') {
-      try { Codex.acpStop(); } catch (_) {}
+    const dark=document.documentElement.dataset.theme==='dark';
+    if(typeof Codex.setChromeStyle!=='function') {Codex.setChromeTheme?.(dark);return;}
+    const paper=getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
+    const mix=(base,overlay,opacity)=>'#'+overlay.map((channel,i)=>Math.round(channel*opacity+
+      parseInt(base.slice(1+2*i,3+2*i),16)*(1-opacity)).toString(16).padStart(2,'0')).join('');
+    let top=paper,bottom=paper;
+    if(panel) {
+      const sheet=$('#'+panel).classList.contains('sheet'), wide=innerWidth>=760;
+      const shade=mix(paper,[8,30,26],87/255);
+      if (panel==='drawer' || (wide && (sheet || innerHeight>440))) top=bottom=shade;
+      else if(sheet)top=shade;
+      else if(panel==='termwrap') top=bottom=getComputedStyle($('#termwrap')).getPropertyValue('--paper').trim();
     }
-    if (ACP.mode === 'http') stopHttpBridge();
+    if ($('#permission').open) {
+      top=mix(top,[6,20,16],.54);bottom=mix(bottom,[6,20,16],.54);
+    }
+    Codex.setChromeStyle($('#theme').value==='auto'?'system':$('#theme').value,top,bottom);
+  } catch (_) { /* Older shells keep their default window colors. */ }
+}
+
+
+/* A saved conversation can be opened for reading even when its ACP session is gone. */
+function saveCurrent() {
+  clearTimeout(draftT); clearTimeout(checkpointT); checkpointT = null;
+  const draft = $('#inp').value;
+  if (draft.length>24000) {toast('草稿超过 24,000 个字符，未保存。请先缩短或复制内容');return false;}
+  if (!draft.trim() && !state.messages.length && !state.refs.length && !state.queue.length && !state.goal) {
+    if (state.id && store.items.find(s => s.id === state.id)?.draft && !store.remove(state.id))return false;
+    if (store.active && !store.activate(''))return false;
+    state.id = '';
+  } else {
+    if (!state.id) state.id = localId();
+    if (!store.save({ ...state, draft }))return false;
   }
-  state.messages = [];
-  state.busy = false;
-  state.job = null;
-  state.acpMsg = null;
-  state.acpTools = {};
-  acpReady = false;
-  ACP.nativeBroken = false;
-  ACP.httpTried = false;
-  ACP.mode = (hasBridge && typeof Codex.acpStart === 'function') ? 'native' : 'http';
-  ACP.lastPrompt = '';
-  render();
+  state.sessions = store.items;
+  return true;
+}
+function scheduleDraft() {
+  clearTimeout(draftT); draftT = setTimeout(saveCurrent,360);
+}
+function checkpoint() {
+  if (!checkpointT) checkpointT = setTimeout(saveCurrent,1800);
+}
+function resetChat() {
+  conversationEpoch++;
+  clearApprovals();
+  clearTimeout(cancelT); clearTimeout(configT); clearTimeout(checkpointT); clearTimeout(draftT);
+  checkpointT = null;
+  stopHttpBridge();
+  Object.assign(ACP, { mode:'native', status:'', queuedPrompt:null, options:[], configPending:false, images:false, auth:'unknown', connectionId:'' });
+  Object.assign(state, { messages:[], id:'', sid:'', title:'', folder:'', refs:[], images:[], queue:[], goal:'', plan:false, origin:'', clipped:false, busy:false,
+    stopping:false, job:null, acpMsg:null, acpTools:Object.create(null), resuming:false, readOnly:false, usage:null, historyLimit:12 });
+  $('#historyNotice').hidden = true;
+  $('#configHint').textContent = '';
+  $('#inp').value = '';
+  $('#attachment').hidden = true;
+  setJumpVisible(false);
+  stickBottom = true;
+  Workbench.reset();
+}
+function selectProject(cwd) {
+  state.cwd = cwd;
+  $('#workspaceName').textContent = '切换项目 · ' + cwd;
+  $('#settingsPath').textContent = cwd;
+  $('#termRoot').textContent = termJob?.cwd || cwd;
+  if(termDraftCwd && termDraftCwd!==cwd) {
+    if ($('#tinp').value)termDrafts.set(termDraftCwd,$('#tinp').value);
+    else termDrafts.delete(termDraftCwd);
+    $('#tinp').value=termDrafts.get(cwd)||'';
+  }
+  termDraftCwd=cwd;
+  $('#projectTitle').hidden = cwd === appInfo.root;
+  $('#projectTitle').textContent = cwd.split('/').pop();
+  $('#btnEngine').setAttribute('aria-label','切换引擎，当前为'+Picker.label()+'，工作区 '+cwd);
+  $('#btnWorkspace').setAttribute('aria-label','切换项目，当前目录 '+cwd);
+}
+function execInProject(cmd) {
+  if (state.cwd === appInfo.root) return Codex.exec(cmd);
+  if (typeof Codex.execIn !== 'function') throw Error('此版本无法在选定的项目中执行命令');
+  return Codex.execIn(cmd,state.cwd);
+}
+function newSession(cwd = state.cwd, channel = state.channel, restricted=state.restricted, engine=state.engine,
+    channelModel=channel ? (channel===state.channel && state.channelModel) ||
+      (hasBridge && typeof Codex.openChannel==='function' && Workbench.profile(channel)?.model) || '' : '') {
+  const changing=engine!==state.engine || channel!==state.channel || channelModel!==state.channelModel || restricted!==state.restricted;
+  if (changing && (!canSwitch() || state.resuming)) return false;
+  if (channel && hasBridge && typeof Codex.openChannel==='function' && !Workbench.profile(channel)?.unlocked) {
+    if (Workbench.profile(channel)) Workbench.channelDetail(channel,channelModel,engine);
+    else Workbench.go(engine==='direct'?'direct':'channels');
+    toast(Workbench.profile(channel)?'请先输入渠道密钥':'原渠道已移除，请选择可用渠道');
+    return false;
+  }
+  const keptDraft=changing && !!$('#inp').value.trim();
+  if (!saveCurrent() || !store.activate('',cwd,channel,restricted,engine,channelModel)) {
+    if(changing)toast('未能保存当前对话，已取消切换');
+    return false;
+  }
+  // The bridge can refuse the operation synchronously. Keep the original conversation and
+  // its exact unsent draft visible until the replacement is accepted, and launch only once.
+  let prepared;
+  if ((changing || channel) && hasBridge) {
+    try {
+      prepared=launchConnection({engine,cwd,channel,restricted,channelModel},true,'');
+    } catch(e) {
+      store.activate(state.id,state.cwd,state.channel,state.restricted,state.engine,state.channelModel);
+      toast(e.message || '引擎未能切换，已保留原对话');
+      return false;
+    }
+  }
+  resetChat();
+  state.engine=engine; state.channel=channel;state.channelModel=channelModel;
+  state.restricted=restricted;
+  selectProject(cwd);
+  closePanel(); render(); autosize(); warmUp({reset:true,prepared}); updateSendState();
+  if (keptDraft) toast('已新建对话，原草稿保留在原会话中');
+  return true;
+}
+function canSwitch() {
+  if (ACP.configPending) { toast('请等待本次设置完成'); return false; }
+  if (!state.busy) return true;
+  toast('请先停止当前任务，或等它完成'); return false;
+}
+function historyNotice(reason = '') {
+  state.readOnly = !!reason;
+  $('#historyDetail').textContent = reason || (state.clipped ? '仅展示最近的本地记录' : '');
+  $('#historyNotice').hidden = !reason && !state.clipped;
+  $('#btnContinue').hidden = !reason;
+  updateSendState();
+}
+// The native process may already have emitted part or all of a reply while no WebView existed.
+function recoverReply(info, m) {
+  if (!m?.interrupted || !m.turnId || m.turnId !== info.turnId || info.localId !== state.id || !info.connectionId) return false;
+  let snapshot;
+  try { snapshot = json(Codex.acpReply(info.connectionId,state.id,m.turnId)); } catch (_) { return false; }
+  if (snapshot.turnId !== m.turnId || typeof snapshot.text !== 'string') return false;
+  m.text = snapshot.text; m.boundary = !!snapshot.boundary; m.sequence = Number(snapshot.sequence) || 0;
+  if (snapshot.clipped) m.truncated = state.clipped = true;
+  if (!snapshot.stopReason) return false;
+  m.interrupted = false;
+  if (snapshot.stopReason === 'failed') {
+    m.error = snapshot.error || '本轮未完成';
+    m.auth = !!state.channel && /未授权|401|403/.test(m.error);
+  }
+  else if (snapshot.stopReason === 'cancelled') m.stopped = '已停止';
+  else if (!m.text) m.text = '本轮已结束，没有文本输出。';
+  return true;
+}
+function reattach(info) {
+  const last = state.messages[state.messages.length - 1];
+  if (last?.role === 'assistant' && last.interrupted && (!info.turnId || last.turnId === info.turnId)) state.acpMsg = last;
+  else { state.acpMsg = { role:'assistant', engine:state.engine, text:'' }; state.messages.push(state.acpMsg); }
+  if (info.turnId) state.acpMsg.turnId = info.turnId;
+  Object.assign(state.acpMsg,{ interrupted:false, pending:!state.acpMsg.text, streaming:true, status:'已接回运行中的任务…' });
+  state.busy = true;
+  if (info.cancelling) {
+    const active = state.acpMsg;
+    active.status = '正在停止…'; state.stopping = true;
+    cancelT = setTimeout(() => disconnectTurn(active),5000);
+  }
+}
+function restore(saved, info = {}) {
+  // If storage is full at startup, still show the saved transcript and reattach a live turn.
+  // Later, a failed switch must never clear the draft or restart the current engine.
+  if (!store.activate(saved.id,saved.cwd || appInfo.root,saved.channel || '',saved.restricted===true,saved.engine||'codex',saved.channelModel||'') && !firstOpen)return false;
+  resetChat();
+  state.engine=saved.engine||'codex';
+  selectProject(saved.cwd || appInfo.root);
+  Object.assign(state, { id:saved.id, sid:saved.sid, messages:saved.messages, title:saved.title,
+    clipped:saved.clipped, ...promptParts(saved), queue:saved.queue || [], origin:saved.origin || '', channel:saved.channel || '',folder:saved.folder||'',
+    channelModel:saved.channelModel||'', restricted:saved.restricted===true,historyLimit:contextLimit(saved.historyLimit) });
+  const meta = store.items.find(s => s.id === state.id);
+  if (meta?.draft) {
+    // A never-submitted draft has no provider history, even if warmup allocated an ID.
+    state.sid = '';
+    if (!meta.renamed) state.title = '';
+  }
+  $('#inp').value = saved.draft;
+  renderRef();
+  const sameProject = matchesProject(info);
+  const sameLocal = sameProject && !info.closed && !!info.localId && info.localId === state.id;
+  if (sameLocal && !state.sid && info.sessionId) state.sid = info.sessionId;
+  const match = !!state.sid && state.sid === info.sessionId && !info.closed && sameProject && (!info.localId || sameLocal);
+  const reconnect = (match && info.busy) || (sameLocal && (info.busy || info.queued)) ||
+    (sameProject && !info.localId && !state.sid && info.queued && state.messages.some(m => m.interrupted));
+  const completed = sameLocal && recoverReply(info,state.messages[state.messages.length - 1]);
+  if (reconnect && !completed) reattach(info);
+  state.messages.forEach(m => { if (m.tool?.status === 'run') m.tool.status = 'stopped'; });
+  render(); autosize(); historyNotice();
+  if (completed) saveCurrent();
+  if (!hasBridge || match || reconnect) warmUp();
+  else if (state.sid) warmUp({ resume:state.sid });
+  else if (state.messages.length) {
+    try { Codex.acpStop?.(); } catch (_) {}
+    engineStatus('idle'); historyNotice('当前仅有本地记录，无法恢复模型上下文。');
+  } else warmUp({ reset:true });
+  return true;
+}
+function switchChat(id, at = -1) {
+  if (id === state.id) { closePanel(); Workbench.locate(at); return; }
+  if (!canSwitch()) return;
+  const saved = store.read(id);
+  if (!saved) return toast('此记录仅保留了标题，没有对话正文');
+  if(!saveCurrent() || !restore(saved))return;
+  closePanel();
+  Workbench.locate(at);
+}
+let sessionTab = 'all';
+function selectTab(value) {
+  sessionTab = value;
+  $$('#sessionTabs button').forEach((b,i)=>{
+    const selected=b.dataset.filter===value;
+    b.classList.toggle('on',selected);
+    b.setAttribute('aria-pressed',String(selected));
+    if (selected) $('#sessionTabs').style.setProperty('--tab-offset',i*100+'%');
+  });
   renderSessions();
-  closeDrawer();
-  // 立刻重开一个干净的 codex-acp 会话（失败也不吵，下一条消息会再试）
-  if (hasBridge) {
-    if (typeof Codex.acpStart === 'function' && ACP.mode === 'native') {
-      try { Codex.acpStart(); } catch (_) {}
+}
+function renderSessions() {
+  const query = $('#sessionSearch').value.toLowerCase().trim();
+  const box = $('#sessionList');
+  const rows = store.search(query,sessionTab,ChatLibrary.filter(),state);
+  ChatLibrary.refresh(rows.length);
+  if (!rows.length) {
+    box.innerHTML = '<div class="dempty">' + (query ? '没有匹配的会话' : ({stars:'在消息下点星标即可收藏',archive:'暂无归档会话',drafts:'暂无草稿'})[sessionTab] || '还没有会话<br>发送消息后会保存在这里') + '</div>';
+    return;
+  }
+  box.innerHTML = rows.map(item => {
+    const current = state.id === item.id;
+    const date = new Date(item.updated);
+    const when = item.updated ? (date.getMonth()+1) + ' 月 ' + date.getDate() + ' 日' : '';
+    const detail = item.legacy ? '旧版仅保留标题' : current && state.busy ? '运行中' : item.draft ? '草稿' : current ? '当前对话' : when;
+    const project = (item.engine==='direct'?' · 纯聊天':item.engine==='antigravity'?' · 反重力':'')+
+      (item.channel?' · '+(Workbench.profile(item.channel)?.name || '已移除渠道'):'')+
+      (item.channelModel?' · '+item.channelModel:'')+(item.restricted?' · 只读':'')+(item.folder?' · '+item.folder:'')+
+      (item.engine!=='direct' && item.cwd && item.cwd !== appInfo.root ? ' · ' + String(item.cwd).split('/').pop() : '');
+    return `<div class="ditem ${current ? 'active' : ''}">
+      <button class="row" data-chat="${item.id}" data-at="${item.at}">${icon(item.pinned ? 'pin' : item.archived ? 'archive' : 'chat')}<span class="dtxt">${esc(item.title)}<small>${esc(item.excerpt || (detail + project + (item.stars ? ' · ★ ' + item.stars : '')))}</small></span></button>
+      <button class="icon" data-more="${item.id}" aria-label="管理会话">${icon('more')}</button></div>`;
+  }).join('');
+}
+function openDrawer() {
+  saveCurrent(); $('#sessionSearch').value = ''; selectTab('all'); showPanel('drawer');
+}
+function manageChat(id) {
+  const item = store.items.find(m => m.id === id);
+  if (!item) return;
+  selectedId = id;
+  $('#settingsBody').hidden = true; $('#sessionActions').hidden = false;
+  $('#sheetTitle').textContent = '管理会话';
+  $('#titleInput').value = item.title;
+  $('#deleteDetail').hidden = true;
+  $('#btnDelete').innerHTML = icon('trash') + '删除本地记录';
+  $('#btnShareChat').hidden = item.legacy || item.draft;
+  $('#btnMoveChat span').textContent = item.folder || '未分类';
+  $('#btnMoveChat').onclick = () => ChatLibrary.move([id]);
+  $('#btnShareChat').onclick = () => Workbench.share(id === state.id ? state : store.read(id));
+  for (const [key,sel,symbol,label] of [['pinned','#btnPin','pin',item.pinned ? '取消置顶':'置顶会话'],['archived','#btnArchive','archive',item.archived ? '移出归档':'归档会话']]) {
+    $(sel).innerHTML = icon(symbol) + label;
+    $(sel).onclick = () => {
+      if (key === 'archived' && id === state.id && !canSwitch()) return;
+      if (!store.flag(id,key,!item[key])) return toast('保存失败');
+      if (key === 'archived' && id === state.id && item.archived) newSession();
+      else { renderSessions(); showPanel('drawer'); }
+      toast('已' + label);
+    };
+  }
+  showPanel('sheet');
+}
+function deleteChat() {
+  if (selectedId === state.id && !canSwitch()) return;
+  if ($('#deleteDetail').hidden) {
+    $('#deleteDetail').hidden = false;
+    $('#btnDelete').innerHTML = icon('trash') + '确认删除'; return;
+  }
+  if (!store.remove(selectedId)) return toast('删除失败');
+  if (selectedId === state.id) {
+    resetChat(); render(); autosize(); warmUp({ reset:true });
+  }
+  state.sessions = store.items;
+  $('#sessionSearch').value = ''; renderSessions(); showPanel('drawer');
+}
+
+/* Connection, startup and configuration. The engine supplies the available choices. */
+function matchesChannelModel(info, chat) {
+  if (!chat.channel) return !info.channelModel;
+  const expected=chat.channelModel || Workbench.profile(chat.channel)?.model;
+  if (chat.engine!=='direct' && info.channelModel==null && (!hasBridge || typeof Codex.openChannel!=='function')) return true;
+  return !!expected && info.channelModel===expected;
+}
+function matchesProject(info) {
+  return (info.engine || 'codex')===state.engine && (info.cwd || appInfo.root)===state.cwd && (info.channel||'')===state.channel &&
+    !!info.restricted===state.restricted && matchesChannelModel(info,state);
+}
+function engineStatus(phase, detail = '', options) {
+  const labels = { setup:'待选择', starting:'启动中', ready:'就绪', error:'未连接', preview:'预览', idle:'待连接', auth:'待登录', stopped:'已停止' };
+  LocalEngine.record(labels[phase]);
+  ACP.phase = phase;
+  ACP.status = phase === 'starting' ? detail : '';
+  if (Array.isArray(options)) ACP.options = options;
+  if (phase === 'auth') ACP.auth = 'logged_out';
+  document.body.dataset.phase = phase;
+  $('#engineStatus').textContent = labels[phase];
+  $('#engineNotice').hidden = !detail;
+  $('#engineDetail').textContent = phase === 'auth' ? (state.channel ? '请检查当前渠道的密钥和权限' : Picker.anti()?'反重力需要单独登录 Google':'需要登录 Codex 才能继续对话') : detail;
+  $('#btnRetry').hidden = !['error','auth','stopped','setup'].includes(phase);
+  const setup=Picker.hasDirect() && !Picker.direct() && (phase==='setup' || phase==='error' || (phase==='auth' && !Picker.anti()));
+  $('#btnProviderSetup').hidden=!setup || (!!state.channel && (!Workbench.profile()?.unlocked || phase==='auth'));
+  $('#btnProviderSetup').textContent=phase==='auth'?'模型渠道':'纯聊天';
+  $('#btnRetry').textContent = phase==='setup' ? '启动编程' : phase==='stopped' ? '启动' : state.channel ? (Workbench.profile()?'查看渠道':'选择渠道') :
+    phase === 'auth' ? '去登录' : appInfo.runtimeIssue?'详情':'重试';
+  renderSettings(); updateSendState();
+}
+function launchConnection({engine,cwd,channel,restricted,channelModel}, reset, resume) {
+  let result;
+  if (engine==='direct' && (!channel || !channelModel || restricted || !Picker.hasDirect())) throw Error('此版本无法使用纯聊天。');
+  if (channel && (reset || resume) && typeof Codex.openChannel==='function') {
+    const saved=Workbench.profile(channel);
+    if (!saved) throw Error('原渠道已移除，保留本地对话。');
+    result=Codex.openChannel(cwd,resume,channel,channelModel || saved.model,restricted,engine);
+  } else if (channel && channelModel && channelModel!==Workbench.profile(channel)?.model) {
+    throw Error('此版本无法切换渠道模型。');
+  } else if (engine==='antigravity' && (reset || resume)) {
+    if (channel || restricted || typeof Codex.acpEngine!=='function') throw Error('当前版本无法使用此反重力会话。');
+    result=Codex.acpEngine(cwd,resume,'antigravity');
+  }
+  else if (restricted && (reset || resume)) result=Codex.acpScoped?.(cwd,resume,channel,true) || 'unsupported';
+  else if (channel && (reset || resume)) result = Codex.acpWithChannel?.(cwd,resume,channel) || 'unsupported';
+  else if (cwd !== appInfo.root && (reset || resume)) result = Codex.acpProject?.(cwd,resume) || 'unsupported';
+  else if (resume) result = Codex.acpResume?.(resume) || 'unsupported';
+  else if (reset && typeof Codex.acpNewSession === 'function') result = Codex.acpNewSession();
+  else {
+    if (reset) Codex.acpStop?.();
+    result = Codex.acpStart();
+  }
+  if (result === 'missing') throw Error('当前运行时未包含反重力，请检查安装包。');
+  if (result === 'busy') throw Error('上一项任务仍在运行，请稍后重试。');
+  if (result === 'locked') throw Error('需要重新输入此渠道的 API Key。');
+  if (result === 'invalid') throw Error('无法打开此项目目录，请重新选择工作区。');
+  if (result === 'unsupported') throw Error(appInfo.runtimeIssue || (resume ? '引擎不支持恢复此会话。' : '未找到 Ubuntu 运行时启动器。'));
+  if (result!=='ready' && result!=='starting') throw Error('没有收到引擎的启动确认。');
+  return result;
+}
+function warmUp({ reset=false, resume='', prepared, start=false } = {}) {
+  if (!hasBridge) return engineStatus('preview');
+  // On a fresh ARM64 installation, let the user choose text chat before the
+  // first local engine launch starts extracting Ubuntu. Never block a live turn.
+  if (!start && !prepared && !resume && (firstOpen || ACP.phase==='setup') &&
+      !state.busy && !state.channel && state.engine==='codex' && !state.restricted &&
+      state.cwd===appInfo.root && !state.messages.length && !state.sid && Picker.hasDirect() &&
+      appInfo.launcher===true && appInfo.ubuntu===false && !appInfo.runtimeIssue && LocalEngine.askBeforeInstall()) {
+    const prior=nativeState();
+    if (!prior.ready && !prior.starting && !prior.queued && !prior.busy && !prior.connectionId) {
+      state.readOnly=true;
+      return engineStatus('setup','纯聊天只需模型渠道。首次编程需解压 Ubuntu，预留约 1.25 GB。');
     }
   }
-  $('#inp').focus();
-}
-
-/* ─────────── 渲染 ─────────── */
-function render() {
-  const feed = $('#feed');
-  const hero = $('#hero');
-  const empty = state.messages.length === 0;
-  hero.classList.toggle('hide', !empty);
-
-  $$('.msg', feed).forEach(n => n.remove());
-  for (const m of state.messages) feed.appendChild(messageNode(m));
-  scrollBottom();
-}
-
-/** 只更新一条消息的 DOM，避免每个 chunk 都全量重建（长对话会卡）。 */
-function patchMsg(m) {
-  const idx = state.messages.indexOf(m);
-  if (idx < 0) return;
-  const node = $$('.msg', $('#feed'))[idx];
-  if (!node) { render(); return; }
-  const body = node.querySelector('.mbody');
-  if (body) body.innerHTML = msgBodyHTML(m);
-  if (m.tool) {
-    const h = node.querySelector('.tool-h');
-    if (h) h.onclick = () => h.parentElement.classList.toggle('open');
+  if (firstOpen && !Picker.direct() && !state.busy && typeof Codex.acpStopIdle==='function' && !LocalEngine.autoStart()) {
+    const prior=nativeState();
+    if (!prior.busy && !prior.queued && !(prior.ready && matchesProject(prior) && !resume && !reset)) return LocalEngine.stopped();
   }
-  scrollBottom();
+  state.resuming = !!resume;
+  if (typeof Codex.acpStart !== 'function') {
+    if (Picker.anti() || state.channel || state.restricted) {state.resuming=false;state.readOnly=true;return engineStatus('error','所选权限或渠道需要原生引擎');}
+    ACP.mode = 'http'; state.resuming = false;
+    if (resume) historyNotice('备用连接不支持恢复旧会话。');
+    return engineStatus('idle');
+  }
+  ACP.mode = 'native';
+  ACP.connectionId = '';
+  try {
+    if (!reset && !resume) {
+      const prior = nativeState();
+      if (!matchesProject(prior) || ((Picker.anti() || state.channel || state.restricted) && prior.closed)) reset=true;
+    }
+    if (reset || resume) { ACP.options=[]; ACP.images=false; }
+    engineStatus('starting', resume ? '正在恢复会话…' : '');
+    const result=prepared || launchConnection(state,reset,resume);
+    const info = nativeState();
+    if (!matchesProject(info)) throw Error('当前引擎、工作区、权限或渠道已更改，未发送消息。');
+    ACP.connectionId=info.connectionId || '';
+    if (info.auth && info.auth !== 'unknown') ACP.auth = info.auth;
+    if (result === 'ready') {
+      if (Picker.direct()) {
+        state.sid=info.sessionId || state.sid;
+        state.resuming=false;
+        historyNotice();
+      }
+      return engineStatus('ready');
+    }
+    if (info.status) engineStatus('starting', info.status);
+  } catch (e) {
+    state.resuming = false;
+    if (state.channel && (!Workbench.profile()?.unlocked || Picker.direct())) {
+      $('#historyNotice').hidden=true;
+      state.readOnly=true;
+    } else if (resume) historyNotice('恢复失败，已保留本地记录。');
+    else state.readOnly = true;
+    engineStatus('error', e.message || String(e));
+  }
+}
+function reconnect() {
+  if (state.busy || state.resuming) return toast('请等待当前任务结束');
+  stopHttpBridge();
+  if (state.sid && state.messages.length) warmUp({resume:state.sid});
+  else if (state.messages.some(m => m.role === 'assistant' && !m.error && !m.tool && m.text)) historyNotice('当前会话没有可恢复的上下文。');
+  else warmUp({reset:true,start:true});
+}
+function modelValue(id) {
+  if (state.channel) return id==='model' ? state.channelModel || Workbench.profile()?.model || '自定义模型' : '';
+  return Picker.option(id)?.currentValue || '';
+}
+function renderSettings() {
+  const canSet = Picker.canSet();
+  const direct=Picker.direct();
+  document.body.classList.toggle('direct-chat',direct);
+  $('#welcomeTitle').textContent=direct?'想聊点什么？':'今天做点什么？';
+  $('#directIntro').hidden=!direct;
+  if (direct) $('#directModel span').textContent=modelValue('model');
+  $('#projectTitle').hidden=direct || state.cwd===appInfo.root;
+  for (const id of ['#launchRow','#suggests','#btnWorkspace','#settingsWorkspace','#settingsTerm','#btnFiles']) $(id).hidden=direct;
+  $('#btnTerm').hidden=direct && !termJob;
+  const account = ACP.auth === 'logged_in' ? '已登录' : ACP.auth === 'logged_out' ? '待登录' : '登录状态未知';
+  $('#engName').textContent=$('#engineValue').textContent=Picker.label();
+  const both=!Picker.direct() && hasBridge && typeof Codex.acpEngine==='function';
+  $('#engOther').hidden=!both;
+  $('#engOther').textContent=Picker.anti()?'Codex':'反重力';
+  $('#btnEngine').classList.toggle('has-pair',both);
+  $('#btnEngine').setAttribute('aria-label',(both?'切换 Codex 与反重力':'切换引擎')+'，当前为'+Picker.label()+(direct?'':'，工作区 '+state.cwd));
+  $('#authTitle').textContent = hasBridge ? Picker.label()+' · ' + account : 'Codex Mobile';
+  $('#termLogin').textContent=Picker.anti()?'反重力登录':'设备码登录';
+  $('#termBrowser').hidden=$('#termApiKey').hidden=Picker.anti();
+  $('.account .mark').innerHTML=icon(Picker.direct()?'chat':Picker.anti()?'orbit':'run');
+  $('#authDetail').textContent = !hasBridge ? '预览模式，无法连接本地引擎' :
+    (ACP.mode === 'http' ? '备用连接' : '原生连接') + ' · ' + $('#engineStatus').textContent;
+  $('#btnLogin').hidden = !hasBridge;
+  $('#btnLogin').textContent = ACP.auth === 'logged_in' ? '检查' : '登录';
+  const displayModel=Picker.title('model') || '模型';
+  $('#modelLabel').textContent = displayModel;
+  $('#modelLabel').title=modelValue('model');
+  $('#btnModel').setAttribute('aria-label',(state.channel?'选择渠道模型，':'模型与推理强度，')+displayModel);
+  $('#btnChannels').hidden=Picker.anti() || !(hasBridge && typeof Codex.channelList==='function');
+  $('#btnRuntime').hidden=!(hasBridge && typeof Codex.acpStopIdle==='function');
+  $('#btnScope').hidden=Picker.direct() || Picker.anti() || !(hasBridge && typeof Codex.acpScoped==='function');
+  $('#runtimeSummary').textContent=$('#engineStatus').textContent;
+  $('#scopeSummary').textContent=state.restricted?'只读分析':'工作区可写';
+  $('#activeChannel').textContent=state.channel ? Workbench.profile()?.name || '已移除':'Codex 默认';
+  $('#configOptions').hidden=!!state.channel && !Workbench.profile();
+  $('#modelValue').textContent=Picker.title('model')||'查看模型';
+  $('#reasoningValue').textContent=Picker.title('reasoning_effort')||'未设置';
+  $('#reasonSelect').hidden=!!state.channel || !Picker.choices('reasoning_effort').length;
+  if (!ACP.configPending) $('#configHint').textContent = state.busy ? '本轮结束后可调整配置' :
+    !canSet || !ACP.options.length ? '模型设置需要原生引擎就绪' : '';
+  $('#usageValue').hidden = !state.usage;
+  if (state.usage) $('#usageValue').textContent = '上下文用量 ' + state.usage.used.toLocaleString() + ' / ' + state.usage.size.toLocaleString() + ' tokens';
+  if (direct) {
+    const {turns,length,limited}=directContext(state.messages,state.historyLimit);
+    $('#usageValue').hidden=false;
+    $('#usageValue').textContent=state.historyLimit?'下次附带 '+turns.length+' 轮问答 · '+length.toLocaleString()+' / 48,000 字符'+
+      (limited || state.clipped?'，已省略较早内容':''):'下次只发送当前消息';
+  }
+  if (state.channel) {
+    const profile=Workbench.profile();
+    $('#authTitle').textContent=profile?.name || '渠道已移除';
+    $('#authDetail').textContent=profile?modelValue('model'):'此对话保留在本地';
+    $('#btnLogin').textContent='管理';
+    $('#configHint').textContent=profile?.base || '';
+  }
+  Picker.refresh();
+}
+function setConfig(id, value) {
+  if (!Picker.canSet() || !value || value === modelValue(id)) return;
+  try {
+    const actualId=Picker.option(id)?.id;
+    ACP.configPending = {id,value};
+    if (!actualId || (typeof Codex.acpConfigure==='function' ? Codex.acpConfigure(ACP.connectionId,actualId,value) : Codex.acpSetConfig(actualId,value)) !== 'sent') throw Error('引擎暂时不可用');
+    if (!ACP.configPending) return;
+    $('#configHint').textContent = '正在更改…';
+    renderSettings(); updateSendState();
+    configT = setTimeout(() => finishConfig('设置超时，请检查当前配置'), 18000);
+  } catch (e) { finishConfig(e.message); }
+}
+function finishConfig(error, options) {
+  const request=ACP.configPending;
+  clearTimeout(configT); ACP.configPending = false;
+  if (Array.isArray(options)) ACP.options = options;
+  if (!error && request && modelValue(request.id)!==request.value) error='引擎未确认这次更改，请重新选择';
+  renderSettings(); updateSendState();
+  Picker.complete(error);
+  if (error) { $('#configHint').textContent = error; if(panel!=='modelPicker')toast('未能应用设置'); }
+  else if(panel!=='modelPicker') toast('已更新会话设置');
+}
+function openSettings() {
+  Workbench.alertSummary();
+  $('#settingsBody').hidden = false; $('#sessionActions').hidden = true;
+  $('#sheetTitle').textContent = '会话设置';
+  renderSettings(); showPanel('sheet');
 }
 
+/* Message rendering. Update only the active row at most once per frame. */
+const messageNodes = new WeakMap();
+let scrollQueued = false;
+function setJumpVisible(show) {
+  const j = $('#jump');
+  j.classList.toggle('show', !!show);
+  j.setAttribute('aria-hidden', String(!show));
+  j.tabIndex = show ? 0 : -1;
+}
+function scrollBottom(force = false) {
+  if (force) { stickBottom = true; setJumpVisible(false); }
+  if (!stickBottom || scrollQueued) return;
+  scrollQueued = true;
+  requestAnimationFrame(() => {
+    scrollQueued = false;
+    if (stickBottom) { const feed = $('#feed'); feed.scrollTop = feed.scrollHeight; }
+  });
+}
+function toolHTML(t) {
+  const label = { run:'运行中', ok:'完成', bad:'失败', stopped:'已停止' }[t.status] || '已结束';
+  const detail = t.archived ? '本地记录只保留工具的执行状态。' :
+    (t.cmd && t.cmd !== t.name ? `<div class="tool-cmd">${esc(t.cmd)}</div>` : '') + esc(t.output || '暂无输出');
+  return `<div class="tool"><button class="tool-h" data-action="tool" aria-expanded="${!!t.open}">
+    ${icon('term')}<span class="tool-nm">${esc(t.name)}</span><span class="tool-st ${esc(t.status)}">${label}</span>${icon('down')}
+    </button>${t.open ? '<div class="tool-b">' + detail + '</div>' : ''}</div>`;
+}
 function msgBodyHTML(m) {
   if (m.tool) return toolHTML(m.tool);
-  if (m.pending) return (m.status ? `<div class="mstat">${esc(m.status)}</div>` : '') + dotsHTML();
-  return md(m.text);
+  const user = m.role === 'user';
+  let content = user ? Workbench.messageExtras(m) + esc(m.text) : md(m.text);
+  if (m.error) content += `<div class="failure">${esc(m.error)}${m.auth ? '<button data-action="login">'+(state.channel?'查看渠道':'去登录')+'</button>' : ''}</div>`;
+  if (m.stopped || m.interrupted) content += `<p class="interrupted">${esc(m.stopped || '上次连接中断，本地回复可能不完整')}</p>`;
+  if (m.pending) content += `<div class="mstat">${esc(m.status || '正在思考…')}</div>`;
+  return content;
 }
-
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, c => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
-  ));
-}
-
-/** 极轻量 markdown：代码块、行内代码、粗体、列表、段落 */
-function md(s) {
-  const blocks = [];
-  let t = String(s ?? '').replace(/```(\w*)\n?([\s\S]*?)```/g, (_, lang, code) => {
-    blocks.push(`<pre><code>${esc(code.replace(/\n$/, ''))}</code></pre>`);
-    return `\u0000B${blocks.length - 1}\u0000`;
-  });
-
-  t = esc(t);
-  t = t.replace(/`([^`\n]+)`/g, '<code>$1</code>');
-  t = t.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
-
-  const lines = t.split('\n');
-  let out = '', list = null;
-  for (const ln of lines) {
-    const ul = ln.match(/^\s*[-*]\s+(.*)$/);
-    const ol = ln.match(/^\s*\d+\.\s+(.*)$/);
-    if (ul || ol) {
-      const tag = ul ? 'ul' : 'ol';
-      if (list !== tag) { if (list) out += `</${list}>`; out += `<${tag}>`; list = tag; }
-      out += `<li>${(ul || ol)[1]}</li>`;
-      continue;
-    }
-    if (list) { out += `</${list}>`; list = null; }
-    out += ln + '\n';
+function messageHTML(m) {
+  const user = m.role === 'user';
+  const head = m.tool || user ? '' : `<div class="mhead"><span class="mark">${icon(Picker.direct()?'chat':Picker.anti()?'orbit':'run')}</span>${Picker.label()}<span class="stamp">${esc(m.model || '')}</span></div>`;
+  let actions = '';
+  if (!m.tool && !m.pending && !m.streaming) {
+    if (m.text) actions += `<button data-action="copy" aria-label="复制消息">${icon('copy')}</button>`;
+    if (user) actions += `<button data-action="edit" aria-label="编辑后再发">${icon('new')}</button>`;
+    if (m.text) actions += Workbench.messageActions(m);
+    if (!user && (m.error || m.stopped || m.interrupted)) actions += '<button data-action="restore">重新编辑问题</button>';
   }
-  if (list) out += `</${list}>`;
-
-  out = out.split(/\n{2,}/).map(p =>
-    /^<(ul|ol|pre|h[1-6]|\u0000)/.test(p.trim()) || !p.trim() ? p : `<p>${p.replace(/\n/g, '<br>')}</p>`
-  ).join('');
-
-  out = out.replace(/\u0000B(\d+)\u0000/g, (_, i) => blocks[+i]);
-  return out;
+  return head + `<div class="mbody">${msgBodyHTML(m)}</div>` + (actions ? `<div class="macts">${actions}</div>` : '');
 }
-
 function messageNode(m) {
-  const d = document.createElement('div');
-  d.className = `msg ${m.role}`;
-
-  const isUser = m.role === 'user';
-  const who = isUser ? '你' : ENGINE[state.engine].name;
-  const ava = isUser ? '你' : (state.engine === 'antigravity' ? 'A' : state.engine === 'both' ? '⇄' : 'C');
-
-  d.innerHTML = `
-    <div class="mhead"><span class="mava">${esc(ava)}</span>${esc(who)}</div>
-    <div class="mbody">${msgBodyHTML(m)}</div>
-  `;
-  if (m.tool) {
-    const h = $('.tool-h', d);
-    if (h) h.onclick = () => h.parentElement.classList.toggle('open');
+  const node = document.createElement('article');
+  node.className = 'msg ' + (m.tool ? 'activity' : m.role);
+  node.innerHTML = messageHTML(m);
+  node.onclick = ev => {
+    const button = ev.target.closest('[data-action]');
+    if (!button) return;
+    switch (button.dataset.action) {
+      case 'code': copyText(button.closest('.code').querySelector('code').textContent); break;
+      case 'copy': copyText(m.text); break;
+      case 'edit': editPrompt(m); break;
+      case 'restore': {
+        const user = state.messages.slice(0,state.messages.indexOf(m)).reverse().find(item => item.role === 'user');
+        if (user) editPrompt(user);
+        break;
+      }
+      case 'tool': m.tool.open = !m.tool.open; patchMsg(m, false); break;
+      case 'login': state.channel ? Workbench.channelDetail(state.channel) : Picker.signIn(); break;
+      default: Workbench.messageAction(button.dataset.action,m,button);
+    }
+  };
+  messageNodes.set(m, node);
+  return node;
+}
+function render() {
+  const feed = $('#feed');
+  $('#hero').hidden = !!state.messages.length;
+  $$('.step-group',feed).forEach(el => el.remove());
+  $$('.msg',feed).forEach(el => el.remove());
+  for (const m of state.messages) feed.appendChild(messageNode(m));
+  Workbench.foldSteps();
+  if (state.messages.length) scrollBottom(true);
+  else feed.scrollTop = 0;
+}
+const scheduled = new WeakSet(), renderedAt = new WeakMap(), deferredRender = new WeakMap();
+function patchMsg(m, follow = true) {
+  // Long streams should leave room for touch input. Always flush a completed turn immediately.
+  if (!m.streaming && deferredRender.has(m)) {
+    clearTimeout(deferredRender.get(m));
+    deferredRender.delete(m);
   }
-  return d;
+  if (scheduled.has(m)) return;
+  if (m.streaming && m.text?.length>8000 && renderedAt.has(m)) {
+    const remaining=(m.text.length>40000?220:100)-(Date.now()-renderedAt.get(m));
+    if (remaining>0) {
+      if (!deferredRender.has(m)) deferredRender.set(m,setTimeout(()=>{
+        deferredRender.delete(m);
+        patchMsg(m,follow);
+      },remaining));
+      return;
+    }
+  }
+  scheduled.add(m);
+  requestAnimationFrame(() => {
+    scheduled.delete(m);
+    const node = messageNodes.get(m);
+    if (!node || !state.messages.includes(m)) return;
+    const prev = $('.tool-b', node);
+    const pos = prev?.scrollTop;
+    const scrollers='.table-scroll,.code pre';
+    const offsets=m.tool?[]:$$(scrollers,node).map(el=>el.scrollLeft);
+    node.innerHTML = messageHTML(m);
+    renderedAt.set(m,Date.now());
+    if (offsets.some(Boolean)) $$(scrollers,node).forEach((el,i)=>{if(offsets[i])el.scrollLeft=offsets[i];});
+    if (pos) { const next = $('.tool-b',node); if (next) next.scrollTop = pos; }
+    if (follow) scrollBottom();
+  });
 }
-
-function dotsHTML() {
-  return '<span class="dots"><i></i><i></i><i></i></span>';
+async function copyText(value) {
+  try { await navigator.clipboard.writeText(value); toast('已复制'); return; } catch (_) {}
+  const area = document.createElement('textarea');
+  area.value = value; area.readOnly = true; area.style.cssText = 'position:fixed;top:0;left:-200vw;opacity:0';
+  document.body.appendChild(area); area.select(); area.setSelectionRange(0, value.length);
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (_) {}
+  area.remove(); toast(ok ? '已复制' : '请长按文本复制');
 }
-
-function toolHTML(t) {
-  const st = t.status === 'run' ? 'run' : t.status === 'ok' ? 'ok' : 'bad';
-  const label = { run: '运行中', ok: '完成', bad: '失败' }[st];
-  const out = t.output || '';
-  return `
-    <div class="tool ${t.open ? 'open' : ''}">
-      <div class="tool-h">
-        <span class="tool-ic">
-          <svg viewBox="0 0 24 24"><path d="M8 10l4 3-4 3M13 16h4"/></svg>
-        </span>
-        <span class="tool-nm">${esc(t.name || 'exec')}</span>
-        <span class="tool-st ${st}">${label}</span>
-      </div>
-      <div class="tool-b"><div class="tool-cmd">$ ${esc(t.cmd || '')}</div>${esc(out)}</div>
-    </div>`;
+function editPrompt(m) {
+  const inp = $('#inp');
+  if (inp.value.trim() && inp.value.trim() !== m.text.trim()) return toast('请先处理输入框中的草稿');
+  const {refs,images} = promptParts(m);
+  if (refs.length && state.refs.length && JSON.stringify(state.refs) !== JSON.stringify(refs)) return toast('请先移除当前引用');
+  if (refs.length) { state.refs = refs; state.images = images; renderRef(); }
+  inp.value = m.text;
+  autosize(); updateSendState(); scheduleDraft(); inp.focus();
 }
-
-function scrollBottom() {
-  const f = $('#feed');
-  requestAnimationFrame(() => { f.scrollTop = f.scrollHeight; });
+function renderRef() {
+  Workbench.renderRefs();
 }
+function attach(path) { return Workbench.attach(path); }
 
-/* ─────────── 发送 ─────────── */
-function send(text) {
-  text = (text ?? '').trim();
-  if (!text || state.busy) return;
-
-  state.messages.push({ role: 'user', text });
-  $('#inp').value = '';
-  autosize();
-  updateSendState();
-  render();
-
-  callEngine(text);
-}
-
-/** 把输入交给引擎：Codex 走 ACP；其他引擎保留 shell 通道。 */
-function callEngine(prompt) {
-  state.busy = true;
-  state.acpTools = {};
-
-  const ph = { role: 'assistant', text: '', pending: true, status: '' };
-  state.messages.push(ph);
-  state.acpMsg = ph;
-  render();
-
+/* Chat transport. Only a prompt still waiting for the initial handshake may fall back. */
+function send(text, queued = null) {
+  text = (text ?? '').trim() || attachmentPrompt(queued || state);
+  if (!text || state.busy || state.resuming || state.readOnly || ACP.configPending) return;
+  if (queued && state.queue[0] !== queued) return;
+  const user = { role:'user', text, ...promptParts(queued || state) };
+  if (Picker.direct() && (user.refs.length || !state.sid || !Picker.hasDirect())) {
+    toast(user.refs.length?'纯聊天只发送文字，请先移除附件':'纯聊天未就绪，请重新连接'); return;
+  }
+  if ((Picker.anti() || state.channel || state.restricted) && (ACP.mode !== 'native' || !hasBridge || typeof Codex.acpPromptFor !== 'function')) {
+    state.readOnly=true; engineStatus('error','所选权限或渠道需要原生引擎，消息未发送。'); return;
+  }
+  if (user.images.length && !(hasBridge && ACP.mode === 'native' && ACP.phase === 'ready' && ACP.images && typeof Codex.acpPromptImages === 'function')) {
+    toast('当前引擎无法接收图片，请等待就绪或改为引用路径'); return;
+  }
+  let connectionId;
+  if (hasBridge && ACP.mode === 'native') {
+    const info = nativeState();
+    connectionId = info.connectionId;
+    if ((ACP.connectionId && connectionId!==ACP.connectionId) || !matchesProject(info) || (state.sid && info.sessionId && state.sid !== info.sessionId) ||
+        (info.localId && info.localId !== state.id) || (typeof Codex.acpPromptFor === 'function' && !connectionId && !info.closed)) {
+      state.readOnly = true;
+      engineStatus('error','工作区或会话已变更，消息未发送。请先重新连接。');
+      saveCurrent(); return;
+    }
+    if (info.busy || info.queued) return toast('已有任务正在运行，已保留输入内容');
+    if (info.closed) {
+      state.readOnly = true;
+      if (ACP.phase !== 'auth') engineStatus('error',info.startupDiagnostic || '连接已断开，消息未发送。请先重新连接。');
+      saveCurrent(); updateSendState(); return;
+    }
+  }
+  const prompt = formatPrompt(user);
+  const turns=Picker.direct() ? directHistory(state.messages,state.historyLimit) : null;
+  if (queued) state.queue.shift();
+  else {
+    state.refs = []; state.images = []; renderRef();
+    $('#inp').value = ''; autosize();
+  }
+  const ph = { role:'assistant', engine:state.engine, text:'', pending:true, streaming:true, status:'', model:modelValue('model') };
+  if (connectionId && typeof Codex.acpPromptFor === 'function') ph.turnId = localId();
+  state.acpMsg = ph; state.acpTools = Object.create(null); state.busy = true;
+  state.messages.push(user,ph);
+  $('#hero').hidden = true;
+  for (const m of [user,ph]) {
+    const node = messageNode(m);
+    node.classList.add('msg-enter');
+    $('#feed').appendChild(node);
+  }
+  scrollBottom(true); updateSendState(); renderSettings(); saveCurrent();
   if (!hasBridge) {
     setTimeout(() => {
-      ph.pending = false;
-      ph.status = '';
-      ph.text = `当前在浏览器预览模式，没有原生桥。\n\n收到：**${prompt}**\n\n装进 APK 后会由 \`codex-acp\` 真正执行。`;
-      state.busy = false;
-      render(); updateSendState();
-    }, 600);
+      if (state.acpMsg !== ph) return;
+      ph.text = '浏览器预览没有连接本地引擎，消息未发送。';
+      finishTurn();
+    }, 420);
     return;
   }
-
-  if (state.engine !== 'antigravity') {
-    ACP.lastPrompt = prompt;
-    if (ACP.mode === 'native' && !ACP.nativeBroken && typeof Codex.acpPrompt === 'function') {
-      startNative(prompt, ph);
-    } else {
-      startHttp(prompt, ph);
-    }
-    return;
-  }
-
-  // 反重力/双引擎的旧通道：一次性 shell 验证链路
-  const cmd = `agy --version 2>&1 | head -1`;
-  const id = Codex.exec(cmd);
-  state.job = id;
-
-  ph.tool = {
-    name: `agy · ${ENGINE[state.engine].name}`,
-    cmd,
-    status: 'run',
-    output: '',
-    open: false,
-  };
-  render();
-}
-
-function startNative(prompt, ph) {
-  try {
-    acpReady = false;
-    ph.status = '正在连接 Codex…';
-    const id = Codex.acpPrompt(prompt);
-    if (id === '-1') {
-      // Java 侧已 emit acp_error，这里不重复报错
-      state.job = 'acp:' + id;
-      return;
-    }
-    state.job = 'acp:' + id;
-    patchMsg(ph);
-  } catch (err) {
-    escalateToHttp(ph, String(err));
-  }
-}
-
-/** 原生桥起不来时，自动切到 Node HTTP 桥并重发当前这条消息。 */
-function escalateToHttp(ph, reason, retry = true) {
-  if (!ph || state.messages.indexOf(ph) < 0) {
-    ph = { role: 'assistant', text: '', pending: true, status: '' };
-    state.messages.push(ph);
-    state.acpMsg = ph;
-  }
-  if (ACP.httpTried) {
-    ph.pending = false;
-    ph.status = '';
-    ph.text = `**Codex 连接失败**\n\n\`${reason}\``;
-    state.busy = false;
-    state.acpMsg = null;
-    render(); updateSendState();
-    return;
-  }
-  ACP.httpTried = true;
-  ACP.nativeBroken = true;
-  ACP.mode = 'http';
-  try { if (typeof Codex.acpStop === 'function') Codex.acpStop(); } catch (_) {}
-  ph.pending = true;
-  ph.status = '原生 ACP 桥不可用，切换本地 HTTP 桥…';
-  patchMsg(ph);
-  const prompt = ACP.lastPrompt;
-  if (retry && prompt) startHttp(prompt, ph);
-}
-
-/* ─────────── 原生 ACP 事件 ─────────── */
-function handleAcpEvent(kind, text) {
-  const m = state.acpMsg;
-
-  if (kind === 'acp_status') {
-    if (m && m.pending) { m.status = text; patchMsg(m); }
-    return;
-  }
-  if (kind === 'acp_ready') {
-    acpReady = true;
-    if (m && m.pending) { m.status = 'Codex 已就绪，正在思考…'; patchMsg(m); }
-    return;
-  }
-  if (kind === 'acp_auth') {
-    acpReady = false;
-    finishWithError(text);
-    return;
-  }
-  if (kind === 'acp_error') {
-    acpReady = false;
-    const startupFailure = /启动失败|未就绪|连接已断开|进程已退出|会话已关闭/.test(text);
-    if (startupFailure && state.engine !== 'antigravity') {
-      escalateToHttp(m || { role: 'assistant', text: '', pending: true }, text, true);
-      return;
-    }
-    finishWithError(text);
-    return;
-  }
-  if (kind === 'acp_done') {
-    let result = {};
-    try { result = JSON.parse(text || '{}'); } catch (_) {}
-    if (m) {
-      m.pending = false;
-      m.status = '';
-      if (!m.text) {
-        m.text = result.stopReason === 'cancelled'
-          ? '（已取消）'
-          : '（本轮结束，没有文本输出）';
+  if (ACP.mode === 'native' && (ph.turnId || typeof Codex.acpPrompt === 'function')) {
+    try {
+      ph.status = ACP.status || '正在等待'+Picker.label()+'回复…';
+      const id = turns ? Codex.directPrompt(connectionId,state.id,ph.turnId,prompt,JSON.stringify({
+          channel:state.channel,model:state.channelModel,session:state.sid,local:state.id,turns
+        })) : user.images.length ? Codex.acpPromptImages(connectionId,state.id,ph.turnId,prompt,JSON.stringify(user.images)) :
+        ph.turnId ? Codex.acpPromptFor(connectionId,state.id,ph.turnId,prompt) : Codex.acpPrompt(prompt);
+      if (String(id) === '-1') {
+        // A synchronous refusal is a definite non-submit. Preserve the exact references and
+        // queued item, distinct from errors after an engine has already accepted the turn.
+        if (queued)state.queue.unshift(queued);
+        else {
+          $('#inp').value=user.text;state.refs=user.refs;state.images=user.images;renderRef();autosize();
+        }
+        Workbench.pauseQueue();
+        const reason=nativeState().lastError || '未能发送，请检查连接。';
+        return finishWithError(reason+(queued?' 待发消息已保留，队列已暂停。':' 已保留草稿。'));
       }
-      patchMsg(m);
-    }
-    state.busy = false;
-    state.job = null;
-    state.acpMsg = null;          // 关键：不归零的话下一轮会续写到上一轮
-    state.acpTools = {};
-    updateSendState(); scrollBottom();
-    return;
+      ACP.queuedPrompt = id === 'queued' && !user.images.length ? prompt : null;
+      state.job = 'acp:' + id;
+      patchMsg(ph);
+    } catch (e) { finishWithError(String(e)); }
+  } else {
+    ACP.mode = 'http'; startHttp(prompt, ph);
   }
-  if (kind === 'acp_update') {
+}
+function finishTurn(result = {}) {
+  const m = state.acpMsg;
+  if (!m) return;
+  const stopping = state.stopping;
+  clearApprovals();
+  clearTimeout(cancelT);
+  const cancelled = result.stopReason === 'cancelled';
+  if (cancelled) m.stopped = result.notice || '已停止';
+  if (!m.text && !m.error && !cancelled) m.text = '本轮已结束，没有文本输出。';
+  for (const activity of Object.values(state.acpTools)) {
+    if (activity.tool.status === 'run') {
+      activity.tool.status = cancelled || m.error ? 'stopped' : 'ended'; patchMsg(activity);
+    }
+  }
+  Object.assign(m,{ pending:false, streaming:false, status:'' });
+  Object.assign(state,{ busy:false, stopping:false, job:null, acpMsg:null, acpTools:Object.create(null) });
+  ACP.queuedPrompt = null;
+  Workbench.foldSteps();
+  patchMsg(m); updateSendState(); renderSettings(); saveCurrent(); scrollBottom();
+  if (panel === 'drawer') renderSessions();
+  Workbench.afterTurn(m,result,stopping);
+}
+function finishWithError(text, auth = false) {
+  if (!state.acpMsg) return;
+  state.acpMsg.error = String(text || '连接异常');
+  state.acpMsg.auth = auth;
+  finishTurn();
+}
+function disconnectTurn(m) {
+  if (m !== state.acpMsg) return;
+  if (ACP.mode === 'http') stopHttpBridge();
+  else if (hasBridge) { try { Codex.acpStop?.(); } catch (_) {} }
+  if (hasBridge) engineStatus('idle');
+  finishTurn({stopReason:'cancelled',notice:hasBridge ? '已断开连接，请检查任务执行结果' : '已停止'});
+  if (state.sid && hasBridge) warmUp({ resume:state.sid });
+  else if (hasBridge && state.messages.some(x => x.role === 'assistant' && x.text)) historyNotice('连接已断开，原会话仅可查看。');
+}
+async function stopTurn() {
+  const m = state.acpMsg;
+  if (!m || state.stopping) return;
+  state.stopping = true; ACP.queuedPrompt = null;
+  clearApprovals();
+  m.status = '正在停止…'; patchMsg(m); updateSendState();
+  cancelT = setTimeout(() => disconnectTurn(m),5000);
+  try {
+    if (!hasBridge) return disconnectTurn(m);
+    if (ACP.mode === 'native') {
+      const result = Codex.acpCancel?.();
+      if (result === 'sent') return;
+      if (result === 'noop') {
+        // A completion event might already be on its way from the reader thread.
+        clearTimeout(cancelT); cancelT = setTimeout(() => disconnectTurn(m),350); return;
+      }
+    } else if (httpBridge?.submitted) {
+      const bridge = httpBridge;
+      const r = await fetch(bridge.base + '/cancel', { method:'POST' });
+      if (bridge !== httpBridge || state.acpMsg !== m) return;
+      if (r.ok && (await r.json()).ok) return;
+    }
+  } catch (_) {}
+  disconnectTurn(m);
+}
+function escalateToHttp(ph) {
+  const prompt = ACP.queuedPrompt;
+  ACP.queuedPrompt = null; ACP.mode = 'http'; state.job = null;
+  try { Codex.acpStop?.(); } catch (_) {}
+  engineStatus('starting', '正在连接备用通道…', []);
+  startHttp(prompt, ph);
+}
+function handleAcpEvent(kind, text) {
+  if (ACP.mode !== 'native') return;
+  if (kind === 'acp_permission') return requestApproval(json(text));
+  if (kind === 'acp_permission_clear') return removeApproval(json(text).requestId);
+  const m = state.acpMsg;
+  if (kind === 'acp_status') {
+    engineStatus('starting', text);
+    if (m?.pending && !state.stopping) { m.status = text; patchMsg(m); }
+  } else if (kind === 'acp_ready') {
+    const info = nativeState();
+    const capabilities = json(text);
+    if (!matchesProject(info) || (capabilities.engine && capabilities.engine!==state.engine) ||
+        (ACP.connectionId && info.connectionId!==ACP.connectionId) || (info.localId && info.localId!==state.id)) return;
+    if (state.resuming && state.sid && info.sessionId && state.sid !== info.sessionId) return;
+    state.sid = info.sessionId || state.sid;
+    state.resuming = false;
+    ACP.queuedPrompt = null;
+    if (info.auth && info.auth !== 'unknown') ACP.auth = info.auth;
+    historyNotice();
+    ACP.images = capabilities.agentCapabilities?.promptCapabilities?.image === true;
+    engineStatus('ready', '', capabilities.configOptions);
+    if (m?.pending && !state.stopping) { m.status = '正在思考…'; m.model = modelValue('model'); patchMsg(m); }
+    if (state.messages.length) saveCurrent();
+  } else if (kind === 'acp_options') {
+    const update=json(text);
+    if (Array.isArray(update.configOptions)) {ACP.options=update.configOptions;renderSettings();}
+  } else if (kind === 'acp_config') {
+    finishConfig('',json(text).configOptions);
+  } else if (kind === 'acp_config_error') {
+    finishConfig(text || '未能更改配置');
+  } else if (['acp_auth','acp_error','acp_start_error','acp_runtime_error'].includes(kind)) {
+    const auth = kind === 'acp_auth';
+    const info = nativeState();
+    if (Picker.direct() && kind==='acp_error' && !info.closed && info.ready &&
+        info.connectionId===ACP.connectionId && matchesProject(info)) {
+      if (!m || (info.turnId && info.turnId!==m.turnId)) return;
+      engineStatus('ready');
+      finishWithError(text,/未授权|401|403/.test(text));
+      return;
+    }
+    if (auth || info.closed) { ACP.options=[]; ACP.images=false; }
+    if (auth) state.readOnly=true;
+    if (state.resuming) {
+      state.resuming = false; historyNotice('恢复失败，已保留本地记录。');
+    } else if (state.sid && state.messages.length && (auth || info.closed)) {
+      state.readOnly = true;
+    }
+    if (m && kind === 'acp_start_error' && ACP.queuedPrompt && !state.sid && !state.stopping && !Picker.anti() && !state.channel && !state.restricted) return escalateToHttp(m);
+    const diagnostic = info.connectionId === ACP.connectionId && info.startupDiagnostic;
+    engineStatus(auth ? 'auth' : 'error', diagnostic || (m && !auth ? '本轮未完成，请检查下方详情' : text));
+    if (m) finishWithError(text, auth);
+  } else if (m && kind === 'acp_done') {
+    const result = json(text);
+    if (result.mobileTurn && result.mobileTurn !== m.turnId) return;
+    if (result.stopReason !== 'cancelled') {
+      if (!state.channel) ACP.auth = 'logged_in';
+      if (ACP.phase !== 'ready') engineStatus('ready');
+    }
+    finishTurn(result);
+  } else if (m && kind === 'acp_update' && !state.stopping) {
+    ACP.queuedPrompt = null;
     handleAcpUpdate(text);
   }
 }
-
-function finishWithError(text) {
+function appendChunk(text) {
   const m = state.acpMsg;
-  if (m) {
-    m.pending = false;
-    m.status = '';
-    m.text = (m.text ? m.text + '\n\n' : '') + `**Codex 出错**\n\n${text}`;
-    patchMsg(m);
-  } else {
-    state.messages.push({ role: 'assistant', text: `**Codex 出错**\n\n${text}` });
-    render();
-  }
-  state.busy = false;
-  state.job = null;
-  state.acpMsg = null;
-  state.acpTools = {};
-  updateSendState();
-  scrollBottom();
+  if (!m || state.stopping || typeof text !== 'string' || !text) return;
+  const firstDirectChunk = !m.text && m.engine === 'direct';
+  if (m.boundary && m.text) m.text += '\n\n';
+  m.boundary = false; m.pending = false; m.status = ''; m.text += text;
+  patchMsg(m);
+  // Preserve the first visible words even if Android reclaims the process before
+  // the first periodic checkpoint. Later deltas share the existing write timer.
+  if (firstDirectChunk) saveCurrent();
+  else checkpoint();
 }
-
 function handleAcpUpdate(raw) {
-  let payload;
-  try { payload = JSON.parse(raw); } catch (_) { return; }
-  const u = payload.update || {};
-  const type = u.sessionUpdate || '';
-
-  if (type === 'agent_message_chunk') {
-    const c = u.content || {};
-    const meta = u._meta || {};
-    // 空收尾 chunk（codex-acp-bridge/completed=true，text 为空）不追加
-    if (c.type === 'text' && typeof c.text === 'string' && c.text.length > 0) {
-      let m = state.acpMsg;
-      if (!m) { m = { role: 'assistant', text: '' }; state.messages.push(m); state.acpMsg = m; render(); }
-      m.pending = false;
-      m.status = '';
-      m.text = (m.text || '') + c.text;
-      patchMsg(m);
-    } else if (meta['codex-acp-bridge/completed'] === true) {
-      if (state.acpMsg) { state.acpMsg.pending = false; state.acpMsg.status = ''; patchMsg(state.acpMsg); }
-    }
-    return;
+  const payload = json(raw);
+  if (payload.sessionId && state.sid && payload.sessionId !== state.sid) return;
+  if (payload.mobileTurn && payload.mobileTurn !== state.acpMsg.turnId) return;
+  if (payload.mobileTurn && Number.isInteger(payload.mobileSequence)) {
+    if (payload.mobileSequence <= (state.acpMsg.sequence || 0)) return;
+    state.acpMsg.sequence = payload.mobileSequence;
   }
-
-  if (type === 'agent_thought_chunk') return;
-
-  if (type === 'tool_call' || type === 'tool_call_update') {
-    if (isHookNoise(u)) return;
-    upsertAcpTool(u);
-    render(); scrollBottom();
+  const u = payload.update || {};
+  switch (u.sessionUpdate) {
+    case 'agent_message_chunk':
+      if (u.content?.type === 'text') appendChunk(u.content.text);
+      if (u._meta?.['codex-acp-bridge/completed']) state.acpMsg.boundary = true;
+      break;
+    case 'tool_call': case 'tool_call_update':
+      if (!isHookNoise(u)) upsertAcpTool(u);
+      break;
+    case 'usage_update':
+      if (Number.isFinite(u.used) && Number.isFinite(u.size) && u.size > 0) state.usage = {used:u.used, size:u.size};
+      break;
+    case 'config_option_update':
+      if (Array.isArray(u.configOptions)) { ACP.options = u.configOptions; renderSettings(); }
+      break;
   }
 }
-
-/** Codex 的 hook 事件（sessionStart / userPromptSubmit / stop …）会被投影成
- *  tool_call。实测 title 常常为空，稳定标识是 toolCallId 前缀 `codex-hook-`
- *  （形如 codex-hook-user-prompt-submit:0:/root/.codex/hooks.json）。 */
 function isHookNoise(u) {
   const title = String(u.title || u.name || '');
   if (/^\s*hook\b/i.test(title)) return true;
@@ -480,37 +1020,27 @@ function isHookNoise(u) {
 }
 
 function upsertAcpTool(u) {
-  const id = u.toolCallId || u.id || ('tool-' + Date.now());
-  let m = state.acpTools[id];
+  const id = u.toolCallId || u.id || 'tool-' + Date.now();
+  let m = Object.hasOwn(state.acpTools,id) && state.acpTools[id];
   if (!m) {
-    m = {
-      role: 'assistant',
-      tool: {
-        name: u.title || u.name || '工具',
-        cmd: u.title || u.toolCallId || '',
-        status: 'run',
-        output: '',
-        open: false,
-      },
-    };
+    m = { role:'assistant', tool:{ name:'工具', cmd:'', status:'run', output:'', open:false } };
     state.acpTools[id] = m;
-    state.messages.push(m);
-  } else {
-    if (u.title) m.tool.name = u.title;
-    if (u.name) m.tool.name = u.name;
-    if (u.title) m.tool.cmd = u.title;
+    const idx = state.messages.indexOf(state.acpMsg);
+    if (idx < 0) return;
+    state.messages.splice(idx,0,m);
+    const node = messageNode(m);
+    node.classList.add('msg-enter');
+    $('#feed').insertBefore(node,messageNodes.get(state.acpMsg));
   }
-  if (u.status) {
-    m.tool.status = u.status === 'completed' ? 'ok'
-      : (u.status === 'failed' || u.status === 'cancelled') ? 'bad' : 'run';
-  }
-  if (u.content) {
-    const extra = toolContentText(u.content);
-    if (extra) m.tool.output = (m.tool.output || '') + extra;
-  }
-  if (m.tool.output.length > 8000) m.tool.output = m.tool.output.slice(-8000);
+  const t = m.tool;
+  if (u.title || u.name) t.name = String(u.title || u.name);
+  const cmd = u.rawInput?.command || u.rawInput?.cmd;
+  if (cmd) t.cmd = Array.isArray(cmd) ? cmd.join(' ') : String(cmd);
+  if (u.status) t.status = ({ completed:'ok', failed:'bad', cancelled:'stopped' })[u.status] || 'run';
+  const extra = toolContentText(u.content);
+  if (extra && !t.output.endsWith(extra)) t.output = (extra.startsWith(t.output) ? extra : t.output + extra).slice(-12000);
+  patchMsg(m); checkpoint();
 }
-
 function toolContentText(content) {
   if (!Array.isArray(content)) return '';
   let out = '';
@@ -527,13 +1057,6 @@ function toolContentText(content) {
   }
   return out;
 }
-
-/* ─────────── HTTP 降级桥（Node acp-bridge.mjs） ─────────── */
-let httpBridge = null;     // { ready:boolean }
-let es = null;
-let httpBridgeStarting = null;
-
-function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 function b64utf8(s) { return btoa(unescape(encodeURIComponent(s))); }
 
@@ -558,358 +1081,724 @@ async function loadLocalText(name) {
   return null;
 }
 
-/* exec 等待器：给 Codex.exec 套一层 Promise */
-const execWaiters = {};
-
-function runExec(cmd, timeoutMs = 20000) {
-  return new Promise((resolve, reject) => {
-    if (!hasBridge) return reject(new Error('无原生桥'));
-    let id;
-    const timer = setTimeout(() => {
-      delete execWaiters[id];
-      try { Codex.kill(id); } catch (_) {}
-      reject(new Error('命令超时: ' + cmd.slice(0, 60)));
-    }, timeoutMs);
-    id = Codex.exec(cmd);
-    execWaiters[id] = {
-      out: '',
-      resolve: (r) => { clearTimeout(timer); resolve(r); },
-    };
-  });
-}
-
-async function health() {
-  try {
-    const r = await fetch(HTTP_BASE + '/health', { cache: 'no-store' });
-    if (!r.ok) return null;
-    const j = await r.json();
-    // 端口可能被别的服务占着，必须确认是我们自己的桥
-    return j && j.bridge === 'codex-mobile' ? j : null;
-  } catch (_) { return null; }
-}
-
-async function ensureHttpBridge() {
-  if (httpBridge && httpBridge.ready) return;
-  if (httpBridgeStarting) return httpBridgeStarting;
-
-  httpBridgeStarting = (async () => {
-    if ((await health())?.ok) { httpBridge = { ready: true }; return; }
-
-    const src = await loadLocalText('acp-bridge.mjs');
-    if (!src || src.length < 200) throw new Error('assets/www/acp-bridge.mjs 缺失或为空');
-
-    const b64 = b64utf8(src);
-    // 分两步：先落盘。exec 走的是 proot --kill-on-exit，一次性命令的子进程会
-    // 随命令结束被回收，所以落盘和启动必须分成两次 exec。
-    const w = await runExec(`mkdir -p /root/.codex-mobile && printf '%s' '${b64}' | base64 -d > /root/.codex-mobile/acp-bridge.mjs && wc -c < /root/.codex-mobile/acp-bridge.mjs`, 30000);
-    if (w.code !== 0) throw new Error('写入 acp-bridge.mjs 失败: ' + w.out.trim());
-
-    // 再前台启动 Node：这条 exec 会一直挂着读 stdout，进程随 proot 存活。
-    // 启动失败时把 stderr 落到 acp-bridge.log，方便终端排查。
-    if (hasBridge) {
-      try {
-        Codex.exec('exec /opt/node/bin/node /root/.codex-mobile/acp-bridge.mjs 2>/root/.codex-mobile/acp-bridge.log');
-      } catch (_) {}
-    }
-
-    for (let i = 0; i < 80; i++) {
-      await sleep(400);
-      const h = await health();
-      if (h && h.ok) { httpBridge = { ready: true }; return; }
-    }
-    throw new Error('本地 ACP 桥 30s 内没起来（终端里看：cat /root/.codex-mobile/acp-bridge.log）');
-  })();
-
-  try {
-    return await httpBridgeStarting;
-  } finally {
-    httpBridgeStarting = null;
+// 端口和会话凭据只从本次启动的子进程读取，不能连接意外占用端口的服务。
+function acceptBridgeOutput(bridge, kind, text) {
+  if (kind === 'exit' || kind === 'error') {
+    bridge.fail(new Error('本地桥已退出，请检查 Ubuntu 运行时和 Node。'));
+    return;
   }
+  if (kind !== 'out' || bridge.stream) return;
+  let hello;
+  try { hello = JSON.parse(text); } catch (_) { return; }
+  if (hello?.bridge !== 'codex-mobile' || !Number.isInteger(hello.port) || hello.port < 1 ||
+      hello.port > 65535 || !/^[0-9a-f]{48}$/.test(hello.accessKey)) return;
+  bridge.base = 'http://127.0.0.1:' + hello.port + '/' + hello.accessKey;
+  try {
+    const stream = bridge.stream = new EventSource(bridge.base + '/events');
+    stream.onmessage = ev => {
+      if (httpBridge !== bridge) return;
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch (_) { return; }
+      if (msg?.type === 'hello') bridge.connected();
+      else if (msg) onBridgeEvent(msg);
+    };
+    // SSE 重连不能补齐漏掉的操作结果，断开后由用户决定是否重试。
+    stream.onerror = () => bridge.fail(new Error('本地连接已断开，请检查执行结果后再重试。'));
+  } catch (e) { bridge.fail(e); }
+}
+
+async function ensureHttpBridge(ph) {
+  if (httpBridge) return httpBridge.ready;
+  const src = await loadLocalText('acp-bridge.mjs');
+  if (state.acpMsg !== ph) return;
+  if (!src || src.length < 200) throw new Error('assets/www/acp-bridge.mjs 缺失或为空');
+  const bridge = httpBridge = {};
+  bridge.ready = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => bridge.fail(new Error('本地连接启动超时。')), 30000);
+    bridge.connected = () => { clearTimeout(timer); resolve(bridge); };
+    bridge.reject = e => { clearTimeout(timer); reject(e); };
+    bridge.fail = e => {
+      if (httpBridge !== bridge) return;
+      stopHttpBridge();
+      if (ACP.mode !== 'http') return;
+      if (state.sid) state.readOnly = true;
+      engineStatus('error',e.message);
+      if (state.acpMsg) finishWithError(e.message);
+    };
+    // 直接把脚本交给 Node。避免并发写临时文件，也不把访问凭据传入命令行。
+    const version = String(JSON.parse(Codex.info()).version || 'unknown').replace(/[^a-z0-9.-]/gi, '');
+    const cmd = `export ACP_CLIENT_VERSION='${version}' ACP_CWD="$PWD"; exec /opt/node/bin/node --input-type=module -e "$(printf '%s' '${b64utf8(src)}' | base64 -d)"`;
+    bridge.job = execInProject(cmd);
+    if (!bridge.job) throw Error('未能在此目录启动本地桥');
+  });
+  return bridge.ready;
 }
 
 async function startHttp(prompt, ph) {
   ph.pending = true;
-  ph.status = '正在启动本地 ACP 桥…';
+  ph.status = '正在连接本地 ACP 桥…';
   patchMsg(ph);
   try {
-    await ensureHttpBridge();
-    const r = await fetch(HTTP_BASE + '/prompt', {
+    const bridge = await ensureHttpBridge(ph);
+    if (!bridge || httpBridge !== bridge || state.acpMsg !== ph) return;
+    if (state.stopping) return;
+    bridge.submitted = true;
+    const r = await fetch(bridge.base + '/prompt', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: prompt }),
     });
-    if (!r.ok) throw new Error('POST /prompt ' + r.status);
-    openEventStream();
-    ph.status = 'Codex 已就绪，正在思考…';
-    patchMsg(ph);
+    if (httpBridge !== bridge || state.acpMsg !== ph) return;
+    if (!r.ok) throw new Error('本地桥提交失败，HTTP ' + r.status);
+    if (ph.pending) { ph.status = '正在等待'+Picker.label()+'回复…'; patchMsg(ph); }
   } catch (e) {
-    ph.pending = false;
-    ph.status = '';
-    ph.text = `**本地 ACP 桥启动失败**\n\n${String(e)}\n\n可在终端手动排查：\n\`\`\`\n/opt/node/bin/node /root/.codex-mobile/acp-bridge.mjs\n\`\`\``;
-    state.busy = false;
-    state.acpMsg = null;
-    patchMsg(ph);
-    updateSendState();
+    if (state.acpMsg !== ph) return;
+    stopHttpBridge();
+    if (state.sid) state.readOnly = true;
+    engineStatus('error','本地 ACP 连接失败。' + String(e));
+    finishWithError('本地 ACP 连接失败。' + String(e));
   }
-}
-
-function openEventStream() {
-  if (es) return;
-  try {
-    es = new EventSource(HTTP_BASE + '/events');
-    es.onmessage = ev => {
-      let msg;
-      try { msg = JSON.parse(ev.data); } catch (_) { return; }
-      onBridgeEvent(msg);
-    };
-    es.onerror = () => { /* EventSource 自动重连 */ };
-  } catch (_) {}
-}
-
-function closeEventStream() {
-  if (es) { try { es.close(); } catch (_) {} es = null; }
 }
 
 function stopHttpBridge() {
-  closeEventStream();
+  const bridge = httpBridge;
   httpBridge = null;
-  try { fetch(HTTP_BASE + '/stop', { method: 'POST' }); } catch (_) {}
+  if (!bridge) return;
+  bridge.reject(new Error('本地桥已关闭'));
+  if (bridge.stream) bridge.stream.close();
+  // exec 的进程属于这个会话。关闭它会连同 proot 子树退出。
+  try { if (bridge.job) Codex.kill(bridge.job); } catch (_) {}
 }
+
 
 function onBridgeEvent(ev) {
   const m = state.acpMsg;
+  if (ACP.mode !== 'http' || (!m && ev.type !== 'ready' && ev.type !== 'error')) return;
   switch (ev.type) {
     case 'ready':
-      acpReady = true;
-      if (m && m.pending) { m.status = 'Codex 已就绪，正在思考…'; patchMsg(m); }
-      break;
-    case 'chunk':
-      if (typeof ev.text === 'string' && ev.text.length > 0) {
-        let t = state.acpMsg;
-        if (!t) { t = { role: 'assistant', text: '' }; state.messages.push(t); state.acpMsg = t; render(); }
-        t.pending = false; t.status = '';
-        t.text = (t.text || '') + ev.text;
-        patchMsg(t);
+      engineStatus('ready','',ev.configOptions);
+      if (m?.pending && !state.stopping) { m.status = '正在思考…'; m.model = modelValue('model'); patchMsg(m); }
+      if (ev.sessionId) {
+        state.sid = ev.sessionId;
+        saveCurrent();
+      } else if (httpBridge) {
+        const bridge = httpBridge;
+        fetch(bridge.base + '/state').then(r => r.json()).then(info => {
+          if (bridge !== httpBridge || !info.ready) return;
+          if (info.sessionId) { state.sid = info.sessionId; saveCurrent(); }
+          if (info.auth && info.auth !== 'unknown') ACP.auth = info.auth;
+        }).catch(() => {});
       }
       break;
-    case 'tool':
-      if (isHookNoise(ev)) break;
-      upsertAcpTool({
-        toolCallId: ev.toolCallId, title: ev.title, name: ev.name,
-        kind: ev.kind, status: ev.status, content: ev.content,
-      });
-      render(); scrollBottom();
-      break;
+    case 'chunk': appendChunk(ev.text); break;
+    case 'chunk_end': m.boundary = true; break;
+    case 'tool': if (!state.stopping && !isHookNoise(ev)) upsertAcpTool(ev); break;
     case 'done':
-      if (m) {
-        m.pending = false; m.status = '';
-        if (!m.text) m.text = ev.stopReason === 'cancelled' ? '（已取消）' : '（本轮结束，没有文本输出）';
-        patchMsg(m);
-      }
-      state.busy = false;
-      state.job = null;
-      state.acpMsg = null;
-      state.acpTools = {};
-      updateSendState(); scrollBottom();
-      break;
-    case 'error':
-      finishWithError(ev.message || '未知错误');
-      break;
+      if (ev.stopReason !== 'cancelled') { ACP.auth = 'logged_in'; engineStatus('ready'); }
+      finishTurn(ev); break;
+    case 'error': {
+      const msg = ev.message || '连接异常';
+      const auth = /auth|log ?in|401|未登录/i.test(msg);
+      if (state.sid) state.readOnly = true;
+      engineStatus(auth ? 'auth':'error', m && !auth ? '本轮未完成，请检查下方详情' : msg);
+      finishWithError(msg, auth); break;
+    }
   }
 }
 
-/* ─────────── 原生回调 ─────────── */
-window.onNative = function (id, kind, text) {
-  if (id === 'acp') {
-    handleAcpEvent(kind, text);
+/* Terminal output is transient. Only a direct user action can submit a command. */
+let termJob = null, codexApiLogin = null;
+let termDraftCwd='';
+const termDrafts=new Map();
+const LOGIN = 'codex login --device-auth', BROWSER_LOGIN = 'codex login', CHECK = 'codex login status';
+const isLoginCmd = cmd => cmd === LOGIN || cmd === BROWSER_LOGIN;
+function terminalLine(text, cls = '', login = false) {
+  const out = $('#tout');
+  const div = document.createElement('div');
+  div.className = cls;
+  const value = String(text).replace(/\x1b\[[\d;?]*[a-zA-Z]/g, '');
+  if (login) {
+    const match = value.match(/https:\/\/(?:auth\.openai\.com|(?:www\.)?openai\.com|chatgpt\.com)\/[^\s<>"']*/);
+    if (match) {
+      const url = match[0].replace(/[.,)]+$/, '');
+      div.innerHTML = esc(value.slice(0,match.index)) + `<a href="${esc(url)}" rel="noopener noreferrer">${esc(url)}</a>` + esc(value.slice(match.index + url.length));
+    } else div.textContent = value;
+  } else div.textContent = value;
+  const follow = out.scrollHeight - out.scrollTop - out.clientHeight < 70;
+  out.appendChild(div);
+  while (out.children.length > 1000) out.firstChild.remove();
+  if (follow || cls === 'tc') out.scrollTop = out.scrollHeight;
+}
+function termButtons() {
+  $('#termRoot').textContent=termJob?.cwd || state.cwd;
+  $('#termRun').innerHTML = icon(termJob ? 'stop':'up');
+  $('#termRun').setAttribute('aria-label',termJob ? '停止命令':'执行命令');
+  const locked = !!termJob || !!codexApiLogin;
+  $('#termLogin').disabled = $('#termBrowser').disabled = $('#termApiKey').disabled = $('#termCheck').disabled = locked;
+  $('#termReconnect').disabled = locked || state.busy;
+}
+function termExec(cmd) {
+  if (!cmd || termJob || codexApiLogin) return;
+  terminalLine(state.cwd + ' $ ' + cmd, 'tc');
+  if (!hasBridge) return terminalLine('浏览器预览无法执行命令','tx');
+  try {
+    const id = execInProject(cmd);
+    if (!id) throw Error('未能启动命令');
+    const browserLogin = cmd === BROWSER_LOGIN, deviceLogin = cmd === LOGIN;
+    termJob = { id, login:isLoginCmd(cmd), browserLogin, deviceLogin, check:cmd === CHECK, signedOut:false, stopping:false,
+      epoch:conversationEpoch,cwd:state.cwd,connection:ACP.connectionId,channel:state.channel };
+    if (browserLogin) terminalLine('如未自动打开浏览器，请点击下方 auth.openai.com 链接完成授权；回调本机后会自动重连。','tx');
+    termButtons();
+  } catch (e) { terminalLine(e.message || String(e),'te'); }
+}
+function startCodexApiKeyLogin() {
+  if (Picker.anti() || termJob || codexApiLogin) return;
+  if (!hasBridge || typeof Codex.codexApiKeyLogin !== 'function') {
+    terminalLine('当前版本不支持原生 API Key 登录弹窗，请更新应用。','tx');
     return;
   }
-  if (id !== state.job) return;
-  const m = state.messages[state.messages.length - 1];
-  if (!m || !m.tool) return;
-
-  if (kind === 'out' || kind === 'err') {
-    m.tool.output += text + '\n';
-    if (m.tool.output.length > 8000) m.tool.output = m.tool.output.slice(-8000);
-  } else if (kind === 'exit') {
-    const code = parseInt(text, 10);
-    m.tool.status = code === 0 ? 'ok' : 'bad';
-    m.pending = false;
-    m.text = code === 0
-      ? `引擎已就绪：\n\n\`\`\`\n${m.tool.output.trim()}\n\`\`\``
-      : `执行失败（退出码 ${code}）。\n\n\`\`\`\n${m.tool.output.trim()}\n\`\`\``;
-    if (code === 0) delete m.tool;   // 成功就把工具卡收进结果里
-    state.busy = false;
-    state.job = null;
-    render(); updateSendState(); scrollBottom();
+  try {
+    const res = Codex.codexApiKeyLogin();
+    if (res === 'started') {
+      codexApiLogin = { epoch:conversationEpoch, cwd:state.cwd, id:state.id, connection:ACP.connectionId, channel:state.channel };
+      terminalLine('请在安全弹窗中输入 OpenAI API Key（不会出现在终端或网页记录中）。','tx');
+      termButtons();
+    } else if (res === 'busy') toast('登录窗口已打开');
+    else terminalLine('请先等待 Ubuntu 运行时就绪后再使用 API Key 登录。','tx');
+  } catch (_) { terminalLine('无法打开 API Key 登录窗口','te'); }
+}
+function handleCodexSignIn(data) {
+  if (!codexApiLogin) return;
+  const current = codexApiLogin;
+  codexApiLogin = null;
+  termButtons();
+  if (data.cancelled) return;
+  if (Picker.anti() || current.channel || state.channel || current.epoch !== conversationEpoch ||
+      current.cwd !== state.cwd || current.id !== state.id || current.connection !== ACP.connectionId) {
+    terminalLine('此登录结果来自其他会话或渠道，当前对话未重新连接。','tx');
     return;
   }
-  render();
+  if (data.ok) {
+    ACP.auth = 'logged_in';
+    if (!state.busy) {
+      terminalLine('API Key 登录成功，正在重新连接。原消息不会自动重发。','tx');
+      if (state.messages.every(m => m.role === 'user' || m.error || m.tool || m.stopped)) state.sid = '';
+      reconnect();
+    }
+    toast('Codex 已登录');
+    renderSettings();
+  } else {
+    const msg = data.error || 'API Key 登录失败，请检查密钥后重试。';
+    terminalLine(msg, 'te');
+    toast(msg);
+  }
+}
+function submitTerm() {
+  if (termJob) {
+    if (!termJob.stopping) {
+      try { Codex.kill(termJob.id); termJob.stopping = true; terminalLine('正在停止命令…','tx'); }
+      catch (_) { terminalLine('无法停止命令','te'); }
+    }
+    return;
+  }
+  const input = $('#tinp'), value = input.value.trim();
+  if (value) { input.value = ''; termExec(value); }
+}
+function handleTerm(kind, text) {
+  if (termJob.check && /not logged in/i.test(text)) termJob.signedOut = true;
+  if (kind === 'out' || kind === 'err') terminalLine(text, kind === 'err' && !termJob.login ? 'te':'',termJob.login);
+  if (kind !== 'exit' && kind !== 'error') return;
+  const { login, browserLogin, deviceLogin, check, signedOut, stopping,epoch,cwd,connection,channel } = termJob;
+  const ok = kind === 'exit' && String(text) === '0';
+  terminalLine(kind === 'error' ? text : '[退出 ' + text + ']',ok || stopping ? 'tx':'te');
+  termJob = null; termButtons();
+  if (cwd!==state.cwd) terminalLine('以上输出来自 '+cwd+'，下条命令将在 '+state.cwd+' 中执行。','tx');
+  if (stopping || kind === 'error') return;
+  if ((login || check) && (Picker.anti() || channel || state.channel || epoch!==conversationEpoch || cwd!==state.cwd || connection!==ACP.connectionId)) {
+    terminalLine('此命令来自其他会话或渠道，当前对话未重新连接。','tx');return;
+  }
+  if ((login || check) && ok) {
+    ACP.auth = 'logged_in';
+    if (!state.busy && (login || ACP.phase === 'auth')) {
+      terminalLine('登录成功，正在重新连接。原消息不会自动重发。','tx');
+      // An auth failure before the first reply can leave an unsaved, empty provider session.
+      if (state.messages.every(m => m.role === 'user' || m.error || m.tool || m.stopped)) state.sid = '';
+      reconnect();
+    }
+    renderSettings();
+  } else if (deviceLogin && !ok) {
+    terminalLine('设备码登录未完成。若团队/Business 工作区未启用设备码，可点下方「浏览器登录」或「API Key 登录」。','tx');
+  } else if (browserLogin && !ok) {
+    terminalLine('浏览器登录未完成。请确认授权已完成并回调本机（127.0.0.1:1455），或改用「API Key 登录」。','tx');
+  } else if (check && signedOut) {
+    ACP.auth = 'logged_out'; renderSettings();
+    terminalLine('尚未登录。可点「设备码登录」「浏览器登录」或「API Key 登录」。','tx');
+  } else if (check && !ok) terminalLine('未能确认登录状态，请查看上方输出。','tx');
+}
+function openTerminal(mode) {
+  showPanel('termwrap'); termButtons();
+  if (mode === 'login' && !termJob) {
+    $('#tinp').value = LOGIN;
+    terminalLine('点击上箭头启动设备码登录。只在官方授权页输入设备码；团队账号不支持设备码时，可点「浏览器登录」或「API Key 登录」。','tx');
+  } else if (mode === 'browser' && !termJob) {
+    $('#tinp').value = BROWSER_LOGIN;
+    terminalLine('点击上箭头启动浏览器登录。只在 auth.openai.com 完成授权，回调本机后自动重连。','tx');
+  } else if (mode === 'check' && !termJob) {
+    $('#tinp').value = CHECK;
+  } else if (!termJob) $('#tinp').focus();
+  const out = $('#tout'); out.scrollTop = out.scrollHeight;
+}
+window.onNative = function (id,kind,text,connectionId,turnId) {
+  if (id==='window' && kind==='theme') {
+    appInfo.systemDark=text==='dark';
+    return applyTheme($('#theme').value);
+  }
+  if (id==='antigravity' && kind==='signin') return Picker.result(json(text));
+  if (id==='codex' && kind==='signin') return handleCodexSignIn(json(text));
+  if (id === 'acp' && (connectionId || ACP.connectionId) && connectionId !== ACP.connectionId) return;
+  if (id === 'acp' && turnId && turnId !== state.acpMsg?.turnId) return;
+  if (id === 'acp') return handleAcpEvent(kind,text);
+  if (Workbench.native(id,kind,text) || Project.accept(id,kind,text)) return;
+  if (httpBridge && id === httpBridge.job) return acceptBridgeOutput(httpBridge,kind,text);
+  if (files?.accept(id,kind,text)) return;
+  if (termJob && termJob.id === id) handleTerm(kind,text);
 };
 
-/* ─────────── 终端 ─────────── */
-let termJob = null;
-
-function termExec(cmd) {
-  const out = $('#tout');
-  const line = document.createElement('div');
-  line.innerHTML = `<span class="tc">$ ${esc(cmd)}</span>`;
-  out.appendChild(line);
-
-  if (!hasBridge) {
-    const r = document.createElement('div');
-    r.className = 'tx';
-    r.textContent = '（预览模式，无原生桥）';
-    out.appendChild(r);
-    out.scrollTop = out.scrollHeight;
+/* Closing releases focus and input immediately. Only the painted surface stays
+   mounted for the exit, so a fast reversal can pick up its current position. */
+let panelExit = null, panelBackPending = false;
+function presentPanel(node, swap) {
+  const shade=$('#scrim');
+  if (panelExit) {
+    if (panelExit.node!==node) panelExit.finish();
+    else panelExit=null;
+  }
+  const fresh=node.hidden;
+  node.hidden=false; shade.hidden=false; node.inert=false;
+  if (fresh && !swap) {
+    node.dataset.parked=shade.dataset.parked='';
+    // Establish a start position on the first mount only. A reversal is already painted.
+    void node.offsetWidth;
+  }
+  delete node.dataset.parked; delete shade.dataset.parked;
+}
+function retirePanel(node, clear, swap) {
+  const shade=$('#scrim');
+  node.inert=true;
+  if (swap) {
+    node.hidden=true; clear?.();
     return;
   }
-  termJob = Codex.exec(cmd);
-  out.scrollTop = out.scrollHeight;
+  node.dataset.parked=shade.dataset.parked='';
+  const finish=()=>{
+    if (panelExit?.finish!==finish) return;
+    panelExit=null;
+    node.hidden=shade.hidden=true;
+    delete node.dataset.parked; delete shade.dataset.parked;
+    clear?.();
+  };
+  panelExit={node,finish};
+  const animations=(node.getAnimations?.()||[]).filter(a=>a.transitionProperty);
+  if (!animations.length || document.hidden) return finish();
+  Promise.all(animations.map(a=>a.finished.catch(()=>{}))).then(finish);
 }
 
-window.onNative = new Proxy(window.onNative, {
-  apply(target, thisArg, args) {
-    const [id, kind, text] = args;
-
-    // exec 等待器（HTTP 桥落盘/启动用）
-    const w = execWaiters[id];
-    if (w) {
-      if (kind === 'out' || kind === 'err') { w.out += text + '\n'; return; }
-      if (kind === 'exit') {
-        delete execWaiters[id];
-        const code = parseInt(text, 10);
-        w.resolve({ code, out: w.out });
-        return;
-      }
+// Drag only the list and header. Leave search selection, buttons, vertical
+// scrolling and Android's system back gesture to their normal handlers.
+let drawerDrag=null, sheetDrag=null;
+function resetDrawerDrag() {
+  const d=drawerDrag;
+  drawerDrag=null;
+  if (!d?.tracking) return;
+  const drawer=$('#drawer'), shade=$('#scrim'), app=$('#app');
+  if (drawer.hasPointerCapture?.(d.id)) drawer.releasePointerCapture(d.id);
+  delete drawer.dataset.dragging; delete shade.dataset.dragging; delete document.body.dataset.dragging;
+  drawer.style.removeProperty('transform'); shade.style.removeProperty('opacity'); app.style.removeProperty('transform');
+}
+function resetSheetDrag() {
+  const d=sheetDrag;
+  sheetDrag=null;
+  if (!d?.tracking) return;
+  const sheet=d.node, shade=$('#scrim'), app=$('#app');
+  if (sheet.hasPointerCapture?.(d.id)) sheet.releasePointerCapture(d.id);
+  delete sheet.dataset.dragging; delete shade.dataset.dragging; delete document.body.dataset.dragging;
+  sheet.style.removeProperty('transform'); shade.style.removeProperty('opacity'); app.style.removeProperty('transform');
+}
+function bindDrawerDrag() {
+  const drawer=$('#drawer'), shade=$('#scrim'), app=$('#app');
+  const reducedMotion=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  let draggedPointer;
+  function track(d,offset) {
+    if (!d.tracking) {
+      d.tracking=true;
+      drawer.dataset.dragging=shade.dataset.dragging=document.body.dataset.dragging='';
     }
-
-    // 终端通道
-    if (id === termJob && (kind === 'out' || kind === 'err' || kind === 'exit')) {
-      const out = $('#tout');
-      if (kind === 'exit') {
-        const d = document.createElement('div');
-        d.className = 'tx';
-        d.textContent = `[退出 ${text}]`;
-        out.appendChild(d);
-        termJob = null;
-      } else {
-        const d = document.createElement('div');
-        if (kind === 'err') d.className = 'te';
-        d.textContent = text;
-        out.appendChild(d);
+    d.offset=Math.max(-d.travel,Math.min(0,offset));
+    const ratio=1+d.offset/d.travel;
+    drawer.style.transform='translateX('+d.offset+'px)';
+    shade.style.opacity=String(ratio);
+    if (!reducedMotion()) app.style.transform='scale('+(1-0.015*ratio).toFixed(4)+')';
+  }
+  drawer.addEventListener('pointerdown',e=>{
+    draggedPointer=null;
+    if (!e.isPrimary) return resetDrawerDrag();
+    if (panel!=='drawer' || e.button!==0 || e.pointerType==='mouse' ||
+        !e.target.closest('#sessionList,.heading') || e.target.closest('button:not([data-chat]),input,select')) return;
+    const rect=drawer.getBoundingClientRect(), inset=drawer.offsetLeft;
+    if (!rect.width) return;
+    const d=drawerDrag={id:e.pointerId,x:e.clientX,y:e.clientY,time:e.timeStamp,last:e.clientX,velocity:0,
+      start:rect.left-inset,travel:rect.width+inset};
+    // Hold the exact onscreen position if this contact catches a moving panel.
+    if (d.start<-.5) track(d,d.start);
+  });
+  drawer.addEventListener('pointermove',e=>{
+    const d=drawerDrag;
+    if (!d || e.pointerId!==d.id) return;
+    const x=e.clientX-d.x,y=e.clientY-d.y;
+    if (!d.moving) {
+      if (Math.max(Math.abs(x),Math.abs(y))<7) return;
+      if (Math.abs(y)>=Math.abs(x)) return resetDrawerDrag();
+      if (x>0 && d.start>=-.5) return resetDrawerDrag();
+      d.moving=true;
+      if (e.isTrusted && !drawer.hasPointerCapture(d.id)) drawer.setPointerCapture(d.id);
+    }
+    d.velocity=(e.clientX-d.last)/Math.max(8,e.timeStamp-d.time);
+    d.time=e.timeStamp; d.last=e.clientX;
+    track(d,d.start+x);
+  });
+  drawer.addEventListener('pointerup',e=>{
+    const d=drawerDrag;
+    if (!d || d.id!==e.pointerId) return;
+    if (!d.moving) return resetDrawerDrag();
+    draggedPointer=d.id;
+    const velocity=e.timeStamp-d.time>50?0:d.velocity;
+    // Velocity is in CSS pixels/ms. A deliberate flick back overrides the distance.
+    const dismiss=velocity < -0.5 || (velocity < 0.2 && -d.offset >= d.travel*0.4);
+    if (dismiss) closePanel(); else resetDrawerDrag();
+  });
+  const cancel=e=>{if (e.pointerId===drawerDrag?.id) resetDrawerDrag();};
+  drawer.addEventListener('pointercancel',cancel);
+  drawer.addEventListener('lostpointercapture',e=>{if(e.target===drawer)cancel(e);});
+  drawer.addEventListener('click',e=>{
+    if (draggedPointer!=null && e.detail && (e.pointerId==null || e.pointerId===draggedPointer)) {
+      draggedPointer=null;e.preventDefault();e.stopPropagation();
+    }
+  },true);
+}
+function bindSheetDrag() {
+  const shade=$('#scrim'), app=$('#app');
+  const reducedMotion=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  for (const sheet of $$('.sheet')) {
+    let draggedPointer;
+    function track(d,offset) {
+      if (!d.tracking) {
+        d.tracking=true;
+        sheet.dataset.dragging=shade.dataset.dragging=document.body.dataset.dragging='';
       }
-      out.scrollTop = out.scrollHeight;
+      d.offset=offset<0 ? offset*0.16 : Math.min(d.travel,offset);
+      const ratio=Math.max(0,Math.min(1,1-Math.max(0,d.offset)/d.travel));
+      sheet.style.transform='translate3d(0,'+d.offset.toFixed(1)+'px,0)';
+      shade.style.opacity=String(ratio);
+      if (!reducedMotion()) app.style.transform='scale('+(1-0.015*ratio).toFixed(4)+')';
+    }
+    sheet.addEventListener('pointerdown',e=>{
+      draggedPointer=null;
+      if (!e.isPrimary) return resetSheetDrag();
+      if (panel!==sheet.id || window.innerWidth>=760 || e.button!==0 || e.pointerType==='mouse' ||
+          e.target.closest('input,select,textarea')) return;
+      const inHead=!!e.target.closest('.heading,.pick-head');
+      const scroller=sheet.querySelector('#modelList') || sheet;
+      if (!inHead && (sheet.scrollTop>0 || (scroller!==sheet && scroller.scrollTop>0))) return;
+      const rect=sheet.getBoundingClientRect();
+      if (!rect.height) return;
+      sheetDrag={node:sheet,id:e.pointerId,x:e.clientX,y:e.clientY,time:e.timeStamp,last:e.clientY,velocity:0,
+        offset:0,travel:rect.height+24};
+    });
+    sheet.addEventListener('pointermove',e=>{
+      const d=sheetDrag;
+      if (!d || d.node!==sheet || e.pointerId!==d.id) return;
+      const x=e.clientX-d.x,y=e.clientY-d.y;
+      if (!d.moving) {
+        if (Math.max(Math.abs(x),Math.abs(y))<8) return;
+        if (Math.abs(x)>=Math.abs(y) || y<0) return resetSheetDrag();
+        d.moving=true;
+        if (e.isTrusted && !sheet.hasPointerCapture(d.id)) sheet.setPointerCapture(d.id);
+      }
+      d.velocity=(e.clientY-d.last)/Math.max(8,e.timeStamp-d.time);
+      d.time=e.timeStamp; d.last=e.clientY;
+      track(d,y);
+    });
+    sheet.addEventListener('pointerup',e=>{
+      const d=sheetDrag;
+      if (!d || d.node!==sheet || d.id!==e.pointerId) return;
+      if (!d.moving) return resetSheetDrag();
+      draggedPointer=d.id;
+      const velocity=e.timeStamp-d.time>50?0:d.velocity;
+      const dismiss=velocity>0.5 || (velocity>-0.2 && d.offset>=Math.min(120,d.travel*0.32));
+      if (dismiss) closePanel(); else resetSheetDrag();
+    });
+    const cancel=e=>{if (e.pointerId===sheetDrag?.id && sheetDrag?.node===sheet) resetSheetDrag();};
+    sheet.addEventListener('pointercancel',cancel);
+    sheet.addEventListener('lostpointercapture',e=>{if(e.target===sheet)cancel(e);});
+    sheet.addEventListener('click',e=>{
+      if (draggedPointer!=null && e.detail && (e.pointerId==null || e.pointerId===draggedPointer)) {
+        draggedPointer=null;e.preventDefault();e.stopPropagation();
+      }
+    },true);
+  }
+}
+
+/* The Android host calls onSystemBack directly. Browser previews use history. */
+function showPanel(id) {
+  const swap=!!panel && panel!==id;
+  if (swap) hidePanel(true);
+  if (!panel) {
+    if (!swap) previousFocus = document.activeElement;
+    if (!appInfo.nativeBack && !panelBackPending && !window.history?.state?.codexPanel) {
+      try { window.history?.pushState({codexPanel:true},''); } catch (_) {}
+    }
+  }
+  panel = id;
+  document.body.dataset.panel = id;
+  $('#app').inert = true;
+  const node = $('#' + id);
+  presentPanel(node,swap);
+  $('#btnDrawer').setAttribute('aria-expanded',String(id==='drawer'));
+  syncChrome();
+  node.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+}
+function hidePanel(swap=false) {
+  if (!panel) return;
+  if (panel==='drawer') resetDrawerDrag();
+  if (sheetDrag) resetSheetDrag();
+  const clear=panel==='files' ? files.close() :
+    panel==='work'||panel==='actions' ? Workbench.hidden(panel,true) : null;
+  retirePanel($('#'+panel),clear,swap);
+  panel = '';
+  if (swap) return;
+  delete document.body.dataset.panel;
+  $('#app').inert = false;
+  $('#btnDrawer').setAttribute('aria-expanded','false');
+  syncChrome();
+  if (previousFocus?.tagName==='BUTTON' && previousFocus.isConnected) previousFocus.focus({preventScroll:true});
+  previousFocus=null;
+}
+function closePanel() {
+  if (!panel) return;
+  if (panel === 'work' && !Workbench.canLeave()) return;
+  dismissPanel();
+}
+function dismissPanel() {
+  hidePanel();
+  if (!appInfo.nativeBack && !panelBackPending && window.history?.state?.codexPanel) {
+    panelBackPending=true;
+    window.history.back();
+  }
+}
+// Only a settled home screen may delegate Back to Android. A second press
+// during the exit transition must not take the user out of the application.
+window.onSystemBack = function () {
+  if (pendingApproval) { answerApproval(false); return true; }
+  if (!panel) {
+    if (!$('#commandList').hidden) { Workbench.dismissCommands(); return true; }
+    return !!panelExit || panelBackPending;
+  }
+  if ((panel === 'files' && files.back()) || Workbench.back()) return true;
+  dismissPanel();
+  return true;
+};
+function autosize() {
+  const inp = $('#inp');
+  inp.style.height = 'auto';
+  inp.style.height = Math.min(inp.scrollHeight,155) + 'px';
+}
+function updateSendState() {
+  const btn = $('#btnSend'), inp = $('#inp');
+  if (ACP.phase === 'ready') $('#engineStatus').textContent = state.stopping ? '停止中' : state.busy ? '生成中' : '就绪';
+  const mode = state.busy ? 'stop':'up';
+  if (btn.dataset.mode !== mode) { btn.dataset.mode = mode; btn.innerHTML = icon(mode); }
+  btn.setAttribute('aria-label', state.stopping ? '正在停止' : state.busy ? '停止生成' : '发送');
+  btn.disabled = state.busy ? state.stopping : (!inp.value.trim() && !state.refs.length) || state.resuming || state.readOnly || ACP.configPending;
+  inp.placeholder = state.readOnly ? (ACP.phase==='auth'?'登录后可以发送，草稿会保留':'连接后可发送，草稿会保留') : attachmentPrompt(state) || (state.busy ? '写下一个问题…' : Picker.direct()?'输入消息，只发送文字…':'给 '+Picker.label()+' 发消息…');
+  Workbench.refresh();
+  if (panel === 'termwrap') termButtons();
+}
+function toast(msg) {
+  const el = $('#toast'); el.textContent = msg; el.classList.add('show'); el.style.opacity = '1';
+  clearTimeout(toastT); toastT = setTimeout(() => { el.classList.remove('show'); el.style.opacity = '0'; }, 2200);
+}
+function bindUI() {
+  $('#btnDeny').onclick = () => answerApproval(false);
+  $('#btnApprove').onclick = () => answerApproval(true);
+  $('#permission').addEventListener('cancel', ev => { ev.preventDefault(); answerApproval(false); });
+  const inp = $('#inp');
+  inp.addEventListener('input', () => { autosize(); updateSendState(); scheduleDraft(); Workbench.suggest(); });
+  // Keep focus after the first Escape. A key held down, IME composition or closing a command
+  // list must never stop a turn, and a new turn cannot inherit the previous shortcut.
+  let escapeTurn=null, escapeAt=0;
+  const clearEscape=()=>{escapeTurn=null;escapeAt=0;};
+  inp.addEventListener('blur',clearEscape);
+  inp.addEventListener('input',clearEscape);
+  inp.addEventListener('keydown', e => {
+    if (e.isComposing || e.keyCode === 229 || Workbench.commandKey(e)) return clearEscape();
+    if (e.key==='Escape' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && state.busy && !state.stopping && !panel && !pendingApproval) {
+      e.preventDefault();
+      if (e.repeat) return;
+      const now=performance.now();
+      if (escapeTurn && escapeTurn===state.acpMsg && now-escapeAt<=500) {clearEscape();stopTurn();}
+      else {escapeTurn=state.acpMsg;escapeAt=now;}
       return;
     }
-    return Reflect.apply(target, thisArg, args);
-  }
-});
-
-/* ─────────── UI 绑定 ─────────── */
-function bindUI() {
-  const inp = $('#inp'), sendBtn = $('#btnSend');
-
-  inp.addEventListener('input', () => { autosize(); updateSendState(); });
-  inp.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(inp.value); }
+    clearEscape();
+    if (e.key !== 'Enter' || e.shiftKey || (!Workbench.enterSends() && !e.ctrlKey && !e.metaKey)) return;
+    e.preventDefault(); Workbench.submit();
   });
-  sendBtn.addEventListener('click', () => send(inp.value));
-
-  $$('.sg').forEach(b => b.onclick = () => send(b.dataset.prompt));
-
+  $('#btnSend').onclick = () => state.busy ? stopTurn() : Workbench.submit();
+  $$('.sg').forEach(b => b.onclick = () => editPrompt({ text:b.dataset.prompt }));
+  for (const btn of $$('[data-sample]')) btn.onclick=()=>editPrompt({text:btn.dataset.sample});
+  $('#directModel').onclick=()=>Picker.models();
+  $('#btnProviderSetup').onclick=()=>ACP.phase==='auth'?Workbench.go('channels'):
+    state.channel && Workbench.profile()?Workbench.channelDetail(state.channel,modelValue('model'),'direct'):Workbench.go('direct');
+  $('#btnRetry').onclick = () => ACP.phase==='stopped' ? reconnect() : state.channel ? Workbench.channelDetail(state.channel) :
+    ACP.phase === 'auth' ? Picker.signIn() : appInfo.runtimeIssue ? LocalEngine.open() : reconnect();
+  $('#btnScope').onclick=()=>LocalEngine.permissions(openSettings);
+  $('#btnRuntime').onclick=()=>LocalEngine.open(openSettings);
   $('#btnDrawer').onclick = openDrawer;
-  $('#btnCloseDrawer').onclick = closeDrawer;
-  $('#scrim').onclick = closeDrawer;
-  $('#btnNew').onclick = newSession;
-  $('#btnNew2').onclick = newSession;
-
-  $('#btnEngine').onclick = openSheet;
-  $('#scrim2').onclick = closeSheet;
-  $('#btnSheetDone').onclick = closeSheet;
-  $$('.opt').forEach(o => o.onclick = () => { setEngine(o.dataset.eng); closeSheet(); });
-
-  $('#btnTerm').onclick = () => { $('#termwrap').classList.add('on'); closeDrawer(); $('#tinp').focus(); };
-  $('#btnTermClose').onclick = () => $('#termwrap').classList.remove('on');
+  bindDrawerDrag();
+  bindSheetDrag();
+  $('#btnCloseDrawer').onclick = $('#scrim').onclick = $('#btnSheetDone').onclick = $('#btnTermClose').onclick = closePanel;
+  ChatLibrary.bind();
+  $('#btnNew').onclick = $('#btnNew2').onclick = $('#btnContinue').onclick = e => {
+    if (!canSwitch()) return;
+    const folder=e?.currentTarget?.id==='btnNew2' ? ChatLibrary.filter() : null;
+    if(newSession()) {state.folder=folder || ''; $('#inp').focus();}
+  };
+  $('#sessionSearch').addEventListener('input',renderSessions);
+  $('#sessionList').onclick = ev => {
+    const b = ev.target.closest('button');
+    if (b?.dataset.chat) switchChat(b.dataset.chat,Number(b.dataset.at));
+    if (b?.dataset.more) manageChat(b.dataset.more);
+  };
+  $('#btnRename').onclick = () => {
+    const title = $('#titleInput').value.trim();
+    if (!title) return toast('请输入会话名称');
+    if (!store.rename(selectedId,title)) return toast('未能更新名称');
+    if (selectedId === state.id) state.title = title;
+    $('#sessionSearch').value = ''; renderSessions(); showPanel('drawer');
+  };
+  $('#btnDelete').onclick = deleteChat;
+  $('#sessionTabs').onclick = e => { const b = e.target.closest('[data-filter]'); if (b) selectTab(b.dataset.filter); };
+  $('#btnState').onclick = $('#btnAbout').onclick = openSettings;
+  Picker.bind();
+  $('#theme').onchange = e => {
+    applyTheme(e.target.value);
+    try { storage.setItem('codex.theme',e.target.value); } catch (_) { toast('未能保存外观偏好'); }
+  };
+  systemDark?.addEventListener?.('change', () => applyTheme($('#theme').value));
+  $('#btnFiles').onclick = () => files.open();
+  $('#btnWorkspace').onclick = $('#settingsWorkspace').onclick = () => Project.recent();
+  $('#btnTerm').onclick = $('#settingsTerm').onclick = () => openTerminal();
+  $('#btnLogin').onclick = () => state.channel ? Workbench.go('channels') : Picker.signIn(ACP.auth==='logged_in');
+  $('#btnTermClear').onclick = () => { $('#tout').textContent = ''; };
+  $('#termLogin').onclick = () => { if (Picker.anti())return Picker.signIn(); if ($('#tinp').value === LOGIN || $('#tinp').value === BROWSER_LOGIN) $('#tinp').value = ''; termExec(LOGIN); };
+  $('#termBrowser').onclick = () => { if (Picker.anti())return; if ($('#tinp').value === LOGIN || $('#tinp').value === BROWSER_LOGIN) $('#tinp').value = ''; termExec(BROWSER_LOGIN); };
+  $('#termApiKey').onclick = () => { if (Picker.anti())return; startCodexApiKeyLogin(); };
+  $('#termCheck').onclick = () => { if (Picker.anti())return Picker.signIn(true); if ($('#tinp').value === CHECK) $('#tinp').value = ''; termExec(CHECK); };
+  $('#termReconnect').onclick = () => { if (!state.busy) { closePanel(); reconnect(); } };
+  $('#termRun').onclick = submitTerm;
   $('#tinp').addEventListener('keydown', e => {
-    if (e.key === 'Enter') {
-      const v = e.target.value.trim();
-      if (v) { termExec(v); e.target.value = ''; }
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && !termJob) { e.preventDefault(); submitTerm(); }
+  });
+  const feed = $('#feed');
+  feed.addEventListener('scroll', () => {
+    stickBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 85;
+    setJumpVisible(!stickBottom && !!state.messages.length);
+  });
+  $('#jump').onclick = () => scrollBottom(true);
+  window.addEventListener('resize', () => { resetDrawerDrag(); resetSheetDrag(); setEdgeMetrics(); syncChrome(); autosize(); if (state.messages.length) scrollBottom(); });
+  window.addEventListener('pagehide', () => { clearApprovals(); Workbench.pauseQueue(); saveCurrent(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { resetDrawerDrag(); resetSheetDrag(); panelExit?.finish(); saveCurrent(); }
+  });
+  document.addEventListener('keydown', e => {
+    if ($('#permission').open) return;
+    if (e.key === 'Escape' && panel && !e.isComposing && e.keyCode!==229 && !e.defaultPrevented) {
+      window.onSystemBack();
     }
   });
-
-  $('#btnAbout').onclick = () => { closeDrawer(); showAbout(); };
-
-  updateSendState();
+  window.addEventListener('popstate', () => {
+    if (appInfo.nativeBack) return;
+    // A click may have opened another panel before the preceding back() returned.
+    if (panelBackPending) {
+      panelBackPending=false;
+      if (panel && !window.history.state?.codexPanel) window.history.pushState({codexPanel:true},'');
+      return;
+    }
+    if (pendingApproval) {
+      answerApproval(false);
+      if (panel) window.history.pushState({codexPanel:true},'');
+      return;
+    }
+    if ((panel === 'files' && files.back()) || Workbench.back()) {
+      window.history.pushState({codexPanel:true},''); return;
+    }
+    hidePanel();
+  });
 }
 
-function autosize() {
-  const t = $('#inp');
-  t.style.height = 'auto';
-  t.style.height = Math.min(t.scrollHeight, 132) + 'px';
-}
-
-function updateSendState() {
-  const v = $('#inp').value.trim();
-  $('#btnSend').disabled = !v || state.busy;
-  $('#cnt').textContent = v ? `${v.length}` : '';
-}
-
-function openDrawer() { $('#drawer').classList.add('on'); $('#scrim').classList.add('on'); renderSessions(); }
-function closeDrawer() { $('#drawer').classList.remove('on'); $('#scrim').classList.remove('on'); }
-function openSheet() { $('#sheet').classList.add('on'); $('#scrim2').classList.add('on'); }
-function closeSheet() { $('#sheet').classList.remove('on'); $('#scrim2').classList.remove('on'); }
-
-function renderSessions() {
-  const box = $('#sessionList');
-  if (!state.sessions.length) {
-    box.innerHTML = '<div class="dempty">还没有历史会话<br>发一条消息就会记在这里</div>';
+/* Permission requests live in memory only. Never apply a choice to a later request. */
+const approvals = new Map();
+let pendingApproval = '', approvalTimer = 0;
+function requestApproval(req) {
+  const id = req.requestId;
+  if (typeof id !== 'string' || !id || approvals.has(id)) return;
+  if (state.restricted || !state.busy || state.stopping || (!req.title && !req.command) || !$('#permission').showModal) {
+    try { Codex.acpPermission(id,false); } catch (_) {}
     return;
   }
-  box.innerHTML = state.sessions.map(s =>
-    `<button class="ditem" data-id="${s.id}">
-      <svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>
-      <span class="dtxt">${esc(s.title)}</span>
-    </button>`
-  ).join('');
-  $$('.ditem[data-id]', box).forEach(b => {
-    b.onclick = () => { toast('历史会话回放即将接入'); closeDrawer(); };
-  });
+  req.deadline = Date.now() + (Number(req.timeoutSeconds) || 60) * 1000;
+  approvals.set(id, req);
+  showApproval();
 }
-
-function showAbout() {
-  state.messages.push({
-    role: 'assistant',
-    text: `**Codex Mobile** · 自研界面\n\n` +
-          `- 引擎：${ENGINE[state.engine].name}\n` +
-          `- 运行时：proot Ubuntu ARM64\n` +
-          `- 界面：WebView + 本地 HTML\n` +
-          `- ACP：原生长连接（失败自动切本地 HTTP 桥）\n\n` +
-          `引擎可在顶栏切换，两个引擎共用同一个工作区与终端。`,
-  });
-  render();
+function showApproval() {
+  if (pendingApproval || !approvals.size) return;
+  const [id, req] = approvals.entries().next().value;
+  const dialog = $('#permission');
+  const show = value => String(value || '').replace(/[\u202a-\u202e\u2066-\u2069]/g, '�');
+  pendingApproval = id;
+  $('#approvalTitle').textContent = show(req.title);
+  $('#approvalCommand').hidden = !req.command || req.title === req.command;
+  $('#approvalCommand').textContent = show(req.command);
+  $('#approvalNote').textContent = '此操作需要额外权限。超时将自动拒绝。';
+  $('#btnApprove').disabled = true;
+  try { dialog.showModal(); syncChrome(); } catch (_) { return answerApproval(false); }
+  // Avoid a tap intended for the previous control or the preceding request.
+  approvalTimer = setTimeout(() => {
+    if (pendingApproval === id && Date.now() < req.deadline) $('#btnApprove').disabled = false;
+  },450);
 }
-
-/* 轻提示 */
-let toastT = null;
-function toast(msg) {
-  let el = $('#toast');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'toast';
-    el.style.cssText = 'position:fixed;left:50%;bottom:88px;transform:translateX(-50%);' +
-      'background:var(--text);color:var(--bg);font-size:12.5px;padding:8px 14px;' +
-      'border-radius:999px;z-index:99;opacity:0;transition:opacity .2s;pointer-events:none;' +
-      'max-width:80vw;text-align:center';
-    document.body.appendChild(el);
-  }
-  el.textContent = msg;
-  el.style.opacity = '1';
-  clearTimeout(toastT);
-  toastT = setTimeout(() => el.style.opacity = '0', 1900);
+function answerApproval(allow) {
+  const id = pendingApproval;
+  const req = approvals.get(id);
+  if (!req || (allow && $('#btnApprove').disabled)) return;
+  const accept = allow && !document.hidden && Date.now() < req.deadline && state.busy && !state.stopping;
+  try { if (!Codex.acpPermission(id,accept)) toast('请求已失效'); }
+  catch (_) { toast('无法提交决定，未授权'); }
+  removeApproval(id);
 }
-
-/* 窗口尺寸变化时保持底部可见 */
-window.addEventListener('resize', () => { autosize(); scrollBottom(); });
+function removeApproval(id) {
+  approvals.delete(id);
+  if (pendingApproval !== id) return;
+  clearTimeout(approvalTimer); pendingApproval = '';
+  $('#permission').close();syncChrome();
+  $('#approvalTitle').textContent = $('#approvalCommand').textContent = '';
+  showApproval();
+}
+function clearApprovals() {
+  for (const id of approvals.keys()) { try { Codex.acpPermission(id,false); } catch (_) {} }
+  approvals.clear();
+  if (pendingApproval) removeApproval(pendingApproval);
+}
 
 boot();
+window.__cmReady = true;

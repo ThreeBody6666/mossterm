@@ -1,0 +1,267 @@
+#!/usr/bin/env node
+/** Offline, single-file tour. No WebView, filesystem, credentials, or model provider.
+ * Demo data is injected only here. None of this file is part of the Android package. */
+const fs = require('node:fs');
+const path = require('node:path');
+function demo() {
+  const sample = {
+    '': ['src/', 'test/', 'README.md', 'package.json'],
+    src: ['app.js', 'colors.css'],
+    test: ['app.test.js'],
+    'src/app.js': 'export function total(items) {\n  if (!items.length) return;\n  return items.reduce((n, item) => n + item.amount, 0);\n}',
+    'src/colors.css': ':root {\n  --accent: #095a48;\n  --surface: #fcfdfb;\n}',
+    'test/app.test.js': "import { total } from '../src/app.js';\nimport assert from 'node:assert/strict';\nassert.equal(total([]), 0);",
+    'README.md': '# 示例项目\n\n计算订单金额总和。测试覆盖空数组。',
+    'package.json': '{\n  "name": "example",\n  "type": "module",\n  "scripts": { "test": "node --test" }\n}',
+  };
+  const catalogs = { codex:[
+    {id:'model',currentValue:'演示模型',options:[{value:'演示模型'},{value:'快速演示'}]},
+    {id:'reasoning_effort',currentValue:'中',options:[{value:'低'},{value:'中'},{value:'高'}]},
+  ], antigravity:[
+    {id:'variant',category:'model',currentValue:'demo-a',options:[{group:'示例',options:[
+      {value:'demo-a',name:'反重力示例 A',description:'仅演示模型切换'},
+      {value:'demo-b',name:'反重力示例 B',description:'仅演示推理档位'}]}]},
+    {id:'budget',category:'thought_level',currentValue:'low',options:[{value:'low'},{value:'high'}]},
+  ]};
+  const initialSource = sample['src/app.js'];
+  const staged = {...sample};
+  staged['src/app.js']=sample['src/app.js'].replace('  if (!items.length) return;\n','');
+  const baseline={...staged, 'test/app.test.js':sample['test/app.test.js'].split('\n')[0]};
+  // The two branches point at immutable snapshots. Editing the example working tree cannot
+  // rewrite historical patches or change the branch selected by the example checkout.
+  const first='173bc17a'.repeat(5), main='5daba302'.repeat(5), checkout='843b8fea'.repeat(5);
+  const v1=baseline['src/app.js'].replace('item.amount, 0','item.amount');
+  const commits=[
+    {hash:checkout,parents:[main],subject:'空订单的总额默认为 0',author:'林一',date:'2026-11-09T13:40:00+08:00',
+      body:'给 reduce 提供初始值，避免空数组抛出异常。',changes:{'src/app.js':[v1,baseline['src/app.js']]}},
+    {hash:main,parents:[first],subject:'增加界面配色和订单项目说明',author:'陈雨',date:'2026-11-08T16:00:00+08:00',
+      body:'补充示例项目的使用说明。',changes:{'README.md':[null,baseline['README.md']],'src/colors.css':[null,baseline['src/colors.css']]}},
+    {hash:first,parents:[],subject:'初始化订单计算器',author:'林一',date:'2026-11-06T10:15:00+08:00',body:'',
+      changes:{'src/app.js':[null,v1],'test/app.test.js':[null,baseline['test/app.test.js']],'package.json':[null,baseline['package.json']]}}
+  ];
+  function diff(name,from,to) {
+    const left=from===null?[]:from.split('\n'),right=to.split('\n');
+    const out=['diff --git a/'+name+' b/'+name,'--- '+(from===null?'/dev/null':'a/'+name),'+++ b/'+name,
+      '@@ -'+(left.length?1:0)+','+left.length+' +1,'+right.length+' @@'];
+    while (left.length || right.length) {
+      if (left[0]===right[0]) {out.push(' '+left.shift());right.shift();}
+      else if (!left.length || (right.length && left.includes(right[1]))) out.push('+'+right.shift());
+      else out.push('-'+left.shift());
+    }
+    return {diff:out.join('\n'),truncated:false};
+  }
+  const versions=Object.create(null);
+  const revision=file=>'demo-rev-'+(versions[file]||0);
+  function workspace(req,base) {
+    if (Array.isArray(req)) {
+      const [file,offset,filter]=req;
+      const entry=Object.hasOwn(sample,file) && sample[file];
+      if (Array.isArray(entry)) {
+        const matches=entry.filter(s=>s.toLowerCase().includes(filter.toLowerCase()));
+        return {entries:matches.slice(offset,offset+100).map(s=>({dir:s.endsWith('/'),name:s.replace(/\/$/,'')})),total:matches.length};
+      }
+      return typeof entry==='string' ? {body:entry,revision:revision(file)} : {error:'示例中不存在这个文件'};
+    }
+    const dir=base.slice(6), prefix=dir?dir+'/':'', file=prefix+req.name;
+    const docs=Object.keys(sample).filter(p=>p && p.startsWith(prefix));
+    if (req.op==='checkDir') return Object.hasOwn(sample,file) && Array.isArray(sample[file])?
+      {directory:true}:{error:'示例目录不存在，刷新页面后新建的示例目录会重置'};
+    if (req.op==='status') {
+      const entries=docs.filter(name=>typeof sample[name]==='string').map(name=>({
+        name:name.slice(prefix.length),xy:!Object.hasOwn(staged,name)?'??':(staged[name]===baseline[name]?' ':'M')+(sample[name]===staged[name]?' ':'M')
+      })).filter(e=>e.xy!=='  ');
+      return {entries,branch:'example/checkout'};
+    }
+    if (req.op==='diff') return diff(req.name,(req.staged?baseline:staged)[file],(req.staged?staged:sample)[file]);
+    if (req.op==='branches') return {branches:[{name:'example/checkout',hash:checkout,current:true},{name:'main',hash:main,current:false}],more:false};
+    if (req.op==='history') {
+      const tip=req.tip || checkout, at=commits.findIndex(c=>c.hash===tip), offset=req.offset || 0;
+      if (at<0) return {error:'示例分支不存在'};
+      const rows=commits.slice(at).filter(c=>Object.keys(c.changes).some(k=>k.startsWith(prefix)));
+      return {tip,commits:rows.slice(offset,offset+20).map(({hash,subject,author,date})=>({hash,subject,author,date})),more:rows.length>offset+20};
+    }
+    if (req.op==='commit' || req.op==='commitDiff') {
+      const commit=commits.find(c=>c.hash===req.hash);
+      if (!commit) return {error:'示例提交不存在'};
+      const {changes,...metadata}=commit;
+      if (req.op==='commitDiff') return Object.hasOwn(changes,file)?diff(req.name,...changes[file]):{error:'文件没有改动'};
+      const entries=Object.keys(changes).filter(k=>k.startsWith(prefix)).map(k=>({name:k.slice(prefix.length),xy:changes[k][0]===null?'A':'M'}));
+      return {...metadata,entries,skipped:0};
+    }
+    if (req.op==='mkdir' || req.op==='write') {
+      if (!Array.isArray(sample[dir]) || !visibleWorkspaceName(req.name)) return {error:'无效的示例路径'};
+      if (!req.revision && Object.hasOwn(sample,file)) return {error:'已有同名文件或目录，未覆盖'};
+      if (req.revision && revision(file)!==req.revision) return {error:'示例文件已更改'};
+      if (!req.revision) sample[dir].push(req.name+(req.op==='mkdir'?'/':''));
+      sample[file]=req.op==='mkdir'?[]:req.content;
+      versions[file]=(versions[file]||0)+1;
+      return {saved:true};
+    }
+    if (req.op==='search') {
+      const hits=[],q=req.q.toLowerCase();
+      for (const key of docs) {
+        const name=key.slice(prefix.length),dir=Array.isArray(sample[key]);
+        if (req.byName) {if (name.split('/').pop().toLowerCase().includes(q)) hits.push({name,dir});}
+        else if (!dir) sample[key].split('\n').forEach((s,i)=>{if(s.toLowerCase().includes(q))hits.push({name,line:i+1,snippet:s.trim()});});
+      }
+      return {hits:hits.slice(0,80),files:docs.filter(k=>typeof sample[k]==='string').length,partial:hits.length>80};
+    }
+    return {error:'离线演示不支持这项操作'};
+  }
+  let sessionId = '', cwd = '/root', n = 0, stream, tick, pending = '', engine = 'codex';
+  const profile={id:'offline-example',name:'离线示例渠道',model:'demo/writer',protocol:'chat',unlocked:true,base:'https://example.invalid/v1'};
+  const choices=[profile.model,'demo/planner','demo/reader','demo/editor','demo/tutor','demo/reviewer'];
+  let channel='', channelModel='';
+  const probes=new Map();
+  let connectionId='', localId='', turnId='', busy=false, ready=false;
+  const event = (kind,value) => window.onNative('acp',kind,JSON.stringify(value),connectionId);
+  const update = data => event('acp_update',{sessionId,mobileTurn:turnId,update:data});
+  const reset = () => {clearInterval(stream);clearTimeout(tick);pending='';busy=false;};
+  const done = stopReason => {reset();event('acp_done',{mobileTurn:turnId,stopReason});};
+  const start = (id,folder = '/root',target='codex',service='',model='') => {
+    if (busy) return 'busy';
+    if (target!=='direct' && !Object.hasOwn(catalogs,target)) return 'unsupported';
+    reset();cwd=folder;engine=target;ready=false;localId='';turnId='';
+    channel=service;channelModel=model;
+    sessionId=id || 'demo-'+Date.now()+'-'+(++n);
+    const connection=connectionId='demo-connection-'+(++n);
+    if (engine==='direct') {ready=true;return 'ready';}
+    setTimeout(()=>{
+      if(connection!==connectionId)return;
+      ready=true;event('acp_ready',{engine,configOptions:catalogs[engine]});
+    },80);
+    return 'starting';
+  };
+  function answer(text) {
+    let offset = 0;
+    stream = setInterval(()=>{
+      update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:text.slice(offset,offset+5)}});
+      offset+=5;
+      if (offset>=text.length) done('end_turn');
+    },75);
+  }
+  const report = '### 空数组没有返回数值\n\n示例项目里的 `total([])` 会提前返回 `undefined`。可以保留 `reduce` 的初始值，统一处理空数组和非空数组。\n\n```js\nexport function total(items) {\n  return items.reduce(\n    (n, item) => n + item.amount, 0\n  );\n}\n```\n\n以上为演示数据，未实际运行命令或修改文件。';
+  window.Codex = {
+    prefs:()=>null,
+    info:()=>JSON.stringify({version:'0.5.2 · 离线演示',root:'/root',demo:true}),
+    acpState:()=>JSON.stringify({sessionId,cwd,engine,channel,channelModel,connectionId,localId,turnId,ready,busy,closed:!connectionId,auth:'unknown'}),
+    channelList:()=>JSON.stringify([profile]),
+    probeChannel:(requestId,action,id,base,model)=>{
+      if (id!==profile.id) return '请选用离线示例渠道';
+      const scope=action==='test' && model?'model':'catalog';
+      const timer=setTimeout(()=>{
+        probes.delete(requestId);
+        const found=choices.includes(model);
+        const result={requestId,action,id,scope,ok:true,unlocked:true,models:choices,found};
+        if (scope==='model' && !found) Object.assign(result,{ok:false,error:'离线示例只支持目录中的模型，请先拉取并选择。'});
+        window.onNative('channel','probe',JSON.stringify(result));
+      },420);
+      probes.set(requestId,timer);
+      return 'started';
+    },
+    cancelChannelProbe:id=>{clearTimeout(probes.get(id));probes.delete(id);return 'ok';},
+    openChannel:(dir,id,service,model,restricted,target)=>{
+      if(service!==profile.id || !choices.includes(model) || restricted || !['direct','codex'].includes(target))return 'invalid';
+      return start(id,dir,target,service,model);
+    },
+    directPrompt:(connection,local,turn,text,history)=>{
+      if(!ready || busy || connection!==connectionId || engine!=='direct' || (localId && localId!==local))return '-1';
+      const payload=JSON.parse(history);
+      if(payload.model!==channelModel || payload.session!==sessionId || payload.channel!==channel || payload.local!==local)return '-1';
+      localId=local;turnId=turn;busy=true;
+      const explain=/解释|概念/.test(text) || channelModel==='demo/tutor';
+      const title=explain?'用例子解释一个概念':'一份简短的写作计划';
+      const content=explain?'| 步骤 | 做法 |\n| --- | --- |\n| 描述 | 用一句话说明含义 |\n| 举例 | 联系一个熟悉的场景 |\n| 验证 | 想一个相反的例子 |':
+        '| 阶段 | 要做的事 | 时间 |\n| --- | --- | ---: |\n| 准备 | 明确主题和读者 | 5 分钟 |\n| 起草 | 写出三个要点 | 15 分钟 |\n| 修改 | 检查逻辑和用词 | 10 分钟 |';
+      answer('### '+title+'\n\n'+content+'\n\n- [x] 确定方向\n- [ ] 补充一个例子\n\n> 离线示例 · 本轮包含 '+payload.turns.length+' 轮历史。没有联网。');
+      return String(++n);
+    },
+    acpStart:()=>start(), acpNewSession:()=>start(), acpResume:id=>start(id),
+    acpEngine:(dir,id,target)=>start(id,dir,target),
+    acpProject:(dir,id)=>start(id,dir), execIn:(cmd,base)=>window.Codex.exec(cmd,base),
+    acpConfigure:(connection,id,value)=>{
+      const option=catalogs[engine].find(o=>o.id===id);
+      if (!ready || busy || connection!==connectionId || !option ||
+          !option.options.flatMap(o=>o.options || [o]).some(o=>o.value===value))return 'noop';
+      setTimeout(()=>{
+        if(connection!==connectionId)return;
+        option.currentValue=value;event('acp_config',{configOptions:catalogs[engine]});
+      },60);
+      return 'sent';
+    },
+    acpPromptFor:(connection,local,turn,text)=>{
+      if(engine==='direct' || !connection || connection!==connectionId || busy || (localId && local!==localId))return '-1';
+      localId=local;turnId=turn;busy=true;
+      const id=String(++n);
+      tick=setTimeout(()=>{
+        if (/运行.*测试/.test(text) && !text.includes('先只读')) {
+          pending='demo-'+id;
+          event('acp_permission',{requestId:pending,title:'示例项目测试（仅演示）',command:'npm test',timeoutSeconds:60});
+          tick=setTimeout(()=>{event('acp_permission_clear',{requestId:pending,reason:'timeout'});done('cancelled');},60000);
+        } else if (/读懂|项目结构/.test(text)) {
+          answer('### 订单金额计算器\n\n这是本地演示用的小项目。\n\n- `src/app.js` 负责计算订单总额。\n- `test/app.test.js` 检查空订单的返回值。\n- `package.json` 里定义了测试命令。\n\n点右上角的 **全部功能** 可搜索项目、查看代码改动，或选择消息导出。');
+        } else {
+          update({sessionUpdate:'tool_call',toolCallId:'t'+id,title:'查看示例 src/app.js',status:'completed',content:[{type:'text',text:sample['src/app.js']}]});
+          update({sessionUpdate:'tool_call',toolCallId:'s'+id,title:'对照示例测试',status:'completed',content:[{type:'text',text:sample['test/app.test.js']}]});
+          answer(sample['src/app.js'].includes('if (!items.length) return;') ? report : '已读取你编辑的示例文件。\n\n离线演示可以编辑本页的示例项目，刷新页面后文件会重置。没有执行真实命令。');
+        }
+      },280);
+      return ready?id:'queued';
+    },
+    acpPermission:(id,allow)=>{
+      if (id!==pending) return false;
+      clearTimeout(tick);pending='';
+      if (!allow) answer('你拒绝了这次示例操作。没有执行任何命令。');
+      else {
+        const source=sample['src/app.js'];
+        const fixed=source===staged['src/app.js'], original=source===initialSource;
+        update({sessionUpdate:'tool_call',toolCallId:'test-'+id,title:'示例测试结果 · 未执行命令',status:'completed',
+          content:[{type:'text',text:original?'total([])\n预期 0，示例返回 undefined':fixed?'total([])\n示例返回 0':'你已编辑示例。离线模式不会运行代码。'}]});
+        answer(original?report:fixed?'### 已移除提前返回\n\n当前文件与示例修复版相同。`total([])` 会使用初始值 `0`。\n\n这是文件对照结果，未执行真实命令。':'已读取编辑后的示例。离线演示不会运行自定义代码。');
+      }
+      return true;
+    },
+    acpCancel:()=>{done('cancelled');return 'sent';},
+    acpStop:()=>{reset();connectionId='';ready=false;},
+    exec:(cmd,base='/root')=>{
+      const id='demo-'+(++n);
+      setTimeout(()=>{
+        if (cmd.startsWith('exec /opt/node/bin/node -e ')) {
+          const encoded=cmd.split("'").at(-2);
+          const req=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))));
+          const payload=workspace(req,base);
+          window.onNative(id,'out',JSON.stringify(payload));window.onNative(id,'exit','0');
+        } else {
+          window.onNative(id,'out','离线演示无法运行终端命令或登录。');window.onNative(id,'exit','1');
+        }
+      },120);
+      return id;
+    },
+    kill:()=>{},
+  };
+}
+const base=path.resolve(process.env.WEB_ASSETS || path.join(__dirname,'../src/www'));
+const read = name=>fs.readFileSync(path.join(base,name),'utf8');
+const html = read('index.html')
+  .replace('<title>Codex Mobile</title>', '<title>Codex Mobile · 离线演示</title><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; connect-src \'none\'; base-uri \'none\'; form-action \'none\'">')
+  .replace('<link rel="stylesheet" href="app.css">',()=>`<style>${read('app.css')}
+    .demo-tag { font-size:12px; color:var(--green); background:var(--wash); border-radius:12px; padding:3px 9px }
+    #btnLogin,.term-actions,#authTitle,#authDetail,#version { display:none!important }
+    .account:after { content:'离线演示 · 所有回复、模型和文件均为示例'; color:var(--hint); font-size:13px }
+  </style>`)
+  .replace('<link rel="stylesheet" href="picker.css">',()=>'<style>'+read('picker.css')+'</style>')
+  .replace('<link rel="stylesheet" href="workbench.css">',()=>`<style>${read('workbench.css')}
+    .demo-tag{flex:none;font-size:11px}
+    @media(max-width:400px){.demo-tag{padding:3px 5px} .top #btnTerm{display:none}}
+    @media(max-width:349px){.demo-tag{padding:2px 4px;max-width:30px;line-height:1.2;text-align:center}}
+  </style>`)
+  .replace('<div class="spacer"></div>', '<span class="demo-tag">离线演示</span><div class="spacer"></div>')
+  .replace('Antigravity · Google 登录','Antigravity · 离线示例')
+  .replace('<div class="engine-actions">','<div class="note">离线演示仅模拟切换，无需登录或联网。</div><div class="engine-actions">')
+  .replace('src="studio.svg"', 'src="data:image/svg+xml;base64,' + Buffer.from(read('studio.svg')).toString('base64') + '"')
+  .replace('src="chat.svg"', 'src="data:image/svg+xml;base64,' + Buffer.from(read('chat.svg')).toString('base64') + '"')
+  .replace('<script src="conversation.js"></script>',()=>`<script>(${demo.toString()})();</script><script>${read('conversation.js')}</script>`)
+  .replace(/<script src="(workspace|project|workbench|library|picker|app)\.js"><\/script>/g,(_,f)=>`<script>${read(f+'.js')}</script>`);
+const output = process.argv[2] || path.resolve(__dirname,'../out/Codex-Mobile-demo.html');
+fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,html);
+console.log(output);

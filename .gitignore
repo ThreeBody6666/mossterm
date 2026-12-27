@@ -2,9 +2,14 @@
 classes/
 dexout/
 *.apk
+*.idsig
 *.keystore
 *.jks
+*.p12
+*.pass
 *.log
 *.bak*
+__pycache__/
+*.pyc
 node_modules/
 src/www-backups/

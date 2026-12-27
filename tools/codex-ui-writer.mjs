@@ -1,11 +1,11 @@
-import { CodexAppAdapter } from 'file:///C:/Users/Lenovo/.dsh/profiles/desktop/node_modules/dsh-codex-app-provider/lib/adapter.js'
-import { CodexAppServer } from 'file:///C:/Users/Lenovo/.dsh/profiles/desktop/node_modules/dsh-codex-app-provider/lib/app-server.js'
-import { createSessionLog } from 'file:///C:/Users/Lenovo/.dsh/profiles/desktop/node_modules/dsh-codex-app-provider/lib/binding.js'
-import { probeCodexVersion, resolveCodexCommand } from 'file:///C:/Users/Lenovo/.dsh/profiles/desktop/node_modules/dsh-codex-app-provider/lib/codex-command.js'
-import { CodexSupervisor } from 'file:///C:/Users/Lenovo/.dsh/profiles/desktop/node_modules/dsh-codex-app-provider/lib/supervisor.js'
+import { CodexAppAdapter } from 'dsh-codex-app-provider/lib/adapter.js'
+import { CodexAppServer } from 'dsh-codex-app-provider/lib/app-server.js'
+import { createSessionLog } from 'dsh-codex-app-provider/lib/binding.js'
+import { probeCodexVersion, resolveCodexCommand } from 'dsh-codex-app-provider/lib/codex-command.js'
+import { CodexSupervisor } from 'dsh-codex-app-provider/lib/supervisor.js'
 
-const workspace = 'F:\\AI\\codexmobile-work\\src\\www-codex'
-const codexHome = 'C:\\Users\\Lenovo\\.codex'
+const workspace = process.env.CODEX_UI_WORKSPACE || './src/www-codex'
+const codexHome = process.env.CODEX_HOME || '~/.codex'
 const model = 'xingchiapi/gpt-6.1-sol'
 
 const prompt = `You are Codex working in this directory. Redesign the mobile WebView UI for "Codex Mobile".
