@@ -89,7 +89,42 @@
 
 ---
 
-## 4. 关键仓库约束（修改时务必遵守）
+## 5. 新需求交接（用户刚提出，优先安排给 Gemini 网页端继续写）
+
+> 记录时间：2026-12-27（仓库已于本次切换为 **Public 公开开源**）
+
+### 5.1 权限 / 审查模式（类似 Claude Code / Codex / DSH-Go）
+- **现状痛点**：
+  - 目前只有布尔值 `restricted`（`src/CodexShellXX.java:2327, 2738-2741, 3530-3533`）：`true` 固定传 `--sandbox=read-only --mcp-approval-policy=deny`，`false` 固定传 `--sandbox=workspace-write`；`antigravity acp --stdio --disable-telemetry` 未透传审批策略。
+  - `deferPermissionRequest()`（`src/CodexShellXX.java:2825-2870`）每次都强制弹窗手动确认（只有 `allow_once` / `reject_once`），缺少「自动通过」和「跳过权限」模式。
+- **目标设计（4 档按会话可选）**：
+  1. **`read-only`（只读分析）**：仅允许读取/搜索，拒绝写入和高风险命令（复用现有 `restricted` 语义）。
+  2. **`ask`（审查询问，默认）**：需授权的工具/命令弹原生确认窗（保留 `allow_once` / `reject_once`，建议增加「本会话内允许同类」）。
+  3. **`auto`（自动通过安全操作）**：工作区内的常规文件编辑与安全命令自动放行；危险操作（如 `rm -rf`、提权 `sudo/su`、系统目录修改、网络上传敏感文件）仍拦截询问。
+  4. **`bypass`（跳过权限 / 全自动 YOLO）**：**必须二次确认弹窗后才能开启**（明示风险），开启后对 ACP 权限请求自动回应 `allow_once`（若协议提供 `allow_always` 优先用），并在**主界面顶栏或输入框旁常驻醒目橙红警示胶囊**（点一下即可随时切回 `ask`）。
+- **涉及文件与约束**：
+  - 原生：`src/CodexShellXX.java`（将 `restricted` 扩展为兼容旧签名的 `approvalMode`：`read-only` / `ask` / `auto` / `bypass`，`deferPermissionRequest()` 按模式分流；`bypass` 在进程重建后默认回退 `ask` 或需用户显式持久化勾选；注意切模式时不破坏 Hive 并发席位隔离）。
+  - 前端：`src/www/index.html`、`src/www/app.js`、`src/www/workbench.js`、`src/www/plugins.css`（在「会话设置 → 运行权限」和输入框快捷胶囊提供 4 档切换 + `bypass` 风险确认弹窗）。
+  - **红线不放开**：虚拟屏（`VirtualScreenController`）的敏感包黑名单、`FLAG_SECURE` 检测和 200 步上限**不受** `bypass` 影响，永远独立 fail-closed。
+  - **测试**：补齐 `test-native` 权限模式分流用例（重点验 `read-only` 必拒、`ask` 必弹窗、`bypass` 自动放行且 `auto` 拦截危险命令）+ 前端 UI 切换与警示胶囊断言。
+
+### 5.2 命令执行与思考过程的「真流式」展示
+- **现状痛点**（定位在 `src/www/app.js:1111-1179`）：
+  1. `upsertAcpTool()` 新建工具卡时默认 **`open: false`（折叠）**，命令在跑的时候用户只能看到一行静态标题，看不到实时滚动输出。
+  2. `switch (u.sessionUpdate)` 只处理了 `agent_message_chunk`、`tool_call`、`tool_call_update`、`usage_update`、`config_option_update`，**未处理 `agent_thought_chunk`（实时思考链流式块）**。
+  3. `toolContentText(u.content)` 只解析 `type: "content" | "text" | "diff"`，**漏解析 ACP / Codex 常见的增量输出字段**（如 `u.rawOutput` 里的 `stdout` / `stderr` / `output` / `formatted_output` / `aggregatedOutput`、`u.delta`、`u.chunk`），且缺少运行中实时计时、光标/状态呼吸和输出框自动滚到底部。
+- **目标设计（对标 Codex / Claude Code / DSH-Go 的实时感）**：
+  1. **思考过程流式折叠条**：接入 `agent_thought_chunk`（以及 `thought` / `reasoning` 类事件），渲染可折叠的「正在思考…」实时流卡片，思考结束后显示耗时并按用户偏好自动收起。
+  2. **运行中命令实时终端流**：
+     - 命令执行中（`status === 'run'`）默认展开紧凑预览区（例如 `max-height: 180px` 实时等宽输出框，最新 4–6 行自动滚动，运行结束 `completed` 后可自动收起为摘要，失败 `failed` 保持展开）；
+     - 完整合并解析 `u.content`、`u.rawOutput`（`stdout`/`stderr`/`output`/`formatted_output`/`aggregatedOutput`）、`u.delta`、`u.chunk` 的增量去重拼接（保持 `slice(-12000)` 上限防内存暴涨）；
+     - 显示实时耗时（如 `运行中 · 2.4s`）、退出码（如 `exit 0` / `exit 1`）与「复制输出 / 停止任务」按钮。
+  3. **协议层核查**：同步检查 `src/www/acp-bridge.mjs` 与 `src/CodexShellXX.java` 在读取 `codex-acp` / `antigravity acp` 子进程时是否实时逐行 flush（不要等命令结束才整包回推），确保移动端体验到真正的流式命令过程。
+- **涉及文件**：`src/www/app.js`、`src/www/conversation.js`、`src/www/app.css`、`src/www/acp-bridge.mjs`（必要时查 `src/CodexShellXX.java`），并同步在 `tools/test-appjs.js` / `tools/test-plugins.js` 或新增用例覆盖 `agent_thought_chunk` 与 `rawOutput` 增量流式渲染 + 完成自动折叠。
+
+---
+
+## 6. 关键仓库约束（修改时务必遵守）
 
 - **开源协议**：MossTerm 为 **MIT**。禁止直接复制 GPL-3.0（如 `obsidian-prism`）或 AGPL-3.0（如 `dsh-Go`）源码；MIT 参考已在 `NOTICE` 致谢。
 - **绝不提交二进制与敏感文件**：不要提交 `*.apk`、`*.idsig`、`*.keystore`、`*.jks`、`*.p12`、`*.pass`、`*.pyc`、`__pycache__/`。
