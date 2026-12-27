@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="workbench.css">
   <link rel="stylesheet" href="picker.css">
   <link rel="stylesheet" href="hive.css">
+  <link rel="stylesheet" href="vscreen.css">
 </head>
 <body>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -180,6 +181,7 @@
     </div>
     <button class="row" id="engineSelect"><svg><use href="#i-run"/></svg>对话引擎<span id="engineValue">Codex</span><svg><use href="#i-right"/></svg></button>
     <button class="row" id="btnHive"><svg><use href="#i-grid"/></svg>蜂巢群聊<span id="hiveSummary">Codex + 反重力协作</span><svg><use href="#i-right"/></svg></button>
+    <button class="row" id="btnVscreen"><svg><use href="#i-term"/></svg>虚拟屏控机<span id="vscreenSummary">未启用</span><svg><use href="#i-right"/></svg></button>
     <button class="row" id="btnChannels" hidden><svg><use href="#i-model"/></svg>模型渠道<span id="activeChannel"></span><svg><use href="#i-right"/></svg></button>
     <button class="row" id="btnRuntime" hidden><svg><use href="#i-run"/></svg>本机引擎<span id="runtimeSummary"></span><svg><use href="#i-right"/></svg></button>
     <button class="row" id="btnScope" hidden><svg><use href="#i-gear"/></svg>运行权限<span id="scopeSummary"></span><svg><use href="#i-right"/></svg></button>
@@ -233,6 +235,7 @@
     <button class="icon" id="hiveClose" aria-label="返回对话"><svg><use href="#i-right"/></svg></button>
     <h2 id="hiveTitle">蜂巢群聊</h2>
     <span class="hive-badge" id="hiveModeBadge">互审闭环</span>
+    <button class="icon" id="hiveVscreen" aria-label="打开虚拟屏控机"><svg><use href="#i-term"/></svg></button>
     <button class="icon" id="hivePause" aria-label="暂停蜂巢协作" aria-pressed="false"><svg><use href="#i-stop"/></svg></button>
     <button class="icon" id="hiveReset" aria-label="新建蜂巢房间"><svg><use href="#i-new"/></svg></button>
   </div>
@@ -263,6 +266,50 @@
     </div>
   </div>
 </section>
+<section class="panel work-panel vs-panel" id="vscreenPanel" role="dialog" aria-modal="true" aria-labelledby="vsTitle" hidden>
+  <div class="vs-head">
+    <button class="icon" id="vsClose" aria-label="返回"><svg><use href="#i-right"/></svg></button>
+    <h2 id="vsTitle">虚拟屏控机</h2>
+    <span class="vs-status" id="vsStatus" data-state="IDLE">空闲</span>
+    <button class="vs-estop" id="vsEstop">一键急停</button>
+  </div>
+  <div class="vs-body">
+    <div class="vs-card">
+      <div class="vs-row"><b>独立后台虚拟屏授权</b><button class="vs-toggle" id="vsEnable" aria-pressed="false">点击授权启用</button></div>
+      <div class="vs-note">仅操作独立创建的 VirtualDisplay（绝不触碰主屏）。支持 Root / Shizuku / 无线 ADB 三档探测，不自动提权。</div>
+      <div class="vs-tiers" id="vsTiers" role="group" aria-label="权限通道">
+        <button data-tier="auto" aria-pressed="true">自动</button>
+        <button data-tier="root" aria-pressed="false">Root</button>
+        <button data-tier="shizuku" aria-pressed="false">Shizuku</button>
+        <button data-tier="adb" aria-pressed="false">无线 ADB</button>
+        <button id="vsProbe" type="button">检测权限</button>
+      </div>
+      <div class="vs-probe-grid" id="vsProbeGrid"></div>
+    </div>
+    <div class="vs-card">
+      <div class="vs-row"><b>虚拟屏实时画面</b><label class="vs-note"><input type="checkbox" id="vsTrusted" checked> 尝试特权虚拟屏 (API 34+)</label></div>
+      <div class="vs-note" id="vsModeNote"></div>
+      <div class="vs-stage" id="vsStage" role="button" tabindex="0" aria-label="虚拟屏画面，点击可穿透坐标"></div>
+      <div class="vs-controls">
+        <button class="primary" id="vsStart">启动虚拟屏</button>
+        <button id="vsRefresh" disabled>刷新画面</button>
+        <button id="vsBack" disabled>返回</button>
+        <button id="vsHome" disabled>桌面</button>
+        <button id="vsToHive">同步到蜂巢</button>
+        <button id="vsStop" disabled>停止</button>
+      </div>
+      <div class="vs-inline"><input id="vsPkgInp" placeholder="包名（需在下方白名单内）" value="com.codexmobile.terminalapp"><button id="vsLaunch" disabled>投屏启动</button></div>
+      <div class="vs-inline"><input id="vsTextInp" placeholder="向虚拟屏输入 ASCII 文本…"><button id="vsSendText" disabled>发送文本</button></div>
+    </div>
+    <div class="vs-card">
+      <div class="vs-row"><b>包白名单与安全红线</b><button class="vs-toggle" id="vsSaveAllow">保存白名单</button></div>
+      <div class="vs-inline"><input id="vsAllowlist" aria-label="允许操控的包名白名单" placeholder="用逗号分隔包名"></div>
+      <div class="vs-warn">安全红线：自动拦截系统设置、权限授予、应用安装器、支付/钱包等敏感界面；FLAG_SECURE 黑屏界面拒绝绕过；单次上限 200 步。</div>
+      <div class="vs-row"><b>操作审计日志</b></div>
+      <div class="vs-audit" id="vsAudit"></div>
+    </div>
+  </div>
+</section>
 <section class="termwrap panel" id="termwrap" role="dialog" aria-modal="true" aria-label="终端" hidden>
   <div class="heading"><svg><use href="#i-term"/></svg><h2>终端</h2><button class="icon" id="btnTermClear" aria-label="清屏"><svg><use href="#i-trash"/></svg></button><button class="icon" id="btnTermClose" aria-label="关闭终端"><svg><use href="#i-close"/></svg></button></div>
   <div class="termIntro">每条命令都在 <code id="termRoot">/root</code> 中独立执行。</div>
@@ -287,6 +334,7 @@
 <script src="library.js"></script>
 <script src="picker.js"></script>
 <script src="hive.js"></script>
+<script src="vscreen.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -1,0 +1,147 @@
+#!/usr/bin/env node
+/** Offline Playwright test for MossTerm Virtual Screen Control Panel (Phase 3). */
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const home = pathToFileURL(path.resolve(process.env.WEB_ASSETS || path.join(__dirname, '../src/www'), 'index.html')).href;
+const engines = fs.readFileSync(path.join(__dirname, 'test-engines.js'), 'utf8');
+const baseFixture = '(' + engines.slice(engines.indexOf('function install()'), engines.indexOf('async function main()')) + ')();';
+
+const vsFixture = `
+(() => {
+  const v = window.vsLab = {
+    enabled: false, state: 'IDLE', displayId: -1, width: 720, height: 1280, dpi: 320, trusted: false,
+    modeNote: '未启动', privilege: { preferred: 'auto', active: 'shizuku', root: false, shizuku: true, adb: false, summary: 'Shizuku 可用' },
+    actionsUsed: 0, maxActions: 200, allowlist: ['com.codexmobile.terminalapp'], auditLog: [],
+    calls: [],
+  };
+  const snap = () => JSON.stringify({
+    enabled: v.enabled, state: v.state, displayId: v.displayId, width: v.width, height: v.height, dpi: v.dpi,
+    trusted: v.trusted, modeNote: v.modeNote, privilege: v.privilege, actionsUsed: v.actionsUsed,
+    maxActions: v.maxActions, allowlist: v.allowlist, auditLog: v.auditLog,
+  });
+  Codex.vscreenState = () => snap();
+  Codex.vscreenProbe = () => { v.calls.push('probe'); return JSON.stringify(v.privilege); };
+  Codex.vscreenSetEnabled = e => { v.enabled = !!e; v.calls.push(['enable', v.enabled]); if (!v.enabled) { v.state = 'IDLE'; v.displayId = -1; } return snap(); };
+  Codex.vscreenSetPrivilege = m => { v.privilege.preferred = m; v.calls.push(['priv', m]); return JSON.stringify(v.privilege); };
+  Codex.vscreenSetAllowlist = csv => { v.allowlist = csv.split(/[,\\s]+/).filter(Boolean); return JSON.stringify({ ok: true, allowlist: v.allowlist }); };
+  Codex.vscreenStart = (w, h, dpi, trusted) => {
+    if (!v.enabled) return JSON.stringify({ ok: false, error: '未启用' });
+    v.state = 'RUNNING'; v.displayId = 3; v.trusted = false; v.modeNote = '非特权虚拟屏，可自测本应用界面';
+    v.auditLog.unshift('start display=3'); v.calls.push(['start', w, h, dpi, trusted]);
+    return JSON.stringify({ ok: true, displayId: 3 });
+  };
+  Codex.vscreenStop = () => { v.state = 'STOPPED'; v.displayId = -1; v.calls.push('stop'); return snap(); };
+  Codex.vscreenEmergencyStop = () => { v.state = 'IDLE'; v.displayId = -1; v.auditLog.unshift('EMERGENCY STOP'); v.calls.push('estop'); return snap(); };
+  Codex.vscreenLaunch = pkg => {
+    v.calls.push(['launch', pkg]);
+    if (pkg.includes('settings')) return JSON.stringify({ ok: false, error: '安全红线：禁止启动系统设置' });
+    v.auditLog.unshift('launch ' + pkg);
+    return JSON.stringify({ ok: true });
+  };
+  Codex.vscreenAction = (type, x, y, x2, y2, text) => {
+    v.calls.push(['action', type, x, y, text]);
+    v.actionsUsed++;
+    v.auditLog.unshift(type + ' ' + x + ',' + y);
+    return JSON.stringify({ ok: true });
+  };
+  Codex.vscreenCapture = () => {
+    v.calls.push('capture');
+    setTimeout(() => onNative('vscreen', 'frame', JSON.stringify({ ok: true, base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' })), 15);
+    return 'started';
+  };
+})();
+`;
+
+async function main() {
+  const browser = await chromium.launch({ args: ['--disable-gpu', '--disable-dev-shm-usage'] });
+  const errors = [];
+  let passed = 0;
+  const check = (ok, title, detail = '') => {
+    assert.ok(ok, title + ' ' + JSON.stringify(detail));
+    passed++;
+    console.log('PASS ', title);
+  };
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 }, deviceScaleFactor: 2,
+    isMobile: true, hasTouch: true, locale: 'zh-CN', reducedMotion: 'reduce', colorScheme: 'light',
+  });
+  page.setDefaultTimeout(6000);
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('request', r => { if (!r.url().startsWith('file:')) errors.push(r.url()); });
+  await page.addInitScript({ content: baseFixture + vsFixture });
+
+  try {
+    await page.goto(home);
+    await page.waitForFunction(() => window.__cmReady && ACP.phase === 'ready');
+    const tap = s => page.locator(s).first().tap();
+    const frame = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+    // 1. Open Virtual Screen Panel from Settings; verify disabled by default
+    await tap('#btnState');
+    await tap('#btnVscreen');
+    await page.waitForSelector('#vscreenPanel:not([hidden])');
+    check(await page.evaluate(() => document.querySelector('#vsStart').disabled &&
+      document.querySelector('#vsEnable').getAttribute('aria-pressed') === 'false'),
+      '虚拟屏默认未授权禁用，启动按钮不可点');
+
+    // 2. Probe 3-tier privilege & switch tier
+    await tap('#vsProbe');
+    await tap('#vsTiers [data-tier=shizuku]');
+    check(await page.evaluate(() => document.querySelector('#vsProbeGrid').textContent.includes('Shizuku 可用') &&
+      vsLab.privilege.preferred === 'shizuku'),
+      '支持三档权限探测与手动切换通道');
+
+    // 3. Authorize & start VirtualDisplay, verify frame capture renders image
+    await tap('#vsEnable');
+    await tap('#vsStart');
+    await page.waitForSelector('#vsStage img');
+    check(await page.evaluate(() => document.querySelector('#vsStatus').dataset.state === 'RUNNING' &&
+      document.querySelector('#vsStatus').textContent.includes('#3')),
+      '授权后可启动虚拟屏并渲染捕获画面');
+
+    // 4. Touch-through tap on virtual screen stage & Back key
+    const box = await page.locator('#vsStage').boundingBox();
+    await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+    await tap('#vsBack');
+    check(await page.evaluate(() => vsLab.actionsUsed === 2 &&
+      vsLab.calls.some(c => Array.isArray(c) && c[0] === 'action' && c[1] === 'tap') &&
+      vsLab.calls.some(c => Array.isArray(c) && c[0] === 'action' && c[1] === 'keyevent')),
+      '点击预览画面可穿透虚拟屏坐标，返回键动作正常记录审计日志');
+
+    // 5. Blocked sensitive package rejected cleanly
+    await page.fill('#vsPkgInp', 'com.android.settings');
+    await tap('#vsLaunch');
+    check(await page.evaluate(() => document.querySelector('#toast').textContent.includes('安全红线')),
+      '敏感包启动被安全红线拦截并提示');
+
+    // 6. FLAG_SECURE black frame notice
+    await page.evaluate(() => onNative('vscreen', 'frame', JSON.stringify({ ok: false, secureBlocked: true, error: '当前界面受 FLAG_SECURE 保护，已拒绝绕过' })));
+    check(await page.evaluate(() => document.querySelector('#vsStage').textContent.includes('FLAG_SECURE')),
+      '受 FLAG_SECURE 保护界面提示拒绝绕过');
+
+    // 7. One-tap Emergency Stop
+    await tap('#vsEstop');
+    check(await page.evaluate(() => vsLab.state === 'IDLE' && document.querySelector('#vsStatus').dataset.state === 'IDLE'),
+      '一键急停立即释放虚拟屏并回到 IDLE');
+
+    // 8. Responsive check at 320x568
+    await page.setViewportSize({ width: 320, height: 568 });
+    await frame();
+    check(await page.evaluate(() => {
+      const p = document.querySelector('#vscreenPanel');
+      return p.scrollWidth <= p.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1;
+    }), '虚拟屏面板窄屏 320×568 无横向溢出');
+
+    await tap('#vsClose');
+    check(!errors.length, '虚拟屏前端测试无页面异常或外部请求', errors);
+    console.log('ALL PASS', passed);
+  } finally {
+    await browser.close();
+  }
+}
+
+main().catch(err => { console.error(err); process.exit(1); });

@@ -1,0 +1,384 @@
+package com.codexmobile.terminalapp;
+
+import android.app.ActivityOptions;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.PixelFormat;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.Image;
+import android.media.ImageReader;
+import android.os.Build;
+import android.util.Base64;
+import android.view.Display;
+import android.view.Surface;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Fail-closed VirtualDisplay controller for MossTerm's Phase 3 virtual screen.
+ * It only ever addresses a secondary display (displayId > 0).  All operations are
+ * guarded by enabled + allowlist + blacklist + action/time budgets.
+ */
+public class VirtualScreenController {
+    public enum State { IDLE, RUNNING, STOPPED, ERROR }
+
+    public static final int MAX_ACTIONS = 200;
+    public static final long SESSION_TTL_MS = 120_000L;
+    public static final int MAX_AUDIT = 100;
+    public static final String DEFAULT_PACKAGE = "com.codexmobile.terminalapp";
+    private static final String[] SENSITIVE_PACKAGES = {
+            "com.android.settings", "com.android.packageinstaller", "com.google.android.packageinstaller",
+            "com.android.permissioncontroller", "com.google.android.permissioncontroller", "com.android.systemui"
+    };
+    private static final String[] SENSITIVE_WORDS = {
+            "bank", "wallet", "payment", "alipay", "wechatpay", "unionpay", "银行", "钱包", "支付"
+    };
+
+    private final Context context;
+    private final PrivilegeBroker privilege;
+    String appPackage = DEFAULT_PACKAGE;
+
+    // package-private state is intentionally readable by the JVM unit test in this package.
+    boolean enabled = false;
+    State state = State.IDLE;
+    int displayId = -1;
+    int width = 0, height = 0, dpi = 0;
+    boolean trusted = false;
+    String modeNote = "";
+    int actionsUsed = 0;
+    long startedAt = 0;
+    final List<String> allowlist = new ArrayList<>();
+    final List<String> auditLog = new ArrayList<>();
+    final List<String> pendingActions = new ArrayList<>();
+
+    private DisplayManager displayManager;
+    private VirtualDisplay virtualDisplay;
+    private ImageReader imageReader;
+
+    public VirtualScreenController(Context context, PrivilegeBroker privilege) {
+        this.context = context;
+        this.privilege = privilege == null ? new PrivilegeBroker() : privilege;
+        if (context != null) try { appPackage = context.getPackageName(); } catch (Throwable ignored) {}
+    }
+    public VirtualScreenController(PrivilegeBroker privilege) { this(null, privilege); }
+    public PrivilegeBroker privilege() { return privilege; }
+
+    private static String error(String message) {
+        try { return new JSONObject().put("ok", false).put("error", message).toString(); }
+        catch (Throwable ignored) { return "{\"ok\":false,\"error\":\"invalid\"}"; }
+    }
+
+    public static boolean isSensitivePackage(String pkg) {
+        if (pkg == null) return true;
+        String p = pkg.toLowerCase(Locale.ROOT);
+        for (String exact : SENSITIVE_PACKAGES) if (p.equals(exact)) return true;
+        for (String word : SENSITIVE_WORDS) if (p.contains(word)) return true;
+        return false;
+    }
+
+    public boolean isPackageAllowed(String pkg) {
+        if (pkg == null || pkg.trim().isEmpty() || isSensitivePackage(pkg)) return false;
+        if (allowlist.isEmpty()) return appPackage.equals(pkg);
+        return allowlist.contains(pkg);
+    }
+
+    public void setEnabled(boolean value) {
+        enabled = value;
+        if (!value && (state == State.RUNNING || state == State.ERROR)) stop();
+    }
+
+    public void setAllowlist(String csv) {
+        allowlist.clear();
+        if (csv == null) return;
+        for (String s : csv.split(",")) {
+            String p = s.trim();
+            if (!p.isEmpty() && p.length() <= 200 && !allowlist.contains(p)) allowlist.add(p);
+        }
+    }
+
+    private String guardRunning() {
+        if (!enabled) return "虚拟屏未启用";
+        if (state != State.RUNNING) return "虚拟屏未运行";
+        if (displayId <= 0 || displayId == Display.DEFAULT_DISPLAY) return "拒绝操作主屏 displayId=" + displayId;
+        if (startedAt > 0 && System.currentTimeMillis() - startedAt > SESSION_TTL_MS) {
+            state = State.ERROR;
+            return "虚拟屏会话超时";
+        }
+        return null;
+    }
+
+    private static int flag(String name) {
+        try {
+            return Class.forName("android.hardware.display.DisplayManager").getField(name).getInt(null);
+        } catch (Throwable ignored) { return -1; }
+    }
+
+    /** Create the secondary display.  tryTrusted is best effort and always degrades safely. */
+    public synchronized String start(int w, int h, int dpi, boolean tryTrusted) {
+        if (!enabled) return error("虚拟屏未启用");
+        if (state == State.RUNNING) return error("虚拟屏已在运行");
+        if (w <= 0 || h <= 0 || w > 4096 || h > 4096 || dpi < 72 || dpi > 640) return error("虚拟屏尺寸无效");
+        if (context == null) return error("无界面上下文");
+        try {
+            displayManager = (DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE);
+            if (displayManager == null) { state = State.ERROR; return error("DisplayManager 不可用"); }
+            imageReader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2);
+            Surface surface = imageReader.getSurface();
+            int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+                    | DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION;
+            boolean useTrusted = false;
+            String note = "非特权虚拟屏，可自测本应用界面";
+            if (tryTrusted && Build.VERSION.SDK_INT >= 34) {
+                int trustedFlag = flag("VIRTUAL_DISPLAY_FLAG_TRUSTED");
+                int ownFocus = flag("VIRTUAL_DISPLAY_FLAG_OWN_FOCUS");
+                int steal = Build.VERSION.SDK_INT >= 35 ? flag("VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED") : -1;
+                if (trustedFlag > 0) {
+                    try {
+                        int tf = flags | trustedFlag;
+                        if (ownFocus > 0) tf |= ownFocus;
+                        if (steal > 0) tf |= steal;
+                        virtualDisplay = displayManager.createVirtualDisplay(
+                                "MossTerm VirtualScreen", w, h, dpi, surface, tf);
+                        useTrusted = true;
+                        note = "特权虚拟屏（trusted）";
+                    } catch (SecurityException denied) {
+                        useTrusted = false;
+                        note = "非特权虚拟屏，可自测本应用界面（trusted 被系统拒绝）";
+                    }
+                }
+            }
+            if (virtualDisplay == null)
+                virtualDisplay = displayManager.createVirtualDisplay(
+                        "MossTerm VirtualScreen", w, h, dpi, surface, flags);
+            int id = virtualDisplay.getDisplay().getDisplayId();
+            if (id <= 0 || id == Display.DEFAULT_DISPLAY) {
+                virtualDisplay.release(); virtualDisplay = null; imageReader.close(); imageReader = null;
+                state = State.ERROR;
+                return error("创建的虚拟屏 displayId 无效: " + id);
+            }
+            displayId = id; width = w; height = h; this.dpi = dpi;
+            trusted = useTrusted; modeNote = note;
+            actionsUsed = 0; startedAt = System.currentTimeMillis();
+            state = State.RUNNING;
+            audit("start " + w + "x" + h);
+            String json = stateJson();
+            CodexShellXX.emit("vscreen", "state", json);
+            return json;
+        } catch (Throwable t) {
+            safeRelease();
+            state = State.ERROR; modeNote = "创建虚拟屏失败";
+            return error("创建虚拟屏失败：" + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage()));
+        }
+    }
+
+    private void safeRelease() {
+        try { if (virtualDisplay != null) virtualDisplay.release(); } catch (Throwable ignored) {}
+        try { if (imageReader != null) imageReader.close(); } catch (Throwable ignored) {}
+        virtualDisplay = null; imageReader = null; displayId = -1;
+    }
+
+    /** User stop: clear state and release resources. */
+    public synchronized String stop() {
+        privilege.cancelActive();
+        pendingActions.clear();
+        safeRelease();
+        state = State.IDLE;
+        width = height = dpi = 0; trusted = false; modeNote = "";
+        actionsUsed = 0; startedAt = 0;
+        audit("stop");
+        String json = stateJson();
+        CodexShellXX.emit("vscreen", "state", json);
+        return json;
+    }
+
+    /** One-click emergency stop: same cleanup plus clear the pending action path. */
+    public synchronized String emergencyStop() {
+        privilege.cancelActive();
+        pendingActions.clear();
+        safeRelease();
+        actionsUsed = 0; startedAt = 0;
+        state = State.IDLE;
+        width = height = dpi = 0; trusted = false; modeNote = "";
+        audit("emergencyStop");
+        String json = stateJson();
+        CodexShellXX.emit("vscreen", "state", json);
+        return json;
+    }
+
+    public synchronized String launch(String pkg) {
+        String guard = guardRunning();
+        if (guard != null) return error(guard);
+        if (pkg == null || pkg.trim().isEmpty()) return error("包名无效");
+        pkg = pkg.trim();
+        if (isSensitivePackage(pkg)) { audit("launch_blocked " + pkg); return error("敏感包禁止启动"); }
+        if (!isPackageAllowed(pkg)) { audit("launch_denied " + pkg); return error("包不在白名单中"); }
+        try {
+            if (pkg.equals(appPackage)) {
+                if (context == null) return error("无界面上下文");
+                Intent intent = context.getPackageManager().getLaunchIntentForPackage(pkg);
+                if (intent == null) return error("找不到启动页面");
+                ActivityOptions options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId);
+                context.startActivity(intent, options.toBundle());
+            } else {
+                PrivilegeBroker.ExecResult r = privilege.exec(
+                        new String[]{"am", "start", "--display", String.valueOf(displayId), "--user", "0", pkg}, 5000);
+                if (!r.ok()) return error("启动失败：" + r.stderr.trim());
+            }
+            audit("launch " + pkg);
+            return new JSONObject().put("ok", true).put("pkg", pkg).put("displayId", displayId).toString();
+        } catch (Throwable t) {
+            return error("启动失败：" + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage()));
+        }
+    }
+
+    private static final java.util.regex.Pattern SAFE_TEXT =
+            java.util.regex.Pattern.compile("[A-Za-z0-9_./:@ -]{1,120}");
+
+    /** Perform one input command with strict argument and budget validation. */
+    public synchronized String action(String type, int x, int y, int x2, int y2, String text) {
+        String guard = guardRunning();
+        if (guard != null) return error(guard);
+        if (actionsUsed >= MAX_ACTIONS) return error("操作次数已达上限 " + MAX_ACTIONS);
+        String t = type == null ? "" : type.toLowerCase(Locale.ROOT);
+        String[] argv;
+        if ("tap".equals(t)) {
+            if (!inside(x, y)) return error("坐标超出虚拟屏范围");
+            argv = new String[]{"input", "-d", String.valueOf(displayId), "tap", String.valueOf(x), String.valueOf(y)};
+        } else if ("swipe".equals(t)) {
+            if (!inside(x, y) || !inside(x2, y2)) return error("坐标超出虚拟屏范围");
+            argv = new String[]{"input", "-d", String.valueOf(displayId), "swipe",
+                    String.valueOf(x), String.valueOf(y), String.valueOf(x2), String.valueOf(y2), "200"};
+        } else if ("text".equals(t)) {
+            if (text == null || !SAFE_TEXT.matcher(text).matches()) return error("文本只允许安全字符 [A-Za-z0-9_./:@ -]，最多 120 字");
+            argv = new String[]{"input", "-d", String.valueOf(displayId), "text", text};
+        } else if ("keyevent".equals(t)) {
+            if (text == null || !text.matches("[0-9]{1,5}(,[0-9]{1,5})?|KEYCODE_[A-Z0-9_]+")) return error("keyevent 参数无效");
+            argv = new String[]{"input", "-d", String.valueOf(displayId), "keyevent", text};
+        } else return error("未知动作类型");
+        actionsUsed++;
+        PrivilegeBroker.ExecResult r = privilege.exec(argv, 5000);
+        audit("action " + t + (("text".equals(t) || "keyevent".equals(t)) ? " len=" + (text == null ? 0 : text.length()) : " " + x + "," + y));
+        if (!r.ok()) return error("输入失败：" + r.stderr.trim());
+        return jsonOk(t);
+    }
+
+    private String jsonOk(String type) {
+        try { return new JSONObject().put("ok", true).put("type", type).put("actionsUsed", actionsUsed).toString(); }
+        catch (Throwable ignored) { return "{\"ok\":true}"; }
+    }
+
+    private boolean inside(int x, int y) { return x >= 0 && y >= 0 && x < width && y < height; }
+
+    private void audit(String event) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("time", System.currentTimeMillis()).put("event", event);
+            auditLog.add(o.toString());
+        } catch (Throwable ignored) { auditLog.add(event); }
+        while (auditLog.size() > MAX_AUDIT) auditLog.remove(0);
+    }
+
+    /**
+     * Capture is asynchronous: the result arrives as an explicit ("vscreen","frame",json) event.
+     * A fully black frame is treated as FLAG_SECURE and never worked around.
+     */
+    public String capture() {
+        String guard = guardRunning();
+        if (guard != null) return error(guard);
+        final int wanted = displayId;
+        Thread t = new Thread(() -> {
+            JSONObject result = new JSONObject();
+            try {
+                byte[] png = null;
+                if (imageReader != null) {
+                    Image image = null;
+                    try {
+                        image = imageReader.acquireLatestImage();
+                        if (image != null) {
+                            if (isAllBlack(image)) {
+                                result.put("ok", false).put("secureBlocked", true)
+                                        .put("error", "当前界面受 FLAG_SECURE 保护，已拒绝绕过");
+                                CodexShellXX.emit("vscreen", "frame", result.toString());
+                                return;
+                            }
+                            png = imageToPng(image);
+                        }
+                    } finally { if (image != null) image.close(); }
+                }
+                if (png == null) {
+                    PrivilegeBroker.ExecResult r = privilege.exec(
+                            new String[]{"screencap", "-d", String.valueOf(wanted), "-p"}, 5000);
+                    if (r.ok()) png = Base64.decode(r.stdout.trim(), Base64.NO_WRAP);
+                }
+                if (png == null) result.put("ok", false).put("error", "截取虚拟屏失败");
+                else result.put("ok", true).put("base64", Base64.encodeToString(png, Base64.NO_WRAP))
+                        .put("displayId", wanted).put("secureBlocked", false);
+            } catch (Throwable ex) {
+                try { result.put("ok", false).put("error", "截取失败：" + ex.getClass().getSimpleName()); } catch (Throwable ignored) {}
+            }
+            CodexShellXX.emit("vscreen", "frame", result.toString());
+        }, "vscreen-capture");
+        t.setDaemon(true); t.start();
+        try { return new JSONObject().put("status", "started").toString(); }
+        catch (Throwable ignored) { return "{\"status\":\"started\"}"; }
+    }
+
+    private boolean isAllBlack(Image image) {
+        try {
+            Image.Plane p = image.getPlanes()[0];
+            ByteBuffer buf = p.getBuffer();
+            int step = Math.max(1, Math.min(p.getPixelStride() * 4, 977));
+            int lit = 0, n = 0;
+            for (int i = 0; i + 3 < buf.limit(); i += step) {
+                int r = buf.get(i) & 0xff, g = buf.get(i + 1) & 0xff, b = buf.get(i + 2) & 0xff;
+                if (r > 8 || g > 8 || b > 8) lit++;
+                n++;
+            }
+            return n > 0 && lit == 0;
+        } catch (Throwable ignored) { return false; }
+    }
+
+    private byte[] imageToPng(Image image) throws Exception {
+        ByteBuffer buf = image.getPlanes()[0].getBuffer();
+        Bitmap bmp = Bitmap.createBitmap(image.getWidth(), image.getHeight(), Bitmap.Config.ARGB_8888);
+        bmp.copyPixelsFromBuffer(buf);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+        return out.toByteArray();
+    }
+
+    public String stateJson() {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("enabled", enabled);
+            o.put("state", state == null ? "IDLE" : state.name());
+            o.put("displayId", displayId);
+            o.put("width", width);
+            o.put("height", height);
+            o.put("dpi", dpi);
+            o.put("trusted", trusted);
+            o.put("modeNote", modeNote == null ? "" : modeNote);
+            try { o.put("privilege", new JSONObject(privilege.probeJson())); }
+            catch (Throwable ignored) { o.put("privilege", privilege.probeJson()); }
+            o.put("actionsUsed", actionsUsed);
+            o.put("maxActions", MAX_ACTIONS);
+            JSONArray al = new JSONArray();
+            for (String s : allowlist) al.put(s);
+            o.put("allowlist", al);
+            JSONArray log = new JSONArray();
+            for (String s : auditLog) log.put(s);
+            o.put("auditLog", log);
+        } catch (Throwable ignored) {}
+        return o.toString();
+    }
+}

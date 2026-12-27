@@ -161,6 +161,7 @@ public class CodexShellXX extends Activity {
     volatile String speechId;
     TurnAlerts alerts;
     AntigravityLogin antigravityLogin;
+    VirtualScreenController vscreen;
     CodexLogin codexLogin;
     QuotaQuery quotaQuery;
     // Only the UI thread accesses the active dialog and unsaved credentials.
@@ -966,6 +967,12 @@ public class CodexShellXX extends Activity {
         });
     }
 
+    /** Lazy: constructing JSON state must not happen in a static initializer (test-back stub). */
+    VirtualScreenController getVscreen() {
+        if (vscreen == null) vscreen = new VirtualScreenController(this, new PrivilegeBroker());
+        return vscreen;
+    }
+
     class Bridge {
 
         @JavascriptInterface
@@ -1665,6 +1672,53 @@ public class CodexShellXX extends Activity {
             startHiveWorktree(repoCwd, hiveId, seatId, path);
             return "started";
         }
+
+        /* ---- Virtual Screen Phase 3 bridge (lazy controller; fail-closed) ---- */
+        @JavascriptInterface
+        public String vscreenState() { return getVscreen().stateJson(); }
+
+        @JavascriptInterface
+        public String vscreenProbe() { return getVscreen().privilege().probe(); }
+
+        @JavascriptInterface
+        public String vscreenSetEnabled(boolean enabled) {
+            getVscreen().setEnabled(enabled);
+            return getVscreen().stateJson();
+        }
+
+        @JavascriptInterface
+        public String vscreenSetPrivilege(String mode) {
+            boolean ok = getVscreen().privilege().setPreferred(mode);
+            return ok ? getVscreen().stateJson() : "invalid";
+        }
+
+        @JavascriptInterface
+        public String vscreenSetAllowlist(String csv) {
+            getVscreen().setAllowlist(csv);
+            return getVscreen().stateJson();
+        }
+
+        @JavascriptInterface
+        public String vscreenStart(int w, int h, int dpi, boolean tryTrusted) {
+            return getVscreen().start(w, h, dpi, tryTrusted);
+        }
+
+        @JavascriptInterface
+        public String vscreenStop() { return getVscreen().stop(); }
+
+        @JavascriptInterface
+        public String vscreenEmergencyStop() { return getVscreen().emergencyStop(); }
+
+        @JavascriptInterface
+        public String vscreenLaunch(String pkg) { return getVscreen().launch(pkg); }
+
+        @JavascriptInterface
+        public String vscreenAction(String type, int x, int y, int x2, int y2, String text) {
+            return getVscreen().action(type, x, y, x2, y2, text);
+        }
+
+        @JavascriptInterface
+        public String vscreenCapture() { return getVscreen().capture(); }
 
         /** 异步跑一条 shell：立即返回 id，输出分批回推 */
         @JavascriptInterface
@@ -4261,6 +4315,7 @@ public class CodexShellXX extends Activity {
         //  - codex-acp 会话（含 sessionId），下次 acpStart 直接复用
         //  - exec 起的常驻进程（HTTP ACP 桥的 node），否则一转屏桥就没了
         if (isFinishing()) {
+            if (vscreen != null) try { vscreen.emergencyStop(); } catch (Throwable ignored) {}
             channelKeys.clear();
             List<AcpSession> closing;
             synchronized (ACP_LOCK) {

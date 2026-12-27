@@ -1,0 +1,45 @@
+/* MossTerm Virtual Screen Control Panel (GPU-light, clear safety guardrails). */
+.vs-panel { inset:0; width:min(100%,860px); margin:auto; padding:6px 14px 10px; gap:8px }
+.vs-head { display:flex; align-items:center; gap:6px; flex:none; padding-bottom:6px; border-bottom:1px solid var(--line) }
+.vs-head h2 { flex:1; font-size:18px; font-weight:670; letter-spacing:-.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.vs-head .icon { width:40px; height:40px }
+#vsClose svg { transform:rotate(180deg) }
+.vs-status { font-size:11.5px; font-weight:620; padding:2px 8px; border-radius:99px; background:var(--muted); color:var(--hint); flex:none }
+.vs-status[data-state=RUNNING] { background:var(--wash); color:var(--green) }
+.vs-status[data-state=ERROR] { background:var(--warn); color:var(--bad) }
+.vs-estop { flex:none; min-height:36px; padding:0 12px; border-radius:11px; font-size:12.5px; font-weight:650; background:var(--bad); color:#fff }
+
+.vs-body { flex:1 1 auto; min-height:0; overflow:auto; overscroll-behavior:contain; contain:layout style paint; display:flex; flex-direction:column; gap:10px; padding-bottom:8px }
+.vs-card { background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:12px 13px; display:flex; flex-direction:column; gap:9px }
+.vs-row { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
+.vs-row b { font-size:14px; font-weight:620 }
+.vs-note { font-size:12px; color:var(--hint); line-height:1.5 }
+.vs-warn { font-size:12px; color:var(--bad); background:var(--warn); padding:7px 10px; border-radius:10px; line-height:1.45 }
+.vs-toggle { min-height:36px; padding:0 13px; border-radius:11px; font-size:12.5px; font-weight:620; background:var(--muted); color:var(--body) }
+.vs-toggle[aria-pressed=true] { background:var(--accent); color:var(--on-accent) }
+
+.vs-tiers { display:flex; gap:5px; flex-wrap:wrap }
+.vs-tiers button { flex:1 0 auto; min-height:34px; padding:0 10px; border-radius:10px; font-size:12px; font-weight:580; background:var(--muted); color:var(--hint) }
+.vs-tiers button[aria-pressed=true] { background:var(--wash); color:var(--green); font-weight:640 }
+.vs-probe-grid { display:flex; gap:6px; flex-wrap:wrap; font-size:12px }
+.vs-pill { padding:3px 9px; border-radius:99px; background:var(--muted); color:var(--hint) }
+.vs-pill.ok { background:var(--wash); color:var(--green); font-weight:600 }
+
+/* Virtual display preview stage */
+.vs-stage { position:relative; width:min(100%,300px); aspect-ratio:9/16; max-height:46vh; margin:0 auto; border-radius:18px; border:1.5px solid var(--line); background:#0c1713; overflow:hidden; display:grid; place-items:center; cursor:crosshair }
+.vs-stage img { width:100%; height:100%; object-fit:contain; display:block; user-select:none; -webkit-user-drag:none }
+.vs-stage-empty { padding:18px; text-align:center; color:#9db7ad; font-size:12.5px; line-height:1.6 }
+.vs-controls { display:flex; gap:6px; flex-wrap:wrap; justify-content:center }
+.vs-controls button { flex:none; min-height:36px; padding:0 11px; border-radius:10px; font-size:12.5px; font-weight:580; background:var(--muted); color:var(--body) }
+.vs-controls button.primary { background:var(--accent); color:var(--on-accent) }
+.vs-controls button:disabled { opacity:.45 }
+
+.vs-inline { display:flex; gap:6px; align-items:center }
+.vs-inline input { flex:1; min-height:38px; padding:0 11px; border-radius:11px; background:var(--muted); border:1px solid var(--line); font-size:13px }
+.vs-inline button { flex:none; min-height:38px; padding:0 12px; border-radius:11px; font-size:12.5px; font-weight:600; background:var(--wash); color:var(--green) }
+
+.vs-audit { display:flex; flex-direction:column; gap:4px; max-height:140px; overflow:auto; font:12px/1.5 var(--mono); color:var(--hint) }
+.vs-audit div { padding:4px 7px; border-radius:8px; background:var(--muted); overflow-wrap:anywhere }
+@media(min-width:760px) {
+  .vs-panel { height:min(88vh,860px); width:min(94%,860px,var(--safe-width)); border-radius:25px }
+}

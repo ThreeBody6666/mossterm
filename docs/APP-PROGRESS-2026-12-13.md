@@ -1,6 +1,6 @@
-# MossTerm（原 Codex Mobile）开发与测试记录（更新至 0.8.0 正式版）
+# MossTerm（原 Codex Mobile）开发与测试记录（更新至 0.9.0 正式版）
 
-最新正式版为 **MossTerm 0.8.0（vc103）**（蜂巢群聊模式，见 6.20）。0.7.0 见 6.19，0.6.0 见 6.18，vc95–vc97 见 6.15–6.17。初次使用请看[上手指南与检查表](QUICKSTART-v94.md)。
+最新正式版为 **MossTerm 0.9.0（vc104）**（独立后台虚拟屏控机，见 6.21）。0.8.0 蜂巢群聊见 6.20，0.7.0 更名/启动页/额度查询见 6.19，0.6.0 见 6.18。初次使用请看[上手指南与检查表](QUICKSTART-v94.md)。
 
 ## 1. 目标
 
@@ -366,6 +366,15 @@ Android 15 x86_64 专用模拟器的初版独立包 `uicheck94` 上，浅色和�
 - **前端蜂巢群聊界面**（`src/www/hive.js` + `src/www/hive.css`）：从「切换引擎 → 蜂巢群聊」或「设置 → 蜂巢群聊」进入；提供三方指挥权切换（我指挥 / Codex 带队 / 反重力带队）、可折叠共享任务黑板与 Git Worktree 开关、席位状态栏、双人背靠背 PK 对比卡片与一键采纳、写手 + 只读审稿自动交接、运行中老板随时插话接管与暂停按钮，并按 `connectionId` 严格隔离于单聊记录。
 - **构建与全量回归**：产物 `MossTerm-0.8.0.apk`（242,884,415 字节，SHA-256 `dd725b787afaba9221019b9096168f0c4ab6db982357da89151401ded63476f7`）与 `MossTerm-0.8.0-demo.html`（487,707 字节，SHA-256 `cef750dc8c6515eb48969cca3d7b25080f0876af2d94ab9bcf4812f1f2d0edb3`）。15 组离线回归共 **1,505 项断言全通（0 失败、0 跳过）**（`apk` 25、`native` 373 含 37 项 `HiveCoordinatorTest`、`appjs` 56、`markdown` 44、`features` 94、`bridge` 28、`engines` 54、`hive` 13、`ui` 104、`workbench` 155、`channels` 71、`motion` 45、`insets` 229、`offline` 133、`back` 81）。
 - **未验证**：真机同时登录 Codex 与反重力后的真实双引擎并发对话与 Git Worktree 实操。
+
+### 6.21 MossTerm v0.9.0（vc104）独立后台虚拟屏控机与三档权限（2026-12-27）
+
+与本机 DSH 队友并行完成 Phase 3 独立后台虚拟屏控机能力，支持在不抢占用户主屏的前提下运行应用自测或受控操作：
+
+- **三档权限与虚拟屏原生层**（`src/PrivilegeBroker.java` + `src/VirtualScreenController.java` + `src/CodexShellXX.java`）：按 Root → Shizuku → 无线 ADB 自动探测且支持手动切换（绝不自动提权），所有外部命令严格走 argv 数组执行并带超时强杀。默认关闭（fail-closed）；`VirtualDisplay` 优先使用公开 `DisplayManager.createVirtualDisplay` + `ImageReader`，API 34+ 按反射尝试 `VIRTUAL_DISPLAY_FLAG_TRUSTED`/`OWN_FOCUS` 并对 `SecurityException` 优雅降级；所有输入与截图均强制校验 `displayId > 0 && displayId != DEFAULT_DISPLAY`；内置敏感包黑名单（设置、权限授予、应用安装器、支付/钱包等）、用户白名单、200 步预算、120s TTL、100 条审计日志、`FLAG_SECURE` 黑帧检测与 `emergencyStop()` 一键急停（退出时自动释放）。
+- **前端虚拟屏控机面板**（`src/www/vscreen.js` + `src/www/vscreen.css`）：可从「设置 → 虚拟屏控机」或「蜂巢群聊顶栏」进入，提供显式授权开关、三档检测状态、实时预览画面与坐标穿透点击、返回/桌面/文本/启动应用控制、包白名单编辑、操作审计日志、常驻红色「一键急停」以及「同步到蜂巢」按钮。
+- **构建与全量回归**：产物 `MossTerm-0.9.0.apk`（242,900,934 字节，SHA-256 `74deb5939753e62afc02225f749d4e17bcff5d8bc8d17ae076cf163f1d25b649`）与 `MossTerm-0.9.0-demo.html`（507,385 字节，SHA-256 `424f43ab9adfd8105890c28abc06c32e15db461d5c28d5d329894fbb7b7b9f48`）。16 组离线回归共 **1,549 项断言全通（0 失败、0 跳过）**（`apk` 27、`native` 406 含 33 项 `VirtualScreenTest`、`appjs` 56、`markdown` 44、`features` 94、`bridge` 28、`engines` 54、`hive` 13、`vscreen` 9、`ui` 104、`workbench` 155、`channels` 71、`motion` 45、`insets` 229、`offline` 133、`back` 81）。
+- **未验证**：真机在 Root / Shizuku / 无线 ADB 环境下的实际 `VirtualDisplay` 创建、跨应用 `am start --display` 投屏与 Android 15/16 特权降级行为。
 
 ## 7. 测试
 
