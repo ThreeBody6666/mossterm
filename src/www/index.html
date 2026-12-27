@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="workbench.css">
   <link rel="stylesheet" href="picker.css">
+  <link rel="stylesheet" href="hive.css">
 </head>
 <body>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -167,7 +168,7 @@
   </div>
   <div id="engineHint" class="note" role="status"></div>
   <button id="engineApply" class="action full" hidden></button>
-  <div class="engine-actions"><button id="engineChannels" hidden><svg><use href="#i-model"/></svg>模型渠道</button><button id="enginePrefs"><svg><use href="#i-gear"/></svg>会话设置</button></div>
+  <div class="engine-actions"><button id="engineHive"><svg><use href="#i-grid"/></svg>蜂巢群聊</button><button id="engineChannels" hidden><svg><use href="#i-model"/></svg>模型渠道</button><button id="enginePrefs"><svg><use href="#i-gear"/></svg>会话设置</button></div>
 </section>
 <section class="sheet panel" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
   <div class="heading"><h2 id="sheetTitle">设置</h2><button class="icon" id="btnSheetDone" aria-label="关闭设置"><svg><use href="#i-close"/></svg></button></div>
@@ -178,6 +179,7 @@
       <div id="quotaBody" class="quota-body"></div>
     </div>
     <button class="row" id="engineSelect"><svg><use href="#i-run"/></svg>对话引擎<span id="engineValue">Codex</span><svg><use href="#i-right"/></svg></button>
+    <button class="row" id="btnHive"><svg><use href="#i-grid"/></svg>蜂巢群聊<span id="hiveSummary">Codex + 反重力协作</span><svg><use href="#i-right"/></svg></button>
     <button class="row" id="btnChannels" hidden><svg><use href="#i-model"/></svg>模型渠道<span id="activeChannel"></span><svg><use href="#i-right"/></svg></button>
     <button class="row" id="btnRuntime" hidden><svg><use href="#i-run"/></svg>本机引擎<span id="runtimeSummary"></span><svg><use href="#i-right"/></svg></button>
     <button class="row" id="btnScope" hidden><svg><use href="#i-gear"/></svg>运行权限<span id="scopeSummary"></span><svg><use href="#i-right"/></svg></button>
@@ -226,6 +228,41 @@
   <div class="heading"><button class="icon" id="workBack" aria-label="返回"><svg><use href="#i-right"/></svg></button><h2 id="workTitle"></h2><button class="icon" id="workClose" aria-label="关闭"><svg><use href="#i-close"/></svg></button></div>
   <div id="workHead"></div><div id="workBody"></div><div id="workFoot"></div>
 </section>
+<section class="panel work-panel hive-panel" id="hivePanel" role="dialog" aria-modal="true" aria-labelledby="hiveTitle" hidden>
+  <div class="hive-head">
+    <button class="icon" id="hiveClose" aria-label="返回对话"><svg><use href="#i-right"/></svg></button>
+    <h2 id="hiveTitle">蜂巢群聊</h2>
+    <span class="hive-badge" id="hiveModeBadge">互审闭环</span>
+    <button class="icon" id="hivePause" aria-label="暂停蜂巢协作" aria-pressed="false"><svg><use href="#i-stop"/></svg></button>
+    <button class="icon" id="hiveReset" aria-label="新建蜂巢房间"><svg><use href="#i-new"/></svg></button>
+  </div>
+  <div class="hive-chair" id="hiveChairBar" role="group" aria-label="切换指挥权">
+    <button data-chair="user" aria-pressed="true">我指挥</button>
+    <button data-chair="codex" aria-pressed="false">Codex 带队</button>
+    <button data-chair="antigravity" aria-pressed="false">反重力带队</button>
+  </div>
+  <div class="hive-board-wrap">
+    <button class="hive-board-bar" id="hiveBoardToggle" aria-expanded="false">
+      <span id="hiveBoardSummary">Codex 空闲 · 反重力 空闲</span>
+      <span class="hive-rounds" id="hiveRounds">轮次 0/12</span>
+      <svg><use href="#i-down"/></svg>
+    </button>
+    <div class="hive-board-body" id="hiveBoardBody" hidden></div>
+  </div>
+  <div class="hive-seats" id="hiveSeats" aria-label="蜂巢成员"></div>
+  <div class="hive-feed" id="hiveFeed" role="log" aria-live="polite"></div>
+  <div class="hive-dock">
+    <div class="hive-mentions" id="hiveMentions">
+      <button data-mention="@Codex ">@Codex</button>
+      <button data-mention="@反重力 ">@反重力</button>
+      <button data-mention="@全员 ">@全员</button>
+    </div>
+    <div class="hive-input-row">
+      <textarea id="hiveInp" rows="1" maxlength="8000" aria-label="蜂巢群聊消息" placeholder="下达任务，或 @Codex / @反重力 / @全员…"></textarea>
+      <button class="icon send" id="hiveSend" aria-label="发送到蜂巢"><svg><use href="#i-up"/></svg></button>
+    </div>
+  </div>
+</section>
 <section class="termwrap panel" id="termwrap" role="dialog" aria-modal="true" aria-label="终端" hidden>
   <div class="heading"><svg><use href="#i-term"/></svg><h2>终端</h2><button class="icon" id="btnTermClear" aria-label="清屏"><svg><use href="#i-trash"/></svg></button><button class="icon" id="btnTermClose" aria-label="关闭终端"><svg><use href="#i-close"/></svg></button></div>
   <div class="termIntro">每条命令都在 <code id="termRoot">/root</code> 中独立执行。</div>
@@ -249,6 +286,7 @@
 <script src="workbench.js"></script>
 <script src="library.js"></script>
 <script src="picker.js"></script>
+<script src="hive.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

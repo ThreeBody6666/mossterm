@@ -1,6 +1,6 @@
-# MossTerm（原 Codex Mobile）开发与测试记录（更新至 0.7.0 正式版）
+# MossTerm（原 Codex Mobile）开发与测试记录（更新至 0.8.0 正式版）
 
-最新正式版为 **MossTerm 0.7.0（vc102）**（见 6.19）。0.6.0 见 6.18，vc95–vc97 见 6.15–6.17，会话记录、手势和 Android 返回见 6.14。初次使用请看[上手指南与检查表](QUICKSTART-v94.md)。
+最新正式版为 **MossTerm 0.8.0（vc103）**（蜂巢群聊模式，见 6.20）。0.7.0 见 6.19，0.6.0 见 6.18，vc95–vc97 见 6.15–6.17。初次使用请看[上手指南与检查表](QUICKSTART-v94.md)。
 
 ## 1. 目标
 
@@ -357,6 +357,15 @@ Android 15 x86_64 专用模拟器的初版独立包 `uicheck94` 上，浅色和�
 - **官方订阅额度查询**：新增 `src/QuotaQuery.java`、`Codex.queryQuota(engine)` 及设置页「订阅额度」卡片。Codex 侧通过 `codex app-server` 的 `initialize` → `account/rateLimits/read` 读取套餐类型、主/副窗口（如 5 小时 / 7 天）剩余百分比、重置时间与积分；反重力侧通过 `antigravity usage --json` 解析各模型剩余配额与积分（含邮箱/token 脱敏与纯文本回退）。新增 `tools/test-native/QuotaQueryTest.java`（20 项）与 `tools/test-ui.js` 额度 UI 用例（4 项）。
 - **构建与全量回归**：产物 `MossTerm-0.7.0.apk`（242,867,902 字节，SHA-256 `8170393ad3e1ef054897485e047178092f9539e14243388ae8ebd701274f4583`）与 `MossTerm-0.7.0-demo.html`（451,190 字节，SHA-256 `9755259637d385c9d950bf7b7696107c7ffe47b8ad2db2637ec9fb30caeb559a`）。v2/v3 签名、zipalign 及 14 组离线回归共 **1,453 项断言全通（0 失败、0 跳过）**（`apk` 23、`native` 336、`appjs` 56、`markdown` 44、`features` 94、`bridge` 28、`engines` 54、`ui` 104、`workbench` 155、`channels` 71、`motion` 45、`insets` 229、`offline` 133、`back` 81）。
 - **未验证**：真机安装后新启动页与点击流畅度体感、真实登录态下的在线 Codex/反重力订阅额度返回。
+
+### 6.20 MossTerm v0.8.0（vc103）蜂巢群聊模式（Hive Mode）（2026-12-27）
+
+与本机 DSH 队友并行协作完成 Phase 2 蜂巢群聊模式，使 Codex 与反重力可在同一群聊房间并发工作、切换主帅并隔离单聊会话：
+
+- **原生多会话注册表与调度器**（`src/CodexShellXX.java` + `src/HiveCoordinator.java`）：引入 `sSessions` 并发注册表（`MAX_SEATS=4`，保留 `sAcp` 为聚焦会话别名确保单聊零回归），事件/通知/权限/取消/换密钥与退出均按全注册表路由；新增 `acpSessionOpen/Close/Focus`、`acpSessions`、`acpCancelFor` 及 `hive*` 全套桥接方法，支持 `git worktree add --detach /root/worktrees/<hiveId>/<seatId> HEAD`（安全参数数组，不拼 shell）。`HiveCoordinator` 提供指挥权校验、跳数（默认 3）与轮次（默认 12）原子上限与回滚、CAS 任务黑板和 `@` 提及解析。
+- **前端蜂巢群聊界面**（`src/www/hive.js` + `src/www/hive.css`）：从「切换引擎 → 蜂巢群聊」或「设置 → 蜂巢群聊」进入；提供三方指挥权切换（我指挥 / Codex 带队 / 反重力带队）、可折叠共享任务黑板与 Git Worktree 开关、席位状态栏、双人背靠背 PK 对比卡片与一键采纳、写手 + 只读审稿自动交接、运行中老板随时插话接管与暂停按钮，并按 `connectionId` 严格隔离于单聊记录。
+- **构建与全量回归**：产物 `MossTerm-0.8.0.apk`（242,884,415 字节，SHA-256 `dd725b787afaba9221019b9096168f0c4ab6db982357da89151401ded63476f7`）与 `MossTerm-0.8.0-demo.html`（487,707 字节，SHA-256 `cef750dc8c6515eb48969cca3d7b25080f0876af2d94ab9bcf4812f1f2d0edb3`）。15 组离线回归共 **1,505 项断言全通（0 失败、0 跳过）**（`apk` 25、`native` 373 含 37 项 `HiveCoordinatorTest`、`appjs` 56、`markdown` 44、`features` 94、`bridge` 28、`engines` 54、`hive` 13、`ui` 104、`workbench` 155、`channels` 71、`motion` 45、`insets` 229、`offline` 133、`back` 81）。
+- **未验证**：真机同时登录 Codex 与反重力后的真实双引擎并发对话与 Git Worktree 实操。
 
 ## 7. 测试
 

@@ -1,0 +1,88 @@
+/* MossTerm Hive Mode — multi-agent collaborative room UI (GPU-light, 60/120fps). */
+.hive-panel { inset:0; width:min(100%,860px); margin:auto; padding:6px 14px 8px; gap:6px }
+.hive-head { display:flex; align-items:center; gap:6px; flex:none; padding-bottom:4px; border-bottom:1px solid var(--line) }
+.hive-head h2 { flex:1; font-size:18px; font-weight:670; letter-spacing:-.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.hive-badge { font-size:11.5px; font-weight:600; color:var(--green); background:var(--wash); padding:2px 8px; border-radius:99px; flex:none }
+.hive-head .icon { width:40px; height:40px }
+#hiveClose svg { transform:rotate(180deg) }
+#hivePause[aria-pressed=true] { background:var(--warn); color:var(--bad) }
+
+/* Chair segmented control */
+.hive-chair { display:flex; align-items:center; gap:3px; padding:3px; border-radius:13px; background:var(--muted); flex:none }
+.hive-chair button { flex:1; min-height:36px; border-radius:10px; font-size:12.5px; font-weight:560; color:var(--hint); padding:0 6px; white-space:nowrap }
+.hive-chair button[aria-pressed=true] { background:var(--surface); color:var(--green); font-weight:640; box-shadow:0 1px 4px var(--shadow) }
+
+/* Collapsible blackboard ribbon */
+.hive-board-wrap { flex:none; border:1px solid var(--line); border-radius:14px; background:var(--surface); overflow:hidden }
+.hive-board-bar { width:100%; display:flex; align-items:center; gap:8px; padding:8px 11px; min-height:40px; font-size:12.5px; color:var(--body); text-align:left }
+.hive-board-bar span { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.hive-board-bar .hive-rounds { flex:none; font-size:11.5px; color:var(--hint); font-variant-numeric:tabular-nums }
+.hive-board-bar svg { width:15px; height:15px; color:var(--hint); transition:transform 200ms var(--ease-out) }
+.hive-board-bar[aria-expanded=true] svg:last-child { transform:rotate(180deg) }
+.hive-board-body { border-top:1px solid var(--line); padding:9px 11px; background:var(--muted); display:flex; flex-direction:column; gap:8px; max-height:28vh; overflow:auto }
+.hive-task { display:flex; align-items:center; gap:8px; background:var(--surface); border-radius:10px; padding:6px 9px; font-size:13px }
+.hive-task button { flex:none; font-size:11.5px; font-weight:600; padding:3px 8px; border-radius:8px; background:var(--wash); color:var(--green); min-height:28px }
+.hive-task[data-status=done] .hive-task-title { text-decoration:line-through; color:var(--hint) }
+.hive-task-title { flex:1; min-width:0; overflow-wrap:anywhere }
+.hive-task-owner { font-size:11.5px; color:var(--hint); flex:none }
+.hive-board-add { display:flex; gap:6px; align-items:center }
+.hive-board-add input { flex:1; min-height:36px; padding:0 10px; border-radius:10px; background:var(--surface); border:1px solid var(--line); font-size:13px }
+.hive-board-add button { min-height:36px; padding:0 12px; border-radius:10px; font-size:12.5px; font-weight:600; background:var(--accent); color:var(--on-accent); flex:none }
+.hive-wt-row { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; color:var(--hint); padding-top:4px; border-top:1px solid var(--line) }
+.hive-wt-row button { min-height:32px; padding:0 10px; border-radius:9px; font-size:12px; font-weight:580; background:var(--surface); border:1px solid var(--line); color:var(--body) }
+.hive-wt-row button[aria-pressed=true] { background:var(--wash); border-color:transparent; color:var(--green) }
+
+/* Seat roster chips */
+.hive-seats { display:flex; align-items:center; gap:6px; overflow-x:auto; flex:none; padding:2px 0; scrollbar-width:none }
+.hive-seat { flex:none; display:flex; align-items:center; gap:6px; min-height:34px; padding:0 10px; border-radius:11px; background:var(--muted); font-size:12px; color:var(--body); white-space:nowrap }
+.hive-seat .dot { width:7px; height:7px; border-radius:50%; background:var(--faint) }
+.hive-seat[data-state=ready] .dot { background:#28a677 }
+.hive-seat[data-state=busy] .dot { background:#d7983c; animation:pulse-dot 1.4s ease-in-out infinite }
+.hive-seat[data-state=error] .dot { background:var(--bad) }
+.hive-seat small { color:var(--hint); font-size:11px }
+.hive-seat.mode-chip[aria-pressed=true] { background:var(--wash); color:var(--green); font-weight:600 }
+
+/* Group chat feed */
+.hive-feed { flex:1 1 auto; min-height:0; overflow:auto; overscroll-behavior:contain; contain:layout style paint; padding:6px 2px 10px; display:flex; flex-direction:column; gap:12px }
+.hive-empty { margin:auto; width:min(100%,460px); display:flex; flex-direction:column; gap:10px; padding:8px 0 }
+.hive-empty h3 { font-size:18px; font-weight:670; text-align:center; letter-spacing:-.02em }
+.hive-empty > p { font-size:13px; color:var(--hint); text-align:center; margin-bottom:4px }
+.hive-preset { display:flex; flex-direction:column; gap:3px; padding:12px 14px; border-radius:16px; border:1px solid var(--line); background:var(--surface); text-align:left }
+.hive-preset b { font-size:14.5px; font-weight:620; color:var(--ink) }
+.hive-preset small { font-size:12.5px; color:var(--hint); line-height:1.45 }
+.hive-preset:active { background:var(--wash) }
+
+/* Messages */
+.hive-msg { display:flex; flex-direction:column; gap:4px; max-width:100%; animation:msg-in 200ms var(--ease-out) both }
+.hive-msg.user { align-items:flex-end }
+.hive-msg.system { align-items:center }
+.hive-sys-pill { font-size:12px; color:var(--hint); background:var(--muted); padding:4px 11px; border-radius:99px; max-width:92%; text-align:center }
+.hive-speaker { display:flex; align-items:center; gap:6px; font-size:12.5px; font-weight:620; color:var(--body) }
+.hive-avatar { display:inline-grid; place-items:center; width:22px; height:22px; border-radius:7px; font-size:11px; font-weight:700; color:#fff; background:var(--accent); flex:none }
+.hive-msg[data-engine=antigravity] .hive-avatar { background:#4b63d6 }
+.hive-role-tag { font-size:11px; font-weight:540; color:var(--hint); background:var(--muted); padding:1px 7px; border-radius:99px }
+.hive-bubble { padding:10px 13px; border-radius:16px; background:var(--surface); border:1px solid var(--line); font-size:14.5px; line-height:1.62; overflow-wrap:anywhere }
+.hive-msg.user .hive-bubble { background:var(--muted); border-color:transparent; border-radius:18px 18px 5px 18px; max-width:88%; white-space:pre-wrap }
+.hive-bubble pre { margin:6px 0; padding:10px; border-radius:10px; background:#172620; color:#edf6ef; overflow-x:auto; font:12.5px/1.55 var(--mono) }
+.hive-bubble code { font:.88em var(--mono); background:var(--muted); padding:1px 4px; border-radius:4px }
+.hive-bubble pre code { background:none; padding:0 }
+
+/* Dual PK side-by-side / stacked comparison card */
+.hive-pk { display:grid; grid-template-columns:1fr; gap:8px; padding:10px; border-radius:16px; background:var(--muted); border:1px solid var(--line) }
+@media(min-width:640px) { .hive-pk { grid-template-columns:1fr 1fr } }
+.hive-pk-card { display:flex; flex-direction:column; gap:8px; padding:10px 12px; border-radius:13px; background:var(--surface); border:1.5px solid var(--line) }
+.hive-pk-card.picked { border-color:var(--green); background:var(--wash) }
+.hive-pk-card .hive-pk-body { font-size:14px; line-height:1.58; overflow-wrap:anywhere; flex:1 }
+.hive-pk-card .hive-pk-pick { align-self:flex-end; min-height:34px; padding:0 12px; border-radius:10px; font-size:12.5px; font-weight:600; background:var(--wash); color:var(--green) }
+.hive-pk-card.picked .hive-pk-pick { background:var(--accent); color:var(--on-accent) }
+
+/* Composer */
+.hive-dock { flex:none; display:flex; flex-direction:column; gap:5px; padding-top:4px }
+.hive-mentions { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none }
+.hive-mentions button { flex:none; min-height:30px; padding:0 10px; border-radius:9px; font-size:12px; font-weight:580; background:var(--muted); color:var(--green) }
+.hive-input-row { display:flex; align-items:flex-end; gap:6px; padding:6px 6px 6px 12px; border-radius:18px; border:1px solid var(--line); background:var(--surface) }
+.hive-input-row textarea { flex:1; font-size:15px; line-height:22px; max-height:110px; min-height:28px; resize:none; padding:4px 0 }
+.hive-input-row .send { width:38px; height:38px; flex:none }
+@media(min-width:760px) {
+  .hive-panel { height:min(88vh,860px); width:min(94%,860px,var(--safe-width)); border-radius:25px }
+}

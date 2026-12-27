@@ -1444,6 +1444,7 @@ window.onNative = function (id,kind,text,connectionId,turnId) {
   if (id==='antigravity' && kind==='signin') return Picker.result(json(text));
   if (id==='codex' && kind==='signin') return handleCodexSignIn(json(text));
   if (id==='quota' && kind==='result') return handleQuotaResult(json(text));
+  if (typeof Hive !== 'undefined' && Hive.accept(id, kind, text, connectionId, turnId)) return;
   if (id === 'acp' && (connectionId || ACP.connectionId) && connectionId !== ACP.connectionId) return;
   if (id === 'acp' && turnId && turnId !== state.acpMsg?.turnId) return;
   if (id === 'acp') return handleAcpEvent(kind,text);
@@ -1775,6 +1776,7 @@ function bindUI() {
   $('#sessionTabs').onclick = e => { const b = e.target.closest('[data-filter]'); if (b) selectTab(b.dataset.filter); };
   $('#btnState').onclick = $('#btnAbout').onclick = openSettings;
   Picker.bind();
+  if (typeof Hive !== 'undefined') Hive.bind();
   $('#theme').onchange = e => {
     applyTheme(e.target.value);
     try { storage.setItem('codex.theme',e.target.value); } catch (_) { toast('未能保存外观偏好'); }

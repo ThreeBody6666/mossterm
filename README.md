@@ -2,9 +2,9 @@
 
 MossTerm（原 Codex Mobile）是一个独立的 Android 开源移动研发工作台，基于 WebView、Ubuntu / PRoot 和 ACP 桥，支持浏览编辑项目、与 Codex / 反重力 / 自定义模型商对话、查询官方订阅额度与运行本机终端命令。项目与 OpenAI、DeepSeek 和 Antigravity 均无隶属关系。
 
-**MossTerm 0.7.0（vc102）** 现已发布：正式更名 **MossTerm** 并为正式版统一启用全套绿色复古终端图标；重做居中矢量图标与细胶囊呼吸进度条的原生启动页（平滑淡出）；根治 Android WebView 点击瞬间的首帧卡顿；并在设置页新增 **Codex 官方订阅额度** 与 **反重力官方额度** 一键查询卡片。
+**MossTerm 0.8.0（vc103）** 现已发布：全新上线 **蜂巢群聊模式（Hive Mode）**！Codex 与反重力可在同一个房间并发干活，支持用户 / Codex / 反重力三方一键切换指挥权、`@` 成员调度、双人背靠背 PK 对比采纳、写手 + 只读审稿自动交接、折叠共享任务黑板、Git Worktree 平行分支隔离以及运行中随时插话接管。
 
-`v0.7.0` 使用正式包名 `com.codexmobile.terminalapp`（应用名 `MossTerm`），签名与 `v0.6.0` 一致，可直接覆盖升级 `v0.6.0`；如设备装过旧版 `v0.3.7`，安装前需先卸载旧版。只想发文字时，点顶栏选「纯聊天」，添加受信任的 HTTPS 模型渠道即可，无需启动 Ubuntu。本机编程需要 ARM64 设备。
+`v0.8.0` 使用正式包名 `com.codexmobile.terminalapp`（应用名 `MossTerm`），签名与 `v0.6.0`/`v0.7.0` 一致，可直接覆盖升级；如设备装过旧版 `v0.3.7`，安装前需先卸载旧版。只想发文字时，点顶栏选「纯聊天」，添加受信任的 HTTPS 模型渠道即可，无需启动 Ubuntu。本机编程需要 ARM64 设备。
 
 [上手指南与检查表](docs/QUICKSTART-v94.md) · [开发与测试记录](docs/APP-PROGRESS-2026-12-13.md) · [MIT License](LICENSE)
 
@@ -40,6 +40,7 @@ node tools/make-demo.js
 | 项目开发 | 在「切换项目」收藏目录，在「项目文件」新建或编辑 UTF-8 文件。按文件名或内容搜索，跳转到结果行。保存时检查外部修改。回答中的代码块可另存为文件。 |
 | Git 审查 | 按暂存状态查看差异，浏览本地分支与提交历史。对某次提交或单个文件起草审查请求。不会自动切换分支、提交或推送。 |
 | 对话 | 用 `/`、`@` 和「＋」查找功能、引用消息或文件。设置目标，复用提示词。回复期间可暂停、撤回或调整追问，最多排队 8 条。中断后发送会先等待停止确认。 |
+| 蜂巢群聊 | 支持 Codex + 反重力并发同群协作（`SessionRegistry` 多实例隔离）：三方切换指挥权（我指挥 / Codex 带队 / 反重力带队）、`@` 调度、双人 PK 对比卡片与一键采纳、写手 + 审稿自动交接（含跳数/轮次上限护栏）、共享任务黑板、Git Worktree 平行分支与老板随时插话接管。 |
 | 渠道与登录 | 支持 Codex 官方「设备码登录」「浏览器登录（`codex login`）」「API Key 登录（原生 `FLAG_SECURE` 弹窗直写 stdin）」，也可添加受信任的自定义 HTTPS 服务（Responses / Chat Completions 流式协议），搜索模型并测试回复。 |
 | 订阅额度 | 设置页内置「订阅额度」卡片，一键查询 Codex 官方订阅（套餐类型、5 小时/7 天剩余百分比、重置时间与积分）及反重力官方额度（按模型展示剩余配额，隐私信息自动脱敏）。 |
 | 启动页与动效 | 原生居中绘制 MossTerm 绿色终端图标与细胶囊呼吸进度条（就绪后平滑淡出）；移除整屏缩放与重阴影，点击帧与原生状态栏 IPC 错峰，支持底部面板下拉跟手关闭与系统「减少动态效果」。 |
@@ -64,6 +65,7 @@ node tools/make-demo.js
 
 | 版本 | 验证结果 |
 |---|---|
+| 0.8.0 正式版 · vc103 | 上线 **蜂巢群聊模式（Hive Mode）**：原生 `SessionRegistry` 并发多实例 + `HiveCoordinator.java` 原子调度与 Git Worktree 隔离，前端新增 `hive.js`/`hive.css` 群聊、三方指挥切换、双人 PK、写手/审稿闭环、任务黑板与随时插话。15 组离线回归 **1,505 项断言全通（0 失败、0 跳过）**。 |
 | 0.7.0 正式版 · vc102 | 正式更名 **MossTerm**，正式版统一替换全套 15 枚绿色复古终端图标；重做居中原生启动页与淡出过渡；根治点击卡顿（去除整屏缩放/常驻层/重阴影、错峰系统栏 IPC）；新增 Codex 与反重力官方订阅额度查询（`QuotaQuery.java`）。14 组离线回归 **1,453 项断言全通（0 失败、0 跳过）**。 |
 | 0.6.0 正式版 · vc100 | 正式包名 `com.codexmobile.terminalapp`，v2/v3 签名、对齐及 1,428 项本地断言全通（14 组套测无跳过）。升级全局动效与底部面板下拉关闭、合入 Codex 官方浏览器登录与原生 API Key 登录、沉浸式系统栏与终端按钮防裁切修复。 |
 | 0.5.4 Preview · vc97 | 修复终端操作栏按钮窄屏裁切与 `API Key` 断行问题（真机截图确认系统栏避让正常）。 |
@@ -82,7 +84,7 @@ node tools/make-demo.js
 | 0.3.8 · vc84 | 2026-12-25 已安装。取自 22:28 源码快照，首次启动自动安装 rootfs，约 94 秒后完成 ACP 初始化并建立会话。在线请求因未登录被阻止。 |
 | 0.3.7 · vc82 | 2026-12-19 真机确认顶栏空白消失。更换签名安装 vc84 前已卸载。 |
 
-`v0.7.0` 正式包产物为 `out/MossTerm-0.7.0.apk`，大小 242,867,902 字节，SHA-256 为 `8170393ad3e1ef054897485e047178092f9539e14243388ae8ebd701274f4583`；离线演示页 `MossTerm-0.7.0-demo.html`（451,190 字节，SHA-256 `9755259637d385c9d950bf7b7696107c7ffe47b8ad2db2637ec9fb30caeb559a`）。会话设置底部可查看版本编号。重新构建时签名和时间等因素会影响哈希。
+`v0.8.0` 正式包产物为 `out/MossTerm-0.8.0.apk`，大小 242,884,415 字节，SHA-256 为 `dd725b787afaba9221019b9096168f0c4ab6db982357da89151401ded63476f7`；离线演示页 `MossTerm-0.8.0-demo.html`（487,707 字节，SHA-256 `cef750dc8c6515eb48969cca3d7b25080f0876af2d94ab9bcf4812f1f2d0edb3`）。会话设置底部可查看版本编号。重新构建时签名和时间等因素会影响哈希。
 
 ### 2026-12-27 模拟器实测
 
@@ -123,6 +125,7 @@ vc94 的会话记录在独立离线测试包中通过了模拟器的边缘取色
 | `src/AntigravityLogin.java` | 反重力 CLI 登录：原生对话框、URL 校验、授权码 stdin、`login --status`、超时与代际处理 |
 | `src/CodexLogin.java` | Codex 官方 API Key 登录：原生 `FLAG_SECURE` 弹窗、stdin 写入并关闭、错误脱敏与 OpenAI 授权 URL 校验 |
 | `src/QuotaQuery.java` | 官方订阅额度查询：`codex app-server` `account/rateLimits/read` 与 `antigravity usage --json` 归一解析、脱敏与超时保护 |
+| `src/HiveCoordinator.java` | 蜂巢群聊模式调度状态机：席位管理、指挥权控制、跳数/轮次原子上限与回滚、CAS 任务黑板、`@` 提及解析与 Worktree 路径校验 |
 | `src/ProjectTransfer.java`、`src/TurnAlerts.java` | 项目 ZIP 传输、文件导出与通知策略 |
 | `src/www/` | 页面、样式、插画、对话缓存、工作区、模型选择面板（`picker.js` / `picker.css`）和备用 HTTP/SSE 桥 |
 | `src/launcher/` | 原始 SVG、15 个启动图标和底包资源映射 |
@@ -143,9 +146,9 @@ javac --release 8 -parameters -encoding UTF-8 -classpath "$ANDROID_JAR" \
 d8 --lib "$ANDROID_JAR" --min-api 26 --output "$build/dex" \
   "$build"/classes/com/codexmobile/terminalapp/*.class
 node tools/repack.js "$BASE_APK" "$build/unsigned.apk" src/www \
-  "$build/dex/classes.dex" 0.7.0 102
+  "$build/dex/classes.dex" 0.8.0 103
 zipalign -p -f 4 "$build/unsigned.apk" "$build/aligned.apk"
-apk=out/MossTerm-0.7.0.apk
+apk=out/MossTerm-0.8.0.apk
 apksigner sign --ks "$KEYSTORE" --out "$apk" "$build/aligned.apk"
 apksigner verify --verbose "$apk"
 zipalign -c -p 4 "$apk"

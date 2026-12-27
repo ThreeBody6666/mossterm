@@ -49,6 +49,7 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -108,6 +109,10 @@ public class CodexShellXX extends Activity {
     // ---- 跨 Activity 重建存活的状态（旋屏/回前台不杀 codex-acp）----
     static final Object ACP_LOCK = new Object();
     static volatile AcpSession sAcp;
+    /** Live ACP sessions, keyed by connectionId. Always guarded by ACP_LOCK. */
+    static final Map<String, AcpSession> sSessions = new LinkedHashMap<>();
+    static final int MAX_SEATS = HiveCoordinator.MAX_SEATS;
+    static final HiveCoordinator hive = new HiveCoordinator();
     static final Object INSTALL_LOCK = new Object();
     static volatile CodexShellXX sUi;
     static volatile String sFilesDir;
@@ -855,6 +860,112 @@ public class CodexShellXX extends Activity {
         } catch (Exception ignored) { } // Keep the diagnostic. Direct text sessions do not need native libraries.
     }
 
+    // ---- 多会话 registry（Phase 2）: sAcp is only the focused-session alias ----
+
+    static boolean isLiveSession(AcpSession s) {
+        if (s == null) return false;
+        synchronized (ACP_LOCK) { return sSessions.get(s.connectionId) == s; }
+    }
+
+    static AcpSession sessionByConnection(String connectionId) {
+        if (connectionId == null) return null;
+        synchronized (ACP_LOCK) { return sSessions.get(connectionId); }
+    }
+
+    static AcpSession lookupSession(String connectionId) {
+        if (connectionId == null) return null;
+        synchronized (ACP_LOCK) {
+            AcpSession s = sSessions.get(connectionId);
+            if (s == null && sAcp != null && connectionId.equals(sAcp.connectionId)) s = sAcp;
+            return s;
+        }
+    }
+
+    static List<AcpSession> sessionSnapshot() {
+        synchronized (ACP_LOCK) { return new ArrayList<>(sSessions.values()); }
+    }
+
+    /** JSON array of all live sessionState(s,true), with a focused flag for the UI seat. */
+    static String sessionsStateJson() {
+        JSONArray list = new JSONArray();
+        for (AcpSession s : sessionSnapshot()) {
+            if (s == null || s.closed) continue;
+            try {
+                JSONObject o = new JSONObject(sessionState(s, true));
+                o.put("focused", s == sAcp);
+                list.put(o);
+            } catch (Throwable ignored) { list.put(sessionState(s, true)); }
+        }
+        return list.toString();
+    }
+
+    static boolean channelInUseAny(String id) {
+        if (id == null) return false;
+        synchronized (ACP_LOCK) {
+            for (AcpSession s : sSessions.values()) if (channelInUse(s, id)) return true;
+            return channelInUse(sAcp, id);
+        }
+    }
+
+    static boolean channelHasTurn(String id) {
+        if (id == null) return false;
+        synchronized (ACP_LOCK) {
+            for (AcpSession s : sSessions.values()) if (channelInUse(s, id) && s.hasTurn()) return true;
+            return channelInUse(sAcp, id) && sAcp.hasTurn();
+        }
+    }
+
+    /** Background Git worktree setup for a Hive seat. `repoCwd` and `path` are argv values, never code. */
+    void startHiveWorktree(String repoCwd, String hiveId, String seatId, String path) {
+        execPool().execute(() -> {
+            JSONObject result = new JSONObject();
+            try {
+                String script = "set -e\n"
+                        + "git -C \"$1\" rev-parse --is-inside-work-tree >/dev/null 2>&1\n"
+                        + "mkdir -p -- \"$2\"\n"
+                        + "git -C \"$1\" worktree add --detach \"$2\" HEAD >/dev/null\n";
+                List<String> argv = shellArgs(script, "/root");
+                argv.add("mossterm-hive");
+                argv.add(repoCwd);
+                argv.add(path);
+                Map<String, String> env = new HashMap<>();
+                env.put("HOME", "/root");
+                env.put("PATH", "/root/.codex-mobile/bin:/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
+                env.put("TERM", "xterm-256color");
+                env.put("LANG", "C.UTF-8");
+                Process p = launchProc(runtime, mLaunch, env, "/root", argv);
+                final StringBuffer err = new StringBuffer();
+                Thread et = new Thread(() -> {
+                    try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getErrorStream(), StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = r.readLine()) != null) if (err.length() < 4000) err.append(line).append('\n');
+                    } catch (IOException ignored) {}
+                });
+                et.setDaemon(true); et.start();
+                Thread ot = new Thread(() -> {
+                    try (InputStream in = p.getInputStream()) { byte[] buf = new byte[1024]; while (in.read(buf) >= 0) {} }
+                    catch (IOException ignored) {}
+                });
+                ot.setDaemon(true); ot.start();
+                boolean finished = p.waitFor(30, TimeUnit.SECONDS);
+                if (!finished) {
+                    p.destroyForcibly();
+                    result.put("ok", false).put("error", "超时");
+                } else {
+                    int code = p.exitValue();
+                    if (code == 0) result.put("ok", true).put("error", "");
+                    else result.put("ok", false).put("error", err.toString().trim().isEmpty()
+                            ? "git worktree 失败（退出 " + code + "）" : err.toString().trim());
+                }
+            } catch (Throwable failure) {
+                try { result.put("ok", false).put("error", String.valueOf(failure.getMessage() == null
+                        ? failure.getClass().getSimpleName() : failure.getMessage())); } catch (Throwable ignored) {}
+            }
+            try { result.put("seatId", seatId).put("path", path).put("hiveId", hiveId); } catch (Throwable ignored) {}
+            emit("hive", "worktree", result.toString());
+        });
+    }
+
     class Bridge {
 
         @JavascriptInterface
@@ -950,7 +1061,7 @@ public class CodexShellXX extends Activity {
         public String acpPromptFor(String connectionId, String localId, String turnId, String text) {
             synchronized (ACP_LOCK) {
                 if (sUi != CodexShellXX.this) return "-1";
-                AcpSession s = sAcp;
+                AcpSession s = lookupSession(connectionId);
                 return s == null ? "-1" : s.promptFor(connectionId, localId, turnId, text);
             }
         }
@@ -959,7 +1070,7 @@ public class CodexShellXX extends Activity {
         @JavascriptInterface
         public String directPrompt(String connectionId, String localId, String turnId, String text, String history) {
             synchronized (ACP_LOCK) {
-                AcpSession s = sAcp;
+                AcpSession s = lookupSession(connectionId);
                 if (sUi != CodexShellXX.this || s == null) return "-1";
                 return s.directPrompt(connectionId, localId, turnId, text, history);
             }
@@ -970,14 +1081,14 @@ public class CodexShellXX extends Activity {
         public String acpPromptImages(String connectionId, String localId, String turnId, String text, String pathsJson) {
             synchronized (ACP_LOCK) {
                 if (sUi != CodexShellXX.this) return "-1";
-                AcpSession s = sAcp;
+                AcpSession s = lookupSession(connectionId);
                 return s == null ? "-1" : s.promptImagesFor(connectionId, localId, turnId, text, pathsJson);
             }
         }
 
         @JavascriptInterface
         public String acpReply(String connectionId, String localId, String turnId) {
-            AcpSession s = sAcp;
+            AcpSession s = lookupSession(connectionId);
             return s == null ? "{}" : s.replyFor(connectionId, localId, turnId);
         }
 
@@ -985,7 +1096,11 @@ public class CodexShellXX extends Activity {
         @JavascriptInterface
         public void acpStop() {
             AcpSession s;
-            synchronized (ACP_LOCK) { s = sAcp; sAcp = null; }
+            synchronized (ACP_LOCK) {
+                s = sAcp;
+                if (s != null) sSessions.remove(s.connectionId);
+                sAcp = null;
+            }
             if (s != null) s.stop();
         }
 
@@ -994,6 +1109,15 @@ public class CodexShellXX extends Activity {
         public String acpCancel() {
             if (sUi != CodexShellXX.this) return "noop";
             AcpSession s = sAcp;
+            if (s == null) return "noop";
+            return s.cancel();
+        }
+
+        /** 取消指定会话的当前回合；其他席位与会话不受影响。 */
+        @JavascriptInterface
+        public String acpCancelFor(String connectionId) {
+            if (sUi != CodexShellXX.this) return "noop";
+            AcpSession s = lookupSession(connectionId);
             if (s == null) return "noop";
             return s.cancel();
         }
@@ -1066,11 +1190,14 @@ public class CodexShellXX extends Activity {
         public String acpStopIdle(String connection) {
             synchronized (ACP_LOCK) {
                 if (sUi!=CodexShellXX.this) return "changed";
-                AcpSession s=sAcp;
+                AcpSession s=lookupSession(connection);
                 if(s==null || s.closed)return "closed";
                 if(!s.connectionId.equals(connection))return "changed";
                 if(s.hasTurn())return "busy";
-                acpStop();return "stopped";
+                sSessions.remove(s.connectionId);
+                if (s == sAcp) sAcp = null;
+                s.stop();
+                return "stopped";
             }
         }
 
@@ -1111,7 +1238,7 @@ public class CodexShellXX extends Activity {
             MobileChannel profile=channel(id,false);
             if (sUi!=CodexShellXX.this || profile==null) return "渠道已不存在";
             synchronized (ACP_LOCK) {
-                if (channelInUse(sAcp,id) && sAcp.hasTurn()) return "请先停止当前任务，再更换密钥";
+                if (channelHasTurn(id)) return "请先停止当前任务，再更换密钥";
             }
             return new ChannelRequest(profile,"unlock",null).enqueue();
         }
@@ -1164,9 +1291,11 @@ public class CodexShellXX extends Activity {
         public String forgetChannel(String id,boolean remove) {
             if(sUi!=CodexShellXX.this || channel(id,false)==null) return "渠道已不存在";
             synchronized(ACP_LOCK) {
-                AcpSession active=sAcp;
-                if (active!=null && !active.closed && active.channel!=null && id.equals(active.channel.id))
-                    return "请先切换到其他渠道";
+                for (AcpSession active : sSessions.values()) {
+                    if (active!=null && !active.closed && active.channel!=null && id.equals(active.channel.id))
+                        return "请先切换到其他渠道";
+                }
+                if (channelInUse(sAcp,id)) return "请先切换到其他渠道";
                 channelKeys.remove(id);
                 ui.post(()->{
                     if (channelDraft!=null && id.equals(channelDraft.sourceId)) clearChannelRequest();
@@ -1203,8 +1332,9 @@ public class CodexShellXX extends Activity {
         @JavascriptInterface
         public String acpConfigure(String connection, String configId, String value) {
             synchronized(ACP_LOCK) {
-                if(sUi!=CodexShellXX.this || sAcp==null || !sAcp.connectionId.equals(connection))return "noop";
-                return sAcp.setConfig(configId,value);
+                AcpSession s = lookupSession(connection);
+                if(sUi!=CodexShellXX.this || s==null)return "noop";
+                return s.setConfig(configId,value);
             }
         }
 
@@ -1212,9 +1342,11 @@ public class CodexShellXX extends Activity {
         @JavascriptInterface
         public boolean acpPermission(String requestId, boolean allow) {
             if (sUi != CodexShellXX.this) return false;
-            AcpSession s = sAcp;
-            if (s == null) return false;
-            return s.answerPermission(requestId, allow);
+            for (AcpSession s : sessionSnapshot()) {
+                if (s.answerPermission(requestId, allow)) return true;
+            }
+            AcpSession focused = sAcp;
+            return focused != null && focused.answerPermission(requestId, allow);
         }
 
         /** Android 文件选择器：复制到 <cwd>/imports。结果事件 window.onNative("file","file_import", json)。 */
@@ -1415,6 +1547,125 @@ public class CodexShellXX extends Activity {
                     (runtimeIssue.isEmpty() && mLaunch != null && runtime != null));
         }
 
+        private String acpSessionError(String message) {
+            try {
+                return new JSONObject().put("status", "error").put("error", message).toString();
+            } catch (Throwable ignored) { return "{\"status\":\"error\",\"error\":\"invalid\"}"; }
+        }
+
+        /** All live sessions for the Hive multi-seat UI. The focused one carries focused=true. */
+        @JavascriptInterface
+        public String acpSessions() { return sessionsStateJson(); }
+
+        /** Create an independent ACP session without disturbing the focused single-chat session. */
+        @JavascriptInterface
+        public String acpSessionOpen(String cwd, String sid, String channel, boolean restricted,
+                                     String engine, boolean focus) {
+            if (sUi != CodexShellXX.this) return acpSessionError("界面已关闭");
+            String channelId = channel == null ? "" : channel;
+            String engineName = engine == null ? "" : engine;
+            if (!validEngine(engineName, channelId, restricted)) return acpSessionError("引擎或渠道参数无效");
+            if (!validWorkspace(cwd) || sid == null) return acpSessionError("项目目录无效");
+            boolean direct = "direct".equals(engineName);
+            if (!sid.isEmpty() && direct != sid.startsWith("direct-")) return acpSessionError("会话 ID 与引擎不匹配");
+            if (direct && !sid.isEmpty() && !sid.matches("direct-[a-f0-9-]{36}")) return acpSessionError("会话 ID 格式无效");
+            if (!direct && (!runtimeIssue.isEmpty() || mLaunch == null || runtime == null)) return acpSessionError("本机引擎不可用");
+            synchronized (ACP_LOCK) {
+                for (String key : new ArrayList<>(sSessions.keySet()))
+                    if (sSessions.get(key) == null || sSessions.get(key).closed) sSessions.remove(key);
+                if (sSessions.size() >= MAX_SEATS) return acpSessionError("并发会话已达上限 " + MAX_SEATS);
+                MobileChannel profile = channelId.isEmpty() ? null : channel(channelId, true);
+                if (!channelId.isEmpty() && profile == null) return acpSessionError("渠道尚未解锁或已不存在");
+                AcpSession s = new AcpSession(getSharedPreferences(PREFS, MODE_PRIVATE),
+                        appVersion(), runtimeRepo, runtime, mLaunch);
+                s.cwd = cwd;
+                s.engine = engineName;
+                s.channel = profile;
+                s.restricted = restricted;
+                s.resumeId = sid.trim();
+                sSessions.put(s.connectionId, s);
+                if (focus) sAcp = s;
+                s.start();
+                try {
+                    return new JSONObject().put("status", "starting")
+                            .put("connectionId", s.connectionId).toString();
+                } catch (Throwable ignored) { return "{\"status\":\"starting\",\"connectionId\":\"" + s.connectionId + "\"}"; }
+            }
+        }
+
+        @JavascriptInterface
+        public String acpSessionClose(String connectionId) {
+            AcpSession s;
+            synchronized (ACP_LOCK) {
+                s = sSessions.remove(connectionId);
+                if (s == null && sAcp != null && connectionId != null && connectionId.equals(sAcp.connectionId)) s = sAcp;
+                if (s == null) {
+                    try { return new JSONObject().put("ok", false).put("error", "会话不存在").toString(); }
+                    catch (Throwable ignored) { return "{\"ok\":false}"; }
+                }
+                if (s == sAcp) sAcp = null;
+            }
+            s.stop();
+            try { return new JSONObject().put("ok", true).put("connectionId", connectionId).toString(); }
+            catch (Throwable ignored) { return "{\"ok\":true}"; }
+        }
+
+        @JavascriptInterface
+        public String acpSessionFocus(String connectionId) {
+            synchronized (ACP_LOCK) {
+                AcpSession s = sSessions.get(connectionId);
+                if (s == null || s.closed) return "not found";
+                sAcp = s;
+                return "ok";
+            }
+        }
+
+        /* ---- Hive Mode (Phase 2) bridge: pure state lives in HiveCoordinator ---- */
+        @JavascriptInterface
+        public String hiveState() { return hive.stateJson(); }
+
+        @JavascriptInterface
+        public String hiveInit(String goal, int maxRounds) { return hive.init(goal, maxRounds); }
+
+        @JavascriptInterface
+        public String hiveClose() { hive.close(); return hive.stateJson(); }
+
+        @JavascriptInterface
+        public String hiveSetChair(String chair) { return hive.setChair(chair); }
+
+        @JavascriptInterface
+        public String hiveSetPaused(boolean paused) { return hive.setPaused(paused); }
+
+        @JavascriptInterface
+        public String hiveSeatAdd(String seatId, String engine, String label, String role,
+                                  String connectionId, String cwd, String worktree) {
+            return hive.addSeat(seatId, engine, label, role, connectionId, cwd, worktree);
+        }
+
+        @JavascriptInterface
+        public String hiveSeatRemove(String seatId) { return hive.removeSeat(seatId); }
+
+        @JavascriptInterface
+        public String hiveDispatch(String fromId, String toSeatId, boolean isAutoHop) {
+            return hive.dispatch(fromId, toSeatId, isAutoHop);
+        }
+
+        @JavascriptInterface
+        public String hiveRollback(String dispatchId) { return hive.rollback(dispatchId); }
+
+        @JavascriptInterface
+        public String hiveBoardUpdate(int expectedRevision, String tasksJson) {
+            return hive.updateBoard(expectedRevision, tasksJson);
+        }
+
+        @JavascriptInterface
+        public String hiveWorktreeCreate(String repoCwd, String hiveId, String seatId) {
+            String path = HiveCoordinator.worktreePath(hiveId, seatId);
+            if (path == null || !validWorkspace(repoCwd) || runtime == null || mLaunch == null) return "unsupported";
+            startHiveWorktree(repoCwd, hiveId, seatId, path);
+            return "started";
+        }
+
         /** 异步跑一条 shell：立即返回 id，输出分批回推 */
         @JavascriptInterface
         public String exec(String cmd) {
@@ -1535,18 +1786,31 @@ public class CodexShellXX extends Activity {
         return active != null && !active.closed && active.channel != null && active.channel.id.equals(id);
     }
 
-    // The old immutable profile contains the previous key. Detach it under the same lock as
-    // openSession and prompt submission, then release the transport off the Android UI thread.
-    static AcpSession replaceKey(String id, String token) {
+    // The old immutable profile contains the previous key. Detach every session on this
+    // channel under the same lock as openSession and prompt submission, then release the
+    // transports off the Android UI thread.
+    static List<AcpSession> replaceKeyAll(String id, String token) {
         synchronized (ACP_LOCK) {
-            AcpSession previous = channelInUse(sAcp,id) ? sAcp : null;
-            if (previous != null) {
-                if (previous.hasTurn()) throw new IllegalStateException("请先停止当前任务，再更换密钥");
-                sAcp = null;
+            List<AcpSession> affected = new ArrayList<>();
+            for (AcpSession s : sSessions.values()) if (channelInUse(s, id)) affected.add(s);
+            if (sAcp != null && channelInUse(sAcp, id) && !affected.contains(sAcp)) affected.add(sAcp);
+            for (AcpSession s : affected)
+                if (s.hasTurn()) throw new IllegalStateException("请先停止当前任务，再更换密钥");
+            for (AcpSession s : affected) {
+                if (s == sAcp) sAcp = null;
+                sSessions.remove(s.connectionId);
             }
-            channelKeys.put(id,token);
-            return previous;
+            channelKeys.put(id, token);
+            return affected;
         }
+    }
+
+    /** Kept for the single-session callers/tests: returns the detached focused session if any. */
+    static AcpSession replaceKey(String id, String token) {
+        AcpSession focused = sAcp;
+        List<AcpSession> affected = replaceKeyAll(id, token);
+        if (focused != null && affected.contains(focused)) return focused;
+        return affected.isEmpty() ? null : affected.get(0);
     }
 
     /** One UI operation owns its dialog, timeout and HTTP request. Late callbacks from a
@@ -1619,7 +1883,7 @@ public class CodexShellXX extends Activity {
             if (!target.model.isEmpty()) summary+="\n模型  "+target.model;
             if (requestId!=null) summary+=target.testsModel(action)
                     ? "\n\n将发送一次 “Reply OK.” 流式测试请求，可能计费。" : "\n\n将请求此服务的 /models 目录。";
-            if ("unlock".equals(action) && channelInUse(sAcp,target.id))
+            if ("unlock".equals(action) && channelInUseAny(target.id))
                 summary+="\n\n更新密钥将断开旧连接，需手动重连。";
             summary+="\n\n仅向可信服务提供密钥。退出应用进程后需重新输入。";
             String accept = requestId==null ? ("unlock".equals(action)?"确认密钥":"保存渠道") :
@@ -1656,17 +1920,17 @@ public class CodexShellXX extends Activity {
                         }
                         if (!prefs.edit().putString(target.id,target.descriptor().toString()).commit()) throw new IOException();
                     }
-                    AcpSession detached = null;
+                    List<AcpSession> detached = null;
                     synchronized (ACP_LOCK) {
                         if (channel(target.id,false)==null) throw new IOException();
                         if ("unlock".equals(action)) {
-                            try { detached = replaceKey(target.id, token); }
+                            try { detached = replaceKeyAll(target.id, token); }
                             catch (IllegalStateException busy) { finish(null,busy.getMessage(),false); return; }
                         } else channelKeys.put(target.id,token);
                     }
-                    if (detached != null) {
+                    if (detached != null && !detached.isEmpty()) {
                         reconnect = true;
-                        execPool().execute(detached::stop);
+                        for (AcpSession old : detached) execPool().execute(old::stop);
                     }
                 }
                 if (requestId==null) {
@@ -1874,9 +2138,10 @@ public class CodexShellXX extends Activity {
     AcpSession ensureAcp() {
         synchronized (ACP_LOCK) {
             // 上一次启动失败/被 stop 的实例已经 shutdown，丢弃后重建，保证可重试
-            if (sAcp != null && sAcp.closed) sAcp = null;
+            if (sAcp != null && sAcp.closed) { sSessions.remove(sAcp.connectionId); sAcp = null; }
             if (sAcp == null) sAcp = new AcpSession(getSharedPreferences(PREFS, MODE_PRIVATE),
                     appVersion(), runtimeRepo, runtime, mLaunch);
+            sSessions.put(sAcp.connectionId, sAcp);
             return sAcp;
         }
     }
@@ -2439,7 +2704,7 @@ public class CodexShellXX extends Activity {
             }
         }
 
-        boolean permissionUiAvailable() { return sUi != null && this == sAcp; }
+        boolean permissionUiAvailable() { return sUi != null && !closed && (isLiveSession(this) || this == sAcp); }
 
         /** 权限请求不阻塞 ACP 读线程：登记 requestId，发 acp_permission 事件，等 acpPermission(id, allow)。 */
         void deferPermissionRequest(JSONObject msg, JSONObject params) {
@@ -3135,7 +3400,7 @@ public class CodexShellXX extends Activity {
                 + (owner==null ? "" : "," + JSONObject.quote(owner.connectionId))
                 + (errorTurn.isEmpty() ? "" : "," + JSONObject.quote(errorTurn)) + ")";
         uiRef.ui.post(() -> {
-            if (uiRef != sUi || (owner != null && owner != sAcp)) return;
+            if (uiRef != sUi || (owner != null && owner != sAcp && !isLiveSession(owner))) return;
             WebView w = uiRef.web;
             if (w == null) return;
             try { w.evaluateJavascript(js, null); } catch (Throwable ignored) {}
@@ -3904,7 +4169,7 @@ public class CodexShellXX extends Activity {
     static void noteAlert(AcpSession owner, String kind, String text) {
         CodexShellXX ui = sUi;
         if (ui == null || ui.alerts == null) return;
-        if (sAcp != owner) return;
+        if (owner == null || (sAcp != owner && !isLiveSession(owner))) return;
         if ("acp_done".equals(kind)) {
             if (text != null && text.contains("\"stopReason\":\"cancelled\"")) return;
             ui.alerts.onDone();
@@ -3997,9 +4262,14 @@ public class CodexShellXX extends Activity {
         //  - exec 起的常驻进程（HTTP ACP 桥的 node），否则一转屏桥就没了
         if (isFinishing()) {
             channelKeys.clear();
+            List<AcpSession> closing;
             synchronized (ACP_LOCK) {
-                if (sAcp != null) { sAcp.stop(); sAcp = null; }
+                closing = new ArrayList<>(sSessions.values());
+                if (sAcp != null && !closing.contains(sAcp)) closing.add(sAcp);
+                sSessions.clear();
+                sAcp = null;
             }
+            for (AcpSession s : closing) s.stop();
             launching.clear();
             for (Process p : running.values()) { try { p.destroy(); } catch (Throwable ignored) {} }
             running.clear();

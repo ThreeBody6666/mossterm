@@ -250,6 +250,7 @@ const html = read('index.html')
     .account:after { content:'离线演示 · 所有回复、模型和文件均为示例'; color:var(--hint); font-size:13px }
   </style>`)
   .replace('<link rel="stylesheet" href="picker.css">',()=>'<style>'+read('picker.css')+'</style>')
+  .replace('<link rel="stylesheet" href="hive.css">',()=>'<style>'+read('hive.css')+'</style>')
   .replace('<link rel="stylesheet" href="workbench.css">',()=>`<style>${read('workbench.css')}
     .demo-tag{flex:none;font-size:11px}
     @media(max-width:400px){.demo-tag{padding:3px 5px} .top #btnTerm{display:none}}
@@ -261,7 +262,7 @@ const html = read('index.html')
   .replace('src="studio.svg"', 'src="data:image/svg+xml;base64,' + Buffer.from(read('studio.svg')).toString('base64') + '"')
   .replace('src="chat.svg"', 'src="data:image/svg+xml;base64,' + Buffer.from(read('chat.svg')).toString('base64') + '"')
   .replace('<script src="conversation.js"></script>',()=>`<script>(${demo.toString()})();</script><script>${read('conversation.js')}</script>`)
-  .replace(/<script src="(workspace|project|workbench|library|picker|app)\.js"><\/script>/g,(_,f)=>`<script>${read(f+'.js')}</script>`);
+  .replace(/<script src="(workspace|project|workbench|library|picker|hive|app)\.js"><\/script>/g,(_,f)=>`<script>${read(f+'.js')}</script>`);
 const output = process.argv[2] || path.resolve(__dirname,'../out/Codex-Mobile-demo.html');
 fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,html);
 console.log(output);
