@@ -9,17 +9,39 @@ const path = require('node:path');
 
 function fixture() {
   const out = message => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }));
-  const update = (text, sessionId = 'fixture') => out({ method: 'session/update', params: { sessionId,
-    update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } });
+  const emitUpdate = (update, sessionId = 'fixture') => out({ method: 'session/update', params: { sessionId, update } });
+  const update = (text, sessionId = 'fixture') => emitUpdate({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } }, sessionId);
   let pendingCancelId = null;
   createInterface({ input: process.stdin }).on('line', line => {
     const { id, method, params } = JSON.parse(line);
     if (method === 'initialize') setTimeout(() => out({ id, result: { protocolVersion: 1 } }), 250);
-    else if (method === 'session/new') out({ id, result: { sessionId: 'fixture' } });
+    else if (method === 'session/new') out({
+      id,
+      result: {
+        sessionId: 'fixture',
+        modes: {
+          currentModeId: 'ask',
+          availableModes: [
+            { id: 'read-only', name: 'Read Only', description: 'Inspect only' },
+            { id: 'ask', name: 'Ask', description: 'Approve edits' },
+          ],
+        },
+      },
+    });
     else if (method === 'session/prompt') {
       if (params.prompt[0].text === 'exit') process.exit(1);
       if (params.prompt[0].text === '不响应取消') { update('开始等待'); return; }
       if (params.prompt[0].text === '等取消') { pendingCancelId = id; return; }
+      if (params.prompt[0].text === '流式思考与命令') {
+        emitUpdate({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '先检查目录结构' } });
+        emitUpdate({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'ls -la', status: 'in_progress' });
+        emitUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'in_progress', rawOutput: { stdout: 'README.md\n' }, delta: 'README.md\n' });
+        emitUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed', rawOutput: { stdout: 'README.md\n', exitCode: 0 } });
+        emitUpdate({ sessionUpdate: 'current_mode_update', currentModeId: 'read-only' });
+        update('完成');
+        out({ id, result: { stopReason: 'end_turn' } });
+        return;
+      }
       assert.equal(params.sessionId, 'fixture');
       assert.equal(params.prompt[0].text, '只回复两个字：收到');
       update('不应显示', 'stale'); update('收'); update('到');
@@ -83,7 +105,20 @@ async function test() {
       ok((await state()).busy === true && (await post('重复请求')).status === 409, '引擎预热期间拒绝重复请求');
       ok((await cancel()).status === 202 && (await readEvent()).stopReason === 'cancelled','预热时可以立即停止');
       const start = await readEvent();
-      ok(start.type==='ready' && start.sessionId==='fixture','已取消的请求不发往引擎，会话仍然可用');
+      ok(start.type==='ready' && start.sessionId==='fixture' && start.modes?.currentModeId === 'ask',
+        '已取消的请求不发往引擎，会话仍然可用并透传官方 modes');
+      ok((await post('流式思考与命令')).status === 202, '提交思考与命令流式测试');
+      const seen = [];
+      for (;;) {
+        const msg = await readEvent();
+        seen.push(msg);
+        if (msg.type === 'done') break;
+      }
+      ok(seen.some(e => e.type === 'thought' && e.text.includes('目录结构')), 'acp-bridge 实时透传 agent_thought_chunk');
+      ok(seen.some(e => e.type === 'tool' && e.rawOutput?.stdout === 'README.md\n' && e.delta === 'README.md\n'),
+        'acp-bridge 透传工具增量 rawOutput 与 delta');
+      ok(seen.some(e => e.type === 'tool' && e.exitCode === 0), 'acp-bridge 提取并透传命令退出码 exitCode');
+      ok(seen.some(e => e.type === 'mode' && e.currentModeId === 'read-only'), 'acp-bridge 透传 current_mode_update');
       ok((await post('等取消')).status === 202, '慢请求已提交');
       ok((await state()).busy === true, '/state busy=true');
       ok((await cancel()).status === 202, '取消已接受');

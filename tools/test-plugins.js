@@ -2,6 +2,8 @@
 /** Offline Playwright test for v0.9.3:
  *  - Plugin Center & toggles (incl. Prism theme single source of truth)
  *  - Codex Official-Style Effort Pill + Sheet
+ *  - Official ACP Mode Selector (configOptions category='mode' & high-autonomy double confirmation)
+ *  - Live Streaming Thinking (agent_thought_chunk) & Live Command Output (rawOutput/delta/exitCode + auto-collapse)
  *  - Antigravity Effort Slider Plugin (Low..Ultra/Persistent variant grouping + in-place smooth detent slider + Orchestrator locked + disable fallback)
  *  - Top-bar Quota Vial Pill (idle vs queried state) + Quick Sheet + scored Model Picker quota badges (no family-name cross-talk)
  *  - Obsidian Prism Optical Theme (Light & Dark)
@@ -21,7 +23,7 @@ const baseFixture = '(' + engines.slice(engines.indexOf('function install()'), e
 
 const pluginFixture = `
 (() => {
-  const lab = window.pluginLab = { quotaCalls: [], adbCalls: [], swipeCalls: [], updateCalls: 0 };
+  const lab = window.pluginLab = { quotaCalls: [], adbCalls: [], swipeCalls: [], updateCalls: [] };
   Codex.queryQuota = eng => {
     lab.quotaCalls.push(eng);
     setTimeout(() => {
@@ -52,7 +54,7 @@ const pluginFixture = `
     return JSON.stringify({ ok: true, adbTarget: host });
   };
   window.__mossUpdateFetch = async () => {
-    lab.updateCalls++;
+    lab.updateCalls.push(Date.now());
     return {
       ok: true,
       status: 200,
@@ -69,22 +71,38 @@ const pluginFixture = `
       }),
     };
   };
-  let customAntiOpts = null;
+  let customOpts = null;
   const origConfigure = Codex.acpConfigure;
   Codex.acpConfigure = (conn, id, value) => {
-    if (customAntiOpts && state.engine === 'antigravity') {
-      const target = customAntiOpts.find(o => o.id === id);
+    if (customOpts) {
+      const target = customOpts.find(o => o.id === id);
       if (target) {
         target.currentValue = value;
-        setTimeout(() => onNative('acp', 'acp_config', JSON.stringify({ configOptions: customAntiOpts }), conn), 15);
+        setTimeout(() => onNative('acp', 'acp_config', JSON.stringify({ configOptions: customOpts }), conn), 15);
         return 'sent';
       }
     }
     return origConfigure(conn, id, value);
   };
+  window.__injectCodexModes = () => {
+    const conn = ACP.connectionId;
+    customOpts = [
+      ...window.lab.options,
+      {
+        id: 'mode', category: 'mode', name: '审查模式', currentValue: 'ask',
+        options: [
+          { value: 'read-only', name: '只读分析', description: '仅读取和搜索，不修改文件' },
+          { value: 'ask', name: '审查询问', description: '修改与命令按官方策略逐次确认' },
+          { value: 'auto-edit', name: '自动编辑', description: '工作区内常规改动自动放行' },
+          { value: 'full-access', name: '全自动', description: '官方全权限模式，不经询问执行' },
+        ],
+      },
+    ];
+    onNative('acp', 'acp_options', JSON.stringify({ configOptions: customOpts }), conn);
+  };
   window.__injectAntigravityVariants = () => {
     const conn = ACP.connectionId;
-    customAntiOpts = [
+    customOpts = [
       {
         id: 'model', category: 'model', currentValue: 'gemini-neon-high',
         options: [
@@ -99,7 +117,7 @@ const pluginFixture = `
         ],
       },
     ];
-    onNative('acp', 'acp_options', JSON.stringify({ configOptions: customAntiOpts }), conn);
+    onNative('acp', 'acp_options', JSON.stringify({ configOptions: customOpts }), conn);
   };
 })();
 `;
@@ -153,6 +171,68 @@ async function main() {
     await page.waitForFunction(() => !ACP.configPending && modelValue('reasoning_effort') === 'high');
     check(await page.evaluate(() => document.querySelector('#effortPillLabel').textContent === '高'),
       '选择 Codex 推理档位后胶囊即时同步');
+
+    // 2b. Official ACP Mode Pill & Sheet (hidden when engine sends no modes, shown when provided, danger mode requires confirmation)
+    check(await page.evaluate(() => document.querySelector('#btnMode').hidden),
+      '引擎未下发官方模式时模式胶囊默认隐藏零侵入');
+    await page.evaluate(() => window.__injectCodexModes());
+    await frame();
+    check(await page.evaluate(() => !document.querySelector('#btnMode').hidden &&
+      document.querySelector('#modePillLabel').textContent === '审查询问'),
+      '引擎下发官方 ACP mode 后自动渲染模式胶囊');
+    await tap('#btnMode');
+    await page.waitForSelector('#modeSheet:not([hidden])');
+    await page.locator('#modeSheetBody [data-mode-val="full-access"]').tap();
+    await page.waitForSelector('#modeDangerConfirm');
+    check(await page.evaluate(() => modelValue('mode') === 'ask'),
+      '选择官方高权限全自动模式必须先经过二次确认才发送切换');
+    await tap('#modeConfirmOk');
+    await page.waitForFunction(() => !ACP.configPending && modelValue('mode') === 'full-access');
+    check(await page.evaluate(() => document.querySelector('#btnMode').dataset.risk === 'danger' &&
+      document.querySelector('#modePillLabel').textContent === '全自动'),
+      '确认开启官方高权限模式后常驻警示胶囊并可随时点按切回');
+
+    // 2c. Live Streaming Thinking (agent_thought_chunk) & Live Command Output (rawOutput + exitCode + auto-collapse)
+    await page.fill('#inp', '测试流式思考与命令');
+    await tap('#btnSend');
+    await page.evaluate(() => {
+      const { turnId, sessionId } = window.lab.info;
+      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '正在定位关键模块…' } } });
+    });
+    await page.waitForSelector('.moss-thought[data-live="true"][data-open="true"]');
+    check(await page.evaluate(() => document.querySelector('.moss-thought-body').textContent.includes('正在定位关键模块')),
+      '收到 agent_thought_chunk 实时展开思考流式卡片');
+
+    await page.evaluate(() => {
+      const { turnId, sessionId } = window.lab.info;
+      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'tool_call', toolCallId: 'stream-1', title: 'npm test', status: 'in_progress' } });
+      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'tool_call_update', toolCallId: 'stream-1', status: 'in_progress', rawOutput: { stdout: 'line 1\n' } } });
+      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'tool_call_update', toolCallId: 'stream-1', status: 'in_progress', rawOutput: { stdout: 'line 1\nline 2\n' } } });
+    });
+    await frame();
+    check(await page.evaluate(() => {
+      const tb = document.querySelector('.activity .tool-b');
+      const txt = tb?.textContent || '';
+      return tb && !tb.hidden && tb.classList.contains('live') &&
+        txt.includes('line 1') && txt.includes('line 2') &&
+        txt.split('line 1').length === 2;
+    }), '运行中命令默认展开实时滚动输出区，并去重拼接 rawOutput 增量流');
+
+    await page.evaluate(() => {
+      const { turnId, sessionId } = window.lab.info;
+      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'tool_call_update', toolCallId: 'stream-1', status: 'completed', rawOutput: { stdout: 'line 1\nline 2\n', exitCode: 0 } } });
+      window.lab.done('全部测试通过');
+    });
+    await frame();
+    check(await page.evaluate(() => {
+      const tb = document.querySelector('.activity .tool-b');
+      const st = document.querySelector('.activity .tool-st');
+      const meta = document.querySelector('.activity .tool-meta');
+      const thought = document.querySelector('.moss-thought');
+      return tb && tb.hidden && st?.textContent === '完成' &&
+        meta?.textContent.includes('exit 0') &&
+        thought?.dataset.live === 'false' && thought?.dataset.open === 'false';
+    }), '命令完成后展示 exit 0 并自动折叠，思考卡片随正文完成自动收起');
 
     // 3. Switch to Antigravity & verify Effort Slider Plugin collapses Low..Persistent variants + scored quota badges
     await tap('#btnEngine');
@@ -245,7 +325,7 @@ async function main() {
     await tap('#btnState');
     await tap('#btnUpdateCheck');
     await page.waitForSelector('#updateSheet:not([hidden])');
-    check(await page.evaluate(() => pluginLab.updateCalls === 0), '打开检查更新面板前绝不自动发起外网请求');
+    check(await page.evaluate(() => pluginLab.updateCalls.length === 0), '打开检查更新面板前绝不自动发起外网请求');
     await tap('#updateCheckNow');
     await page.waitForFunction(() => document.querySelector('#updateSheetBody').textContent.includes('v9.9.9'));
     check(await page.evaluate(() => {
@@ -337,7 +417,7 @@ async function main() {
       '虚拟屏「应用与输入」标签渲染快捷投屏应用芯片');
     await tap('#vsClose');
 
-    check(!errors.length, '插件、总览、检查更新、沙盒预览、定时任务、棱镜主题、额度胶囊与虚拟屏测试无异常', errors);
+    check(!errors.length, '插件、官方模式、流式思考与命令、总览、检查更新、沙盒预览、定时任务与虚拟屏测试无异常', errors);
     console.log('ALL PASS', passed);
   } finally {
     await browser.close();

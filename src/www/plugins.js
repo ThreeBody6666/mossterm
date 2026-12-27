@@ -1,4 +1,5 @@
 /* MossTerm Modular Plugin Center, Antigravity Effort Slider, Quota Vial,
+ * Official ACP Mode Selector, Live Thought & Tool Streaming,
  * Session Overview, In-App Update Checker, Sandbox Preview & Schedules.
  * 100% original MIT code — zero overhead when a plugin is toggled off. */
 const Plugins = (() => {
@@ -70,10 +71,19 @@ const Plugins = (() => {
 
   let flags = loadFlags();
   let optimisticVal = '';
+  let optimisticMode = '';
+  let pendingDangerMode = '';
+  let officialModes = null; // { currentModeId, availableModes:[{id,name,description}] }
+  let nativeWrapped = false;
   const updateState = { checking: false, data: null, error: '', checkedAt: 0 };
   const sandboxState = { kind: 'html', code: '', dark: false, observer: null, raf: 0 };
   let schedules = loadSchedules();
   let schedTimer = 0;
+
+  // Live streaming thought & tool tracking (memory-only, never persisted to storage)
+  const thoughtState = { active: false, text: '', startedAt: 0, elapsedMs: 0, open: true, userToggled: false, node: null, timer: 0 };
+  const toolMetaMap = new Map(); // toolCallId -> { startedAt, finishedAt, exitCode, lastStreamText, userToggled, status }
+  let toolTickTimer = 0;
 
   function loadFlags() {
     const out = {};
@@ -181,6 +191,172 @@ const Plugins = (() => {
         <button class="plugin-switch" data-toggle-plugin="${p.id}" aria-pressed="${on}">${on ? '已开启' : '开启'}</button>
       </div>`;
     }).join('') + '</div>';
+  }
+
+  /* ===== Official ACP Mode Selector (Codex & Antigravity native modes only) ===== */
+  function normalizeModes(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const list = Array.isArray(raw.availableModes) ? raw.availableModes
+      : Array.isArray(raw.modes) ? raw.modes : [];
+    const availableModes = list
+      .filter(m => m && typeof (m.id || m.value) === 'string' && (m.id || m.value).trim())
+      .map(m => ({
+        id: String(m.id || m.value).trim(),
+        name: String(m.name || m.label || m.id || m.value).trim(),
+        description: String(m.description || '').trim(),
+      }));
+    if (!availableModes.length) return null;
+    const currentModeId = String(raw.currentModeId || raw.currentValue || availableModes[0].id).trim();
+    return { currentModeId, availableModes };
+  }
+
+  function modeRisk(item) {
+    const hay = (String(item?.value || item?.id || '') + ' ' + String(item?.name || '') + ' ' + String(item?.description || '')).toLowerCase();
+    if (/(full[-_\s]?access|danger|yolo|unrestricted|bypass|never[-_\s]?ask|skip[-_\s]?perm)/i.test(hay)) return 'danger';
+    if (/(read[-_\s]?only|plan|review[-_\s]?only|inspect|只读)/i.test(hay)) return 'safe';
+    if (/(auto[-_\s]?edit|full[-_\s]?auto|auto[-_\s]?approve|workspace[-_\s]?write|自动)/i.test(hay)) return 'auto';
+    return 'normal';
+  }
+
+  function resolveOfficialModes() {
+    if (typeof Picker === 'undefined' || state.channel || Picker.direct()) return null;
+    const opt = typeof Picker.option === 'function' ? Picker.option('mode') : null;
+    if (opt && Array.isArray(Picker.choices('mode')) && Picker.choices('mode').length >= 2) {
+      const items = Picker.choices('mode').map(o => ({
+        value: o.value,
+        name: (o.name || o.value).trim(),
+        desc: typeof o.description === 'string' ? o.description.trim() : '',
+        risk: modeRisk(o),
+      }));
+      const rawCur = modelValue('mode') || opt.currentValue || items[0].value;
+      const want = (ACP.configPending && optimisticMode) ? optimisticMode : rawCur;
+      const current = items.find(i => i.value === want) || items.find(i => i.value === rawCur) || items[0];
+      return { source: 'config', optionId: opt.id, title: opt.name || '官方审查模式', items, current };
+    }
+    const rawModes = officialModes || normalizeModes(ACP?.modes);
+    if (rawModes && rawModes.availableModes.length >= 2) {
+      const items = rawModes.availableModes.map(m => ({
+        value: m.id,
+        name: m.name,
+        desc: m.description,
+        risk: modeRisk(m),
+      }));
+      const want = optimisticMode || rawModes.currentModeId;
+      const current = items.find(i => i.value === want) || items.find(i => i.value === rawModes.currentModeId) || items[0];
+      return { source: 'acp_modes', optionId: 'mode', title: '官方审查模式', items, current };
+    }
+    return null;
+  }
+
+  function applyOfficialMode(info, value) {
+    if (!info || !value) return;
+    if (value === info.current?.value && !ACP.configPending) return;
+    if (info.source === 'config') {
+      if (!Picker.canSet()) return;
+      optimisticMode = value;
+      setConfig('mode', value);
+    } else if (info.source === 'acp_modes') {
+      if (hasBridge && typeof Codex.acpSetMode === 'function') {
+        optimisticMode = value;
+        const r = Codex.acpSetMode(ACP.connectionId || '', value);
+        if (r === 'sent' || r === 'ok') {
+          if (officialModes) officialModes.currentModeId = value;
+        } else if (typeof toast === 'function') {
+          toast('未能切换官方模式');
+        }
+      } else if (typeof toast === 'function') {
+        toast('需更新原生桥以支持 session/set_mode');
+      }
+    }
+    renderModePill();
+    try { if (navigator.vibrate) navigator.vibrate(8); } catch (_) {}
+  }
+
+  function renderModePill() {
+    const btn = $('#btnMode');
+    if (!btn) return;
+    const info = resolveOfficialModes();
+    const show = !!info && info.items.length >= 2;
+    btn.hidden = !show;
+    if (!show) return;
+    const cur = info.current || info.items[0];
+    btn.dataset.risk = cur.risk || 'normal';
+    btn.disabled = info.source === 'config' ? !Picker.canSet() : (state.busy || state.readOnly || ACP.phase !== 'ready');
+    const lbl = $('#modePillLabel');
+    if (lbl) lbl.textContent = cur.name;
+    btn.setAttribute('aria-label', `${info.title}：${cur.name}`);
+  }
+
+  function openModeSheet() {
+    const info = resolveOfficialModes();
+    if (!info) return;
+    pendingDangerMode = '';
+    ensureAuxSheets();
+    showPanel('modeSheet');
+    renderModeSheet();
+  }
+
+  function renderModeSheet() {
+    if (panel !== 'modeSheet') return;
+    const info = resolveOfficialModes();
+    const title = $('#modeSheetTitle');
+    const body = $('#modeSheetBody');
+    const foot = $('#modeSheetFoot');
+    if (!body) return;
+    if (!info) {
+      body.innerHTML = '<div class="note">当前引擎会话未提供可切换的官方模式选项。</div>';
+      if (foot) foot.textContent = '';
+      return;
+    }
+    const engName = typeof Picker !== 'undefined' ? Picker.label() : '官方引擎';
+    if (title) title.textContent = `${engName} · ${info.title}`;
+    const disabled = info.source === 'config' ? !Picker.canSet() : (state.busy || state.readOnly || ACP.phase !== 'ready');
+    const listHtml = '<div class="effort-list">' + info.items.map(item => {
+      const active = item.value === info.current?.value;
+      return `<button class="effort-card" data-mode-val="${esc(item.value)}" data-risk="${esc(item.risk)}" aria-pressed="${active}"${disabled ? ' disabled' : ''}>
+        <span class="ec-dot"></span>
+        <span class="ec-text"><b>${esc(item.name)}</b>${item.desc ? `<small>${esc(item.desc)}</small>` : ''}</span>
+        ${active ? `<i class="selected-tick">${icon('check')}</i>` : ''}
+      </button>`;
+    }).join('') + '</div>';
+    const dangerTarget = pendingDangerMode ? info.items.find(i => i.value === pendingDangerMode) : null;
+    const confirmHtml = dangerTarget ? `<div class="mode-confirm-box" id="modeDangerConfirm">
+      <div>即将切换到官方高权限模式「${esc(dangerTarget.name)}」，该模式可能不经逐次确认直接执行命令或修改文件。虚拟屏安全红线仍独立生效不受影响。</div>
+      <div class="mode-confirm-actions">
+        <button type="button" id="modeConfirmCancel">取消</button>
+        <button type="button" class="danger-confirm" id="modeConfirmOk">确认开启</button>
+      </div>
+    </div>` : '';
+    body.innerHTML = listHtml + confirmHtml;
+    body.onclick = e => {
+      if (e.target.closest('#modeConfirmCancel')) {
+        pendingDangerMode = '';
+        renderModeSheet();
+        return;
+      }
+      if (e.target.closest('#modeConfirmOk')) {
+        const val = pendingDangerMode;
+        pendingDangerMode = '';
+        if (val) applyOfficialMode(info, val);
+        closePanel();
+        return;
+      }
+      const card = e.target.closest('[data-mode-val]');
+      if (!card || card.disabled) return;
+      const val = card.dataset.modeVal;
+      const picked = info.items.find(i => i.value === val);
+      if (!picked) return;
+      if (val === info.current?.value) return closePanel();
+      if (picked.risk === 'danger') {
+        pendingDangerMode = val;
+        renderModeSheet();
+        return;
+      }
+      pendingDangerMode = '';
+      applyOfficialMode(info, val);
+      closePanel();
+    };
+    if (foot) foot.textContent = '选项由官方引擎 ACP 协议直接提供 · 虚拟屏安全红线独立保护';
   }
 
   /* ===== Antigravity Model Variant Grouping & Effort Slider Logic ===== */
@@ -487,6 +663,325 @@ const Plugins = (() => {
       };
     }
     if (foot) foot.textContent = Picker.anti() ? '可在「扩展插件」开启滑条模式' : '即时生效于下一轮对话';
+  }
+
+  /* ===== Live Streaming Thought Card & Tool Output (MIT Original) ===== */
+  function formatDuration(ms) {
+    const sec = Math.max(0, (Number(ms) || 0) / 1000);
+    return sec < 10 ? sec.toFixed(1) + 's' : Math.round(sec) + 's';
+  }
+
+  function extractThoughtChunkText(u) {
+    const c = u?.content;
+    if (typeof c === 'string') return c;
+    if (c && typeof c === 'object' && typeof c.text === 'string') return c.text;
+    if (typeof u?.delta === 'string') return u.delta;
+    if (typeof u?.chunk === 'string') return u.chunk;
+    if (typeof u?.text === 'string') return u.text;
+    return '';
+  }
+
+  function ensureThoughtCard() {
+    const feed = $('#feed');
+    if (!feed) return null;
+    if (thoughtState.node && thoughtState.node.isConnected) return thoughtState.node;
+    const card = document.createElement('div');
+    card.className = 'moss-thought';
+    card.dataset.live = 'true';
+    card.dataset.open = 'true';
+    card.innerHTML = `<button type="button" class="moss-thought-head" aria-expanded="true">
+      <i class="moss-thought-dot" aria-hidden="true"></i>
+      <span class="moss-thought-title">正在思考…</span>
+      <span class="moss-thought-time">0.0s</span>
+      <span class="moss-thought-chev" aria-hidden="true">▾</span>
+    </button>
+    <div class="moss-thought-body"></div>`;
+    card.querySelector('.moss-thought-head').onclick = () => {
+      thoughtState.userToggled = true;
+      thoughtState.open = !thoughtState.open;
+      card.dataset.open = String(thoughtState.open);
+      card.querySelector('.moss-thought-head').setAttribute('aria-expanded', String(thoughtState.open));
+    };
+    const msgNodes = $$('.msg', feed);
+    const activeIdx = state?.acpMsg ? state.messages.indexOf(state.acpMsg) : -1;
+    const anchor = activeIdx >= 0 ? msgNodes[activeIdx] : null;
+    if (anchor && anchor.parentElement === feed) feed.insertBefore(card, anchor);
+    else feed.appendChild(card);
+    thoughtState.node = card;
+    return card;
+  }
+
+  function updateThoughtDom() {
+    const card = thoughtState.node;
+    if (!card || !card.isConnected) return;
+    const elapsed = thoughtState.active ? (Date.now() - thoughtState.startedAt) : thoughtState.elapsedMs;
+    card.dataset.live = String(thoughtState.active);
+    card.dataset.open = String(thoughtState.open);
+    const head = card.querySelector('.moss-thought-head');
+    const title = card.querySelector('.moss-thought-title');
+    const time = card.querySelector('.moss-thought-time');
+    const body = card.querySelector('.moss-thought-body');
+    if (head) head.setAttribute('aria-expanded', String(thoughtState.open));
+    if (title) title.textContent = thoughtState.active ? '正在思考…' : '思考过程';
+    if (time) time.textContent = thoughtState.active ? formatDuration(elapsed) : `已思考 ${formatDuration(elapsed)}`;
+    if (body) {
+      body.textContent = thoughtState.text;
+      if (thoughtState.active && thoughtState.open) body.scrollTop = body.scrollHeight;
+    }
+  }
+
+  function handleThoughtChunk(u) {
+    const piece = extractThoughtChunkText(u);
+    if (!piece) return;
+    if (!thoughtState.active) {
+      thoughtState.active = true;
+      thoughtState.text = '';
+      thoughtState.startedAt = Date.now();
+      thoughtState.elapsedMs = 0;
+      thoughtState.open = true;
+      thoughtState.userToggled = false;
+      thoughtState.node = null;
+      if (thoughtState.timer) clearInterval(thoughtState.timer);
+      thoughtState.timer = setInterval(updateThoughtDom, 200);
+    }
+    thoughtState.text = (thoughtState.text + piece).slice(-12000);
+    ensureThoughtCard();
+    updateThoughtDom();
+  }
+
+  function finishThought(autoCollapse = true) {
+    if (!thoughtState.active) return;
+    thoughtState.active = false;
+    thoughtState.elapsedMs = Math.max(100, Date.now() - thoughtState.startedAt);
+    if (thoughtState.timer) { clearInterval(thoughtState.timer); thoughtState.timer = 0; }
+    if (autoCollapse && !thoughtState.userToggled) thoughtState.open = false;
+    updateThoughtDom();
+  }
+
+  function extractToolExtraText(u) {
+    const parts = [];
+    const push = s => { if (typeof s === 'string' && s) parts.push(s); };
+    if (typeof u.delta === 'string') push(u.delta);
+    else if (u.delta && typeof u.delta === 'object') push(u.delta.text || u.delta.output || u.delta.stdout || u.delta.stderr || '');
+    if (typeof u.chunk === 'string') push(u.chunk);
+    else if (u.chunk && typeof u.chunk === 'object') push(u.chunk.text || u.chunk.output || u.chunk.stdout || u.chunk.stderr || '');
+    const raw = u.rawOutput;
+    if (typeof raw === 'string') {
+      push(raw);
+    } else if (raw && typeof raw === 'object') {
+      if (typeof raw.aggregatedOutput === 'string') push(raw.aggregatedOutput);
+      else if (typeof raw.formatted_output === 'string') push(raw.formatted_output);
+      else if (typeof raw.output === 'string') push(raw.output);
+      else {
+        if (typeof raw.stdout === 'string') push(raw.stdout);
+        if (typeof raw.stderr === 'string') push((raw.stdout ? '\n' : '') + raw.stderr);
+      }
+    }
+    return parts.join('');
+  }
+
+  function extractToolExitCode(u) {
+    const raw = u?.rawOutput && typeof u.rawOutput === 'object' ? u.rawOutput : null;
+    for (const cand of [u?.exitCode, u?.exit_code, raw?.exitCode, raw?.exit_code, raw?.code]) {
+      if (typeof cand === 'number' && Number.isFinite(cand)) return cand;
+    }
+    return null;
+  }
+
+  function toolContentHasText(content) {
+    if (!Array.isArray(content)) return false;
+    return content.some(item => item && (
+      (item.type === 'text' && typeof item.text === 'string' && item.text.length > 0) ||
+      (item.type === 'content' && item.content?.type === 'text' && item.content.text) ||
+      item.type === 'diff'
+    ));
+  }
+
+  function normalizeToolStatus(raw) {
+    if (!raw) return '';
+    if (raw === 'completed' || raw === 'ok' || raw === 'done') return 'ok';
+    if (raw === 'failed' || raw === 'cancelled' || raw === 'error' || raw === 'bad') return 'bad';
+    return 'run';
+  }
+
+  function preprocessToolUpdate(rawText, payload, u) {
+    const tid = u.toolCallId || u.id || '';
+    if (!tid) return { tid: '', text: rawText };
+    let meta = toolMetaMap.get(tid);
+    if (!meta) {
+      meta = { startedAt: Date.now(), finishedAt: 0, exitCode: null, lastStreamText: '', userToggled: false, status: 'run' };
+      toolMetaMap.set(tid, meta);
+    }
+    const st = normalizeToolStatus(u.status);
+    if (st) {
+      meta.status = st;
+      if (st !== 'run' && !meta.finishedAt) meta.finishedAt = Date.now();
+    }
+    const code = extractToolExitCode(u);
+    if (code !== null) meta.exitCode = code;
+
+    // Merge rawOutput / delta / chunk into u.content with cumulative dedup so app.js renders real-time output
+    const extra = extractToolExtraText(u);
+    if (extra && !toolContentHasText(u.content)) {
+      let appendText = extra;
+      if (meta.lastStreamText && extra.startsWith(meta.lastStreamText)) {
+        appendText = extra.slice(meta.lastStreamText.length);
+      }
+      meta.lastStreamText = (meta.lastStreamText + appendText).slice(-12000);
+      if (appendText) {
+        const cloned = { ...payload, update: { ...u, content: [...(Array.isArray(u.content) ? u.content : []), { type: 'text', text: appendText }] } };
+        return { tid, text: JSON.stringify(cloned) };
+      }
+    }
+    return { tid, text: rawText };
+  }
+
+  function syncToolTimers() {
+    let anyRunning = false;
+    for (const meta of toolMetaMap.values()) {
+      if (meta.status === 'run') { anyRunning = true; break; }
+    }
+    if (anyRunning && !toolTickTimer) {
+      toolTickTimer = setInterval(() => {
+        let live = false;
+        for (const [tid, meta] of toolMetaMap.entries()) {
+          if (meta.status === 'run') { live = true; enhanceToolCard(tid, true); }
+        }
+        if (!live) stopToolTimers();
+      }, 250);
+    } else if (!anyRunning) {
+      stopToolTimers();
+    }
+  }
+
+  function stopToolTimers() {
+    if (toolTickTimer) { clearInterval(toolTickTimer); toolTickTimer = 0; }
+  }
+
+  function enhanceToolCard(tid, timerTickOnly = false) {
+    if (!tid || typeof state === 'undefined' || !state.acpTools) return;
+    const msg = state.acpTools[tid];
+    const meta = toolMetaMap.get(tid);
+    if (!msg || !msg.tool || !meta) return;
+    const idx = state.messages.indexOf(msg);
+    if (idx < 0) return;
+    const feed = $('#feed');
+    const msgNode = feed ? $$('.msg', feed)[idx] : null;
+    if (!msgNode) return;
+    const toolEl = msgNode.querySelector('.tool');
+    const headEl = msgNode.querySelector('.tool-h');
+    const bodyEl = msgNode.querySelector('.tool-b');
+    if (!toolEl || !headEl) return;
+
+    if (!headEl.dataset.mossBound) {
+      headEl.dataset.mossBound = '1';
+      headEl.addEventListener('click', () => { meta.userToggled = true; });
+    }
+
+    const st = msg.tool.status || meta.status;
+    if (st !== 'run' && !meta.finishedAt) meta.finishedAt = Date.now();
+    meta.status = st;
+
+    if (!timerTickOnly && !meta.userToggled) {
+      const shouldOpen = st === 'run' || st === 'bad';
+      msg.tool.open = shouldOpen;
+      toolEl.classList.toggle('open', shouldOpen);
+      headEl.setAttribute('aria-expanded', String(shouldOpen));
+      if (bodyEl) bodyEl.hidden = !shouldOpen;
+    }
+
+    // Separate sibling .tool-meta keeps .tool-st text ("运行中"/"完成"/"失败") intact for existing tests
+    let metaEl = headEl.querySelector('.tool-meta');
+    if (!metaEl) {
+      metaEl = document.createElement('span');
+      metaEl.className = 'tool-meta';
+      const stEl = headEl.querySelector('.tool-st');
+      if (stEl) headEl.insertBefore(metaEl, stEl);
+      else headEl.appendChild(metaEl);
+    }
+    const elapsed = (meta.finishedAt || Date.now()) - meta.startedAt;
+    const exitHtml = meta.exitCode !== null
+      ? `<span class="tool-exit${meta.exitCode === 0 ? '' : ' bad'}">exit ${meta.exitCode}</span>`
+      : '';
+    metaEl.innerHTML = `${formatDuration(elapsed)}${exitHtml}`;
+
+    if (bodyEl) {
+      bodyEl.classList.toggle('live', st === 'run');
+      if (msg.tool.output && !bodyEl.querySelector('.tool-live-bar')) {
+        const bar = document.createElement('div');
+        bar.className = 'tool-live-bar';
+        bar.innerHTML = `<span>${st === 'run' ? '实时输出流' : '命令输出'}</span><button type="button" data-copy-tool-out>复制输出</button>`;
+        bar.querySelector('[data-copy-tool-out]').onclick = e => {
+          e.stopPropagation();
+          if (typeof copyText === 'function') copyText(msg.tool.output || '');
+          else try { navigator.clipboard?.writeText(msg.tool.output || ''); } catch (_) {}
+        };
+        bodyEl.insertBefore(bar, bodyEl.firstChild);
+      }
+      if (st === 'run' && msg.tool.open) bodyEl.scrollTop = bodyEl.scrollHeight;
+    }
+    syncToolTimers();
+  }
+
+  function wrapNativeStreaming() {
+    if (nativeWrapped || typeof window.onNative !== 'function') return;
+    nativeWrapped = true;
+    const orig = window.onNative;
+    window.onNative = function (id, kind, text, connectionId, turnId) {
+      if (id === 'acp') {
+        const connOk = !connectionId || !ACP.connectionId || connectionId === ACP.connectionId;
+        if (connOk && (kind === 'acp_ready' || kind === 'acp_config' || kind === 'acp_options')) {
+          const data = json(text);
+          if (data && data.modes) {
+            const parsed = normalizeModes(data.modes);
+            if (parsed) officialModes = parsed;
+          } else if (kind === 'acp_ready') {
+            officialModes = null;
+            optimisticMode = '';
+          }
+          const res = orig.apply(this, arguments);
+          renderModePill();
+          if (panel === 'modeSheet') renderModeSheet();
+          return res;
+        }
+        if (connOk && kind === 'acp_update') {
+          const turnOk = !turnId || !state.acpMsg?.turnId || turnId === state.acpMsg.turnId;
+          if (turnOk) {
+            const payload = json(text);
+            const u = payload?.update || {};
+            const type = u.sessionUpdate || '';
+            if (type === 'current_mode_update') {
+              const nextId = u.currentModeId || u.modeId || '';
+              if (nextId && officialModes) officialModes.currentModeId = nextId;
+              optimisticMode = '';
+              renderModePill();
+              if (panel === 'modeSheet') renderModeSheet();
+              return;
+            }
+            if (type === 'agent_thought_chunk' || type === 'thought_chunk' || type === 'reasoning_chunk') {
+              handleThoughtChunk(u);
+              return;
+            }
+            if (type === 'agent_message_chunk') {
+              const c = u.content || {};
+              if (c.type === 'text' && typeof c.text === 'string' && c.text.length > 0) finishThought(true);
+              return orig.apply(this, arguments);
+            }
+            if (type === 'tool_call' || type === 'tool_call_update') {
+              const prep = preprocessToolUpdate(text, payload, u);
+              const res = orig.call(this, id, kind, prep.text, connectionId, turnId);
+              if (prep.tid) enhanceToolCard(prep.tid, false);
+              return res;
+            }
+          }
+        }
+        if (connOk && (kind === 'acp_done' || kind === 'acp_error' || kind === 'acp_auth')) {
+          finishThought(true);
+          stopToolTimers();
+        }
+      }
+      return orig.apply(this, arguments);
+    };
   }
 
   /* ===== Quota Vial Top Pill, Quick Sheet & Model Picker Badges ===== */
@@ -1102,6 +1597,25 @@ const Plugins = (() => {
   }
 
   function ensureAuxSheets() {
+    if (!$('#modeSheet')) {
+      const ms = document.createElement('section');
+      ms.id = 'modeSheet';
+      ms.className = 'sheet panel picker effort-sheet';
+      ms.setAttribute('role', 'dialog');
+      ms.setAttribute('aria-modal', 'true');
+      ms.setAttribute('aria-labelledby', 'modeSheetTitle');
+      ms.hidden = true;
+      ms.innerHTML = `
+        <div class="pick-head">
+          <h2 id="modeSheetTitle">官方审查模式</h2>
+          <button class="icon" id="modeSheetClose" aria-label="关闭审查模式">${icon('close')}</button>
+        </div>
+        <div id="modeSheetBody"></div>
+        <div class="effort-sheet-foot" id="modeSheetFoot"></div>
+      `;
+      document.body.appendChild(ms);
+      $('#modeSheetClose').onclick = closePanel;
+    }
     if (!$('#overviewSheet')) {
       const ov = document.createElement('section');
       ov.id = 'overviewSheet';
@@ -1192,6 +1706,20 @@ const Plugins = (() => {
   }
 
   function injectAuxControls() {
+    const eBtn = $('#btnEffort');
+    if (eBtn && eBtn.parentElement && !$('#btnMode')) {
+      const mBtn = document.createElement('button');
+      mBtn.id = 'btnMode';
+      mBtn.type = 'button';
+      mBtn.className = 'mode-pill-btn';
+      mBtn.setAttribute('aria-label', '官方审查模式');
+      mBtn.setAttribute('aria-haspopup', 'dialog');
+      mBtn.setAttribute('aria-controls', 'modeSheet');
+      mBtn.hidden = true;
+      mBtn.innerHTML = '<i class="mode-dot" aria-hidden="true"></i><span id="modePillLabel">默认</span>';
+      mBtn.onclick = openModeSheet;
+      eBtn.insertAdjacentElement('afterend', mBtn);
+    }
     const qHead = $('#quotaSheet .pick-head');
     const qClose = $('#quotaSheetClose');
     if (qHead && qClose && !$('#quotaHeadPlugins')) {
@@ -1236,12 +1764,17 @@ const Plugins = (() => {
   }
 
   function refreshAll(fromPicker = false) {
-    if (!ACP.configPending) optimisticVal = '';
+    if (!ACP.configPending) {
+      optimisticVal = '';
+      optimisticMode = '';
+    }
     renderSummary();
     renderQuotaPill();
     renderEffortPill();
+    renderModePill();
     if (panel === 'quotaSheet') renderQuotaSheet();
     if (panel === 'effortSheet') renderEffortSheet();
+    if (panel === 'modeSheet') renderModeSheet();
     if (panel === 'overviewSheet') renderOverviewSheet();
     if (panel === 'updateSheet') renderUpdateSheet();
     if (panel === 'schedulesSheet') renderSchedulesSheet();
@@ -1252,6 +1785,7 @@ const Plugins = (() => {
     syncToneFromPrefs(document.documentElement?.dataset?.tone || 'forest');
     injectAuxControls();
     ensureAuxSheets();
+    wrapNativeStreaming();
     syncSandboxObserver();
     syncScheduleTimer();
     const qPill = $('#btnQuotaPill');
@@ -1273,6 +1807,7 @@ const Plugins = (() => {
     CATALOG, isEnabled, setEnabled, syncToneFromPrefs, countEnabled,
     open, renderCatalogHtml, groupAntigravityModels, resolveEffort,
     buildSliderHtml, syncSliderDom, wireSlider, renderEffortPill, openEffortSheet, renderEffortSheet,
+    resolveOfficialModes, renderModePill, openModeSheet, renderModeSheet,
     renderQuotaPill, openQuotaSheet, renderQuotaSheet, matchModelQuota,
     collectOverview, openOverview, renderOverviewSheet,
     compareSemver, checkUpdates, openUpdater, renderUpdateSheet,

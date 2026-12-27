@@ -1,5 +1,6 @@
 /* MossTerm Plugin Center, Obsidian Prism Optical Theme, Quota Vial, Effort Slider,
- * Session Overview, In-App Update Checker, Sandbox Preview & Schedules.
+ * Official ACP Mode Selector, Live Thought/Tool Streaming, Session Overview,
+ * In-App Update Checker, Sandbox Preview & Schedules.
  * 100% original MIT CSS — GPU-light (no backdrop-filter blur jank on Android WebView). */
 
 /* Keep #toast off a permanent compositor layer on Android WebView */
@@ -31,7 +32,8 @@
 :root[data-tone=prism] .code { background:#0c1020; border-color:#232b4a }
 :root[data-tone=prism] .code .bar { border-bottom-color:#232b4a; color:#b8c7ff }
 :root[data-tone=prism] .quota-pill,
-:root[data-tone=prism] .effort-btn { border-color:var(--prism-rim) }
+:root[data-tone=prism] .effort-btn,
+:root[data-tone=prism] .mode-pill-btn { border-color:var(--prism-rim) }
 :root[data-tone=prism] .effort-card[aria-pressed=true] { box-shadow:inset 3px 0 0 var(--accent) }
 :root[data-tone=prism] .prism-slider-wrap { border-color:var(--prism-rim) }
 :root[data-tone=prism] .plugin-switch[aria-pressed=true] { background:var(--prism-grad); color:#ffffff }
@@ -88,24 +90,30 @@
   background:var(--wash); color:var(--green); vertical-align:1px;
 }
 
-/* ===== 3. Composer Effort Pill + Codex Official Menu + Antigravity Prism Slider ===== */
-.controls:has(#btnEffort:not([hidden])) #btnModel { max-width:none; flex:0 1 auto; min-width:44px; padding:0 6px }
+/* ===== 3. Composer Effort Pill + Official Mode Pill + Codex Sheet + Antigravity Slider ===== */
+.controls:has(#btnEffort:not([hidden])) #btnModel,
+.controls:has(#btnMode:not([hidden])) #btnModel { max-width:none; flex:0 1 auto; min-width:44px; padding:0 6px }
 @media(max-width:520px) {
-  body[data-phase=ready] .controls:has(#btnEffort:not([hidden])) #btnState {
+  body[data-phase=ready] .controls:has(#btnEffort:not([hidden])) #btnState,
+  body[data-phase=ready] .controls:has(#btnMode:not([hidden])) #btnState {
     width:32px; height:32px; padding:0; border-radius:50%; margin-left:auto; flex:none;
   }
-  body[data-phase=ready] .controls:has(#btnEffort:not([hidden])) #engineStatus {
+  body[data-phase=ready] .controls:has(#btnEffort:not([hidden])) #engineStatus,
+  body[data-phase=ready] .controls:has(#btnMode:not([hidden])) #engineStatus {
     position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
   }
 }
-.effort-btn {
+.effort-btn,
+.mode-pill-btn {
   display:flex; align-items:center; gap:5px; flex:none;
   height:32px; padding:0 9px; border-radius:99px;
   background:var(--muted); border:1px solid var(--line); color:var(--body);
   font-size:12px; font-weight:610; white-space:nowrap; max-width:108px;
 }
-.effort-btn:active { background:var(--wash) }
-.effort-btn .effort-dot {
+.effort-btn:active,
+.mode-pill-btn:active { background:var(--wash) }
+.effort-btn .effort-dot,
+.mode-pill-btn .mode-dot {
   width:7px; height:7px; border-radius:50%; flex:none; background:var(--green);
 }
 .effort-btn[data-tier=low] .effort-dot,
@@ -117,10 +125,35 @@
 .effort-btn[data-tier=max] .effort-dot { background:#a855f7 }
 .effort-btn[data-tier=ultra] .effort-dot { background:#6366f1 }
 .effort-btn[data-tier=persistent] .effort-dot { background:#ec4899 }
-.effort-btn span { overflow:hidden; text-overflow:ellipsis }
-@media(max-width:360px) { .effort-btn { padding:0 7px; font-size:11.5px; max-width:78px } }
+.effort-btn span,
+.mode-pill-btn span { overflow:hidden; text-overflow:ellipsis }
+@media(max-width:360px) {
+  .effort-btn,
+  .mode-pill-btn { padding:0 7px; font-size:11.5px; max-width:74px }
+}
 
-/* Compact Codex official-style Effort Sheet */
+/* Official Mode Pill risk tiers */
+.mode-pill-btn[data-risk=safe] .mode-dot { background:#38bdf8 }
+.mode-pill-btn[data-risk=normal] .mode-dot { background:var(--green) }
+.mode-pill-btn[data-risk=auto] .mode-dot { background:#f59e0b }
+.mode-pill-btn[data-risk=danger] {
+  background:var(--warn); color:var(--bad);
+  border-color:color-mix(in srgb,var(--bad) 45%,var(--line));
+}
+.mode-pill-btn[data-risk=danger] .mode-dot { background:var(--bad) }
+.mode-confirm-box {
+  margin-top:8px; padding:10px 12px; border-radius:14px;
+  background:var(--warn); border:1px solid color-mix(in srgb,var(--bad) 35%,var(--line));
+  display:flex; flex-direction:column; gap:8px; font-size:12.5px; color:var(--bad);
+}
+.mode-confirm-actions { display:flex; gap:8px }
+.mode-confirm-actions button {
+  flex:1; min-height:36px; border-radius:10px; font-size:12.5px; font-weight:640;
+  background:var(--surface); color:var(--body);
+}
+.mode-confirm-actions button.danger-confirm { background:var(--bad); color:#ffffff }
+
+/* Compact Codex official-style Effort / Mode Sheet */
 .effort-sheet { height:auto; padding:12px 16px calc(14px + var(--edge-bottom)) }
 .effort-sheet .pick-head { margin-bottom:8px }
 .effort-head-link {
@@ -143,14 +176,18 @@
 .effort-card[aria-pressed=true] { background:var(--wash); color:var(--green) }
 .effort-card .ec-dot { width:8px; height:8px; border-radius:50%; flex:none; background:var(--green) }
 .effort-card[data-tier=minimal] .ec-dot,
-.effort-card[data-tier=low] .ec-dot { background:#38bdf8 }
+.effort-card[data-tier=low] .ec-dot,
+.effort-card[data-risk=safe] .ec-dot { background:#38bdf8 }
 .effort-card[data-tier=medium] .ec-dot,
-.effort-card[data-tier=auto] .ec-dot { background:#22c55e }
-.effort-card[data-tier=high] .ec-dot { background:#f59e0b }
+.effort-card[data-tier=auto] .ec-dot,
+.effort-card[data-risk=normal] .ec-dot { background:#22c55e }
+.effort-card[data-tier=high] .ec-dot,
+.effort-card[data-risk=auto] .ec-dot { background:#f59e0b }
 .effort-card[data-tier=xhigh] .ec-dot { background:#f97316 }
 .effort-card[data-tier=max] .ec-dot { background:#a855f7 }
 .effort-card[data-tier=ultra] .ec-dot { background:#6366f1 }
 .effort-card[data-tier=persistent] .ec-dot { background:#ec4899 }
+.effort-card[data-risk=danger] .ec-dot { background:var(--bad) }
 .effort-card .ec-text { flex:1; min-width:0 }
 .effort-card b { display:block; font-size:14px; font-weight:620; line-height:1.3 }
 .effort-card small {
@@ -243,7 +280,59 @@
 }
 .prism-locked b { color:var(--green); font-weight:640 }
 
-/* ===== 4. Plugin Center Cards ===== */
+/* ===== 4. Live Streaming Thought Card & Tool Output Enhancements ===== */
+.moss-thought {
+  width:min(100%,722px); margin:10px auto 0;
+  border:1px solid var(--line); border-radius:14px;
+  background:var(--surface); overflow:hidden;
+}
+.moss-thought-head {
+  display:flex; align-items:center; gap:8px; width:100%;
+  min-height:40px; padding:6px 12px; text-align:left;
+  font-size:12.5px; font-weight:580; color:var(--hint);
+}
+.moss-thought-dot {
+  width:7px; height:7px; border-radius:50%; flex:none;
+  background:var(--green);
+}
+.moss-thought[data-live=true] .moss-thought-dot {
+  animation:pulse-dot 1.2s ease-in-out infinite;
+}
+.moss-thought-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.moss-thought-time { font-size:11.5px; font-variant-numeric:tabular-nums; color:var(--hint); flex:none }
+.moss-thought-chev { font-size:11px; color:var(--faint); flex:none; transition:transform 180ms var(--ease-out) }
+.moss-thought[data-open=true] .moss-thought-chev { transform:rotate(180deg) }
+.moss-thought-body {
+  max-height:180px; overflow:auto; overscroll-behavior:contain;
+  padding:9px 12px; border-top:1px solid var(--line);
+  background:var(--muted); color:var(--body);
+  font:12px/1.55 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere;
+}
+.moss-thought[data-open=false] .moss-thought-body { display:none }
+
+.tool-meta {
+  font-size:11px; font-variant-numeric:tabular-nums; color:var(--hint);
+  flex:none; white-space:nowrap;
+}
+.tool-meta .tool-exit {
+  display:inline-block; margin-left:4px; padding:0 5px; border-radius:6px;
+  font-family:var(--mono); font-size:10.5px; font-weight:620;
+  background:var(--wash); color:var(--green);
+}
+.tool-meta .tool-exit.bad { background:var(--warn); color:var(--bad) }
+.tool-b.live { max-height:180px }
+.tool-live-bar {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  margin-bottom:6px; padding-bottom:6px; border-bottom:1px solid var(--line);
+  font:11px/1.4 system-ui,sans-serif; color:var(--hint);
+}
+.tool-live-bar button {
+  min-height:24px; padding:0 8px; border-radius:8px;
+  font-size:11px; font-weight:600; background:var(--surface); color:var(--green);
+  border:1px solid var(--line);
+}
+
+/* ===== 5. Plugin Center Cards ===== */
 .plugin-list { display:flex; flex-direction:column; gap:10px }
 .plugin-card {
   display:flex; align-items:flex-start; gap:12px; padding:13px 14px;
@@ -265,7 +354,7 @@
 }
 .plugin-switch[aria-pressed=true] { background:var(--accent); color:var(--on-accent) }
 
-/* ===== 5. Session Overview & In-App Update Sheets (MIT Original) ===== */
+/* ===== 6. Session Overview & In-App Update Sheets (MIT Original) ===== */
 .moss-aux-sheet { height:auto; padding:14px 16px calc(16px + var(--edge-bottom)) }
 .moss-aux-sheet .pick-head { margin-bottom:10px }
 .moss-aux-body {
@@ -342,7 +431,7 @@
 }
 .upd-foot .note { font-size:11.5px; flex:1; min-width:0 }
 
-/* ===== 6. Sandbox HTML/SVG Preview Plugin & Schedules Plugin (Opt-in MIT) ===== */
+/* ===== 7. Sandbox HTML/SVG Preview Plugin & Schedules Plugin (Opt-in MIT) ===== */
 .sandbox-open-btn {
   flex:none; height:24px; padding:0 8px; border-radius:99px; margin-left:4px;
   font-size:11px; font-weight:620; background:var(--wash); color:var(--green);

@@ -3,6 +3,7 @@ const Picker = (() => {
   const has = method => hasBridge && typeof Codex[method] === 'function';
   const names = {codex:'Codex',antigravity:'Antigravity',direct:'纯聊天'};
   const reasonNames = {minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'超高',max:'最高',auto:'自动',none:'关闭'};
+  const modeOptionIds = ['mode', 'approval_mode', 'approval_policy', 'permission_mode', 'review_mode', 'sandbox_mode'];
   let requested = '', switching = '', login = null, error = '', composing = false, pendingModel='', pinnedOnly=false;
   const label = () => names[state.engine] || names.codex;
   const anti = () => state.engine === 'antigravity';
@@ -11,8 +12,11 @@ const Picker = (() => {
   function option(key) {
     const exact = ACP.options.find(c=>c?.id===key);
     if (exact) return exact;
-    return ACP.options.find(c=>typeof c?.id==='string' && (key==='model' ? c.category==='model' :
-      key==='reasoning_effort' && (c.category==='thought_level' || ['thought_level','reasoningEffort','thinking_level'].includes(c.id))));
+    return ACP.options.find(c=>typeof c?.id==='string' && (
+      key==='model' ? c.category==='model' :
+      key==='reasoning_effort' ? (c.category==='thought_level' || ['thought_level','reasoningEffort','thinking_level'].includes(c.id)) :
+      key==='mode' && (c.category==='mode' || modeOptionIds.includes(c.id))
+    ));
   }
   function choices(key) {
     const raw = option(key)?.options;
@@ -28,7 +32,7 @@ const Picker = (() => {
   function title(key) {
     const value=modelValue(key);
     const match=choices(key).find(o=>o.value===value);
-    return !match || state.channel ? value : key==='model' ? modelName(match) : reasonName(match);
+    return !match || state.channel ? value : key==='reasoning_effort' ? reasonName(match) : modelName(match);
   }
   function canSet() {
     return !state.channel && !state.readOnly && !state.busy && !state.resuming && !ACP.configPending &&

@@ -139,6 +139,24 @@ function isHook(u) {
   return false;
 }
 
+function thoughtText(u) {
+  const c = u.content;
+  if (typeof c === 'string') return c;
+  if (c && typeof c === 'object' && typeof c.text === 'string') return c.text;
+  if (typeof u.delta === 'string') return u.delta;
+  if (typeof u.chunk === 'string') return u.chunk;
+  if (typeof u.text === 'string') return u.text;
+  return '';
+}
+
+function extractExitCode(u) {
+  const raw = u.rawOutput && typeof u.rawOutput === 'object' ? u.rawOutput : null;
+  for (const cand of [u.exitCode, u.exit_code, raw?.exitCode, raw?.exit_code, raw?.code]) {
+    if (typeof cand === 'number' && Number.isFinite(cand)) return cand;
+  }
+  return null;
+}
+
 function projectUpdate(params) {
   const u = params.update || {};
   const type = u.sessionUpdate || '';
@@ -155,11 +173,26 @@ function projectUpdate(params) {
     return;
   }
 
-  if (type === 'agent_thought_chunk') return;
+  if (type === 'agent_thought_chunk' || type === 'thought_chunk' || type === 'reasoning_chunk') {
+    const text = thoughtText(u);
+    if (text) broadcast({ type: 'thought', text });
+    return;
+  }
+
+  if (type === 'current_mode_update') {
+    const modeId = u.currentModeId || u.modeId || '';
+    if (modeId) broadcast({ type: 'mode', currentModeId: modeId });
+    return;
+  }
+
+  if (type === 'config_option_update' && Array.isArray(u.configOptions)) {
+    broadcast({ type: 'config', configOptions: u.configOptions });
+    return;
+  }
 
   if (type === 'tool_call' || type === 'tool_call_update') {
     if (isHook(u)) return;
-    broadcast({
+    const payload = {
       type: 'tool',
       toolCallId: u.toolCallId || u.id || '',
       title: u.title || '',
@@ -167,7 +200,14 @@ function projectUpdate(params) {
       kind: u.kind || '',
       status: u.status || '',
       content: u.content || null,
-    });
+    };
+    if (u.rawOutput !== undefined) payload.rawOutput = u.rawOutput;
+    if (u.rawInput !== undefined) payload.rawInput = u.rawInput;
+    if (u.delta !== undefined) payload.delta = u.delta;
+    if (u.chunk !== undefined) payload.chunk = u.chunk;
+    const exitCode = extractExitCode(u);
+    if (exitCode !== null) payload.exitCode = exitCode;
+    broadcast(payload);
   }
 }
 
@@ -211,7 +251,7 @@ async function boot() {
     if (!created || !created.sessionId) throw new Error('session/new 未返回 sessionId');
     sessionId = created.sessionId;
     ready = true;
-    broadcast({ type: 'ready', sessionId, configOptions: created.configOptions });
+    broadcast({ type: 'ready', sessionId, configOptions: created.configOptions, modes: created.modes || null });
   })().finally(() => { booting = null; });
   return booting;
 }
@@ -318,11 +358,13 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (path === '/events' && req.method === 'GET') {
+    try { req.socket?.setNoDelay?.(true); } catch (_) {}
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Connection': 'keep-alive',
       'X-Accel-Buffering': 'no',
     });
+    try { res.flushHeaders?.(); } catch (_) {}
     res.write('retry: 1000\n\n');
     res.write('data: ' + JSON.stringify({ type: 'hello', ready, sessionId }) + '\n\n');
     subscribers.add(res);
