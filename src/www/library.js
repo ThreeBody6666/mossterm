@@ -181,7 +181,7 @@ const ChatCard=(()=>{
       ctx.font=style;ctx.fillStyle=color;ctx.textAlign=align;ctx.fillText(value,x,y);
     }
     box(54,49,68,68,20,accent);text('>_',70,93,'bold 32px monospace',from);
-    text('Codex Mobile',143,97,'bold 39px system-ui, sans-serif',ink);
+    text('MossTerm',143,97,'bold 39px system-ui, sans-serif',ink);
     text('对话摘录',width-58,94,'28px system-ui, sans-serif',muted,'right');
     for(const p of sheet.blocks) {
       const mine=p.role==='user', y=p.y;

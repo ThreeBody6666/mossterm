@@ -17,7 +17,7 @@ const Transcript = (() => {
     return messages.filter(m=>m && !m.tool && m.text && !m.pending && !m.streaming);
   }
   function parseReplay(raw) {
-    const invalid = () => { throw Error('请选择 Codex Mobile 导出的对话 JSON 文件'); };
+    const invalid = () => { throw Error('请选择 MossTerm 导出的对话 JSON 文件'); };
     if (typeof raw!=='string' || raw.length>1048576) return invalid();
     let data;
     try { data=JSON.parse(raw.replace(/^\ufeff/,'')); } catch (_) { return invalid(); }
@@ -34,7 +34,7 @@ const Transcript = (() => {
     // Do not export titles, session IDs, absolute references, tool transcripts or terminal data.
     if (type === 'html') {
       const rows = records.map((m,i)=>`<article id="m${i+1}"><b>${m.name}</b><small>${i+1} / ${records.length}</small><pre>${esc(m.text)}</pre></article>`);
-      return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';base-uri 'none';form-action 'none'"><title>Codex Mobile · 对话摘录</title><style>body{max-width:46rem;padding:1.6rem 1rem;background:#f5f8f6;color:#152b24;font:1rem/1.75 system-ui,sans-serif;margin:auto}h1{font-size:1.45rem}article{background:white;margin:1rem 0;border:1px solid #dde8e3;border-radius:1.3rem;padding:1.2rem}b{color:#07664f}small{float:right;color:#62756e}pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:.5rem 0 0;font:inherit}@media(prefers-color-scheme:dark){body{color:#e4efea;background:#10201c}article{background:#1b302a;border-color:#2d4b43}b,small{color:#99dec6}}</style></head><body><h1>Codex Mobile · 对话摘录</h1>${rows.join('\n')}</body></html>`;
+      return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';base-uri 'none';form-action 'none'"><title>MossTerm · 对话摘录</title><style>body{max-width:46rem;padding:1.6rem 1rem;background:#f5f8f6;color:#152b24;font:1rem/1.75 system-ui,sans-serif;margin:auto}h1{font-size:1.45rem}article{background:white;margin:1rem 0;border:1px solid #dde8e3;border-radius:1.3rem;padding:1.2rem}b{color:#07664f}small{float:right;color:#62756e}pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:.5rem 0 0;font:inherit}@media(prefers-color-scheme:dark){body{color:#e4efea;background:#10201c}article{background:#1b302a;border-color:#2d4b43}b,small{color:#99dec6}}</style></head><body><h1>MossTerm · 对话摘录</h1>${rows.join('\n')}</body></html>`;
     }
     const markdown = type === 'md';
     const clean = s => markdown ? s.replace(/</g,'&lt;').replace(/!\[/g,'!\\[') : s;
@@ -499,7 +499,7 @@ const Workbench = (() => {
       body:`<div class="help-entry"><h3>从对话文件开始</h3><p>选择「导出 → 回放」生成的 JSON，或粘贴其内容。文件只在本地打开，不会执行其中的指令或连接原会话。</p></div>`+
         (supports('openTranscript') ? row('folder','选择对话文件','open','UTF-8 JSON · 最多 1 MiB'):'')+
         (Transcript.selectable(state.messages).length ? row('chat','回放当前对话','current','以当前记录的正文试播'):'')+
-        '<label class="control-label">粘贴回放内容<textarea class="field" id="replayPaste" rows="7" placeholder="粘贴 Codex Mobile 导出的 JSON" spellcheck="false"></textarea></label>',
+        '<label class="control-label">粘贴回放内容<textarea class="field" id="replayPaste" rows="7" placeholder="粘贴 MossTerm 导出的 JSON" spellcheck="false"></textarea></label>',
       foot:'<button class="action full" id="readReplay">打开粘贴的对话</button>',back:features,dispose:()=>{replayTicket=null;}
     });
     $('#workBody').onclick=e=>{

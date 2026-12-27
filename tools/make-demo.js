@@ -243,7 +243,7 @@ function demo() {
 const base=path.resolve(process.env.WEB_ASSETS || path.join(__dirname,'../src/www'));
 const read = name=>fs.readFileSync(path.join(base,name),'utf8');
 const html = read('index.html')
-  .replace('<title>Codex Mobile</title>', '<title>Codex Mobile · 离线演示</title><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; connect-src \'none\'; base-uri \'none\'; form-action \'none\'">')
+  .replace('<title>MossTerm</title>', '<title>MossTerm · 离线演示</title><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; connect-src \'none\'; base-uri \'none\'; form-action \'none\'">')
   .replace('<link rel="stylesheet" href="app.css">',()=>`<style>${read('app.css')}
     .demo-tag { font-size:12px; color:var(--green); background:var(--wash); border-radius:12px; padding:3px 9px }
     #btnLogin,.term-actions,#authTitle,#authDetail,#version { display:none!important }

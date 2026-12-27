@@ -39,7 +39,7 @@ function boot() {
   try { theme = storage.getItem('codex.theme') || theme; } catch (_) {}
   applyTheme(theme);
   selectProject(appInfo.root);
-  $('#version').textContent = 'Codex Mobile' + (appInfo.version ? ' · ' + appInfo.version : '') +
+  $('#version').textContent = 'MossTerm' + (appInfo.version ? ' · ' + appInfo.version : '') +
     (appInfo.pkg?.endsWith('.preview') ? ' Preview' : '') + (appInfo.versionCode ? ' · vc' + appInfo.versionCode : '') +
     (hasBridge ? (appInfo.nativeAbi?' · '+appInfo.nativeAbi:' · Ubuntu ARM64') : ' · 浏览器预览');
   store = Conversations.open(storage,legacy,toast,id=>Workbench.profile(id)?.name);
@@ -110,6 +110,11 @@ window.onWindowEdges = edges => {
 };
 // These colors control icon contrast. The WebView paints both bar backgrounds,
 // including different shades along the same edge and the transition between them.
+let chromeFrame = 0;
+function scheduleChrome() {
+  if (!hasBridge || chromeFrame) return;
+  chromeFrame = requestAnimationFrame(() => { chromeFrame = 0; syncChrome(); });
+}
 function syncChrome() {
   if (!hasBridge) return;
   try {
@@ -524,6 +529,88 @@ function modelValue(id) {
   if (state.channel) return id==='model' ? state.channelModel || Workbench.profile()?.model || '自定义模型' : '';
   return Picker.option(id)?.currentValue || '';
 }
+const quotaState = { loading:false, engine:'', byEngine:Object.create(null) };
+function formatResetTime(sec, text) {
+  if (sec && Number.isFinite(sec)) {
+    const d = new Date(sec * 1000);
+    if (!Number.isNaN(d.getTime())) {
+      const now = new Date();
+      const sameDay = d.getFullYear()===now.getFullYear() && d.getMonth()===now.getMonth() && d.getDate()===now.getDate();
+      const hh = String(d.getHours()).padStart(2,'0'), mm = String(d.getMinutes()).padStart(2,'0');
+      return sameDay ? `今天 ${hh}:${mm} 重置` : `${d.getMonth()+1}/${d.getDate()} ${hh}:${mm} 重置`;
+    }
+  }
+  return text ? `重置：${text}` : '';
+}
+function renderQuota() {
+  const card = $('#quotaCard');
+  if (!card) return;
+  const eng = Picker.anti() ? 'antigravity' : 'codex';
+  const show = hasBridge && !Picker.direct() && !state.channel && typeof Codex.queryQuota === 'function';
+  card.hidden = !show;
+  if (!show) return;
+  const loading = quotaState.loading && quotaState.engine === eng;
+  const data = quotaState.byEngine[eng];
+  $('#quotaTitle').textContent = Picker.anti() ? '反重力官方额度' : 'Codex 订阅额度';
+  const planEl = $('#quotaPlan');
+  planEl.hidden = !(data?.ok && data.plan);
+  planEl.textContent = data?.plan || '';
+  const btn = $('#btnQuota');
+  btn.disabled = loading;
+  btn.textContent = loading ? '查询中…' : (data ? '刷新' : '查询额度');
+  const body = $('#quotaBody');
+  if (loading) {
+    body.innerHTML = '<div class="mstat">正在向官方 CLI 查询当前账号额度…</div>';
+    return;
+  }
+  if (!data) {
+    body.textContent = '点「查询额度」查看当前官方账号的剩余配额与重置时间。';
+    return;
+  }
+  if (!data.ok) {
+    body.innerHTML = `<div class="quota-err">${esc(data.error || '未能获取额度')}</div>`;
+    return;
+  }
+  const parts = [];
+  for (const item of (Array.isArray(data.items) ? data.items : [])) {
+    const rem = Math.max(0, Math.min(100, Number(item.remaining) || 0));
+    const cls = rem <= 10 ? 'low' : rem <= 30 ? 'warn' : '';
+    const reset = formatResetTime(item.resetAt, item.resetText);
+    parts.push(`<div class="quota-item"><div class="quota-row"><span>${esc(item.label || '配额')}</span><span>剩余 ${rem}%${reset ? ' · ' + esc(reset) : ''}</span></div><div class="quota-bar"><div class="quota-fill ${cls}" style="width:${rem}%"></div></div></div>`);
+  }
+  if (Array.isArray(data.lines) && data.lines.length) {
+    parts.push(...data.lines.map(l => `<div>${esc(l)}</div>`));
+  }
+  if (!parts.length && data.note) parts.push(`<div>${esc(data.note)}</div>`);
+  const meta = [];
+  if (data.credits) meta.push(esc(data.credits));
+  if (data.fetchedAt) {
+    const t = new Date(data.fetchedAt);
+    meta.push(`更新于 ${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}`);
+  }
+  if (meta.length) parts.push(`<div class="quota-meta">${meta.map(m => `<span>${m}</span>`).join('')}</div>`);
+  body.innerHTML = parts.join('');
+}
+function queryOfficialQuota() {
+  if (!hasBridge || Picker.direct() || state.channel || typeof Codex.queryQuota !== 'function') return;
+  const eng = Picker.anti() ? 'antigravity' : 'codex';
+  if (quotaState.loading) return;
+  try {
+    const r = Codex.queryQuota(eng);
+    if (r === 'started') {
+      quotaState.loading = true;
+      quotaState.engine = eng;
+      renderQuota();
+    } else if (r === 'busy') toast('额度查询进行中');
+    else toast('请先等待本机运行时就绪');
+  } catch (_) { toast('无法查询额度'); }
+}
+function handleQuotaResult(data) {
+  quotaState.loading = false;
+  const eng = data?.engine === 'antigravity' ? 'antigravity' : 'codex';
+  quotaState.byEngine[eng] = data;
+  renderQuota();
+}
 function renderSettings() {
   const canSet = Picker.canSet();
   const direct=Picker.direct();
@@ -541,7 +628,7 @@ function renderSettings() {
   $('#engOther').textContent=Picker.anti()?'Codex':'反重力';
   $('#btnEngine').classList.toggle('has-pair',both);
   $('#btnEngine').setAttribute('aria-label',(both?'切换 Codex 与反重力':'切换引擎')+'，当前为'+Picker.label()+(direct?'':'，工作区 '+state.cwd));
-  $('#authTitle').textContent = hasBridge ? Picker.label()+' · ' + account : 'Codex Mobile';
+  $('#authTitle').textContent = hasBridge ? Picker.label()+' · ' + account : 'MossTerm';
   $('#termLogin').textContent=Picker.anti()?'反重力登录':'设备码登录';
   $('#termBrowser').hidden=$('#termApiKey').hidden=Picker.anti();
   $('.account .mark').innerHTML=icon(Picker.direct()?'chat':Picker.anti()?'orbit':'run');
@@ -580,6 +667,7 @@ function renderSettings() {
     $('#btnLogin').textContent='管理';
     $('#configHint').textContent=profile?.base || '';
   }
+  renderQuota();
   Picker.refresh();
 }
 function setConfig(id, value) {
@@ -1355,6 +1443,7 @@ window.onNative = function (id,kind,text,connectionId,turnId) {
   }
   if (id==='antigravity' && kind==='signin') return Picker.result(json(text));
   if (id==='codex' && kind==='signin') return handleCodexSignIn(json(text));
+  if (id==='quota' && kind==='result') return handleQuotaResult(json(text));
   if (id === 'acp' && (connectionId || ACP.connectionId) && connectionId !== ACP.connectionId) return;
   if (id === 'acp' && turnId && turnId !== state.acpMsg?.turnId) return;
   if (id === 'acp') return handleAcpEvent(kind,text);
@@ -1410,34 +1499,32 @@ function resetDrawerDrag() {
   const d=drawerDrag;
   drawerDrag=null;
   if (!d?.tracking) return;
-  const drawer=$('#drawer'), shade=$('#scrim'), app=$('#app');
+  const drawer=$('#drawer'), shade=$('#scrim');
   if (drawer.hasPointerCapture?.(d.id)) drawer.releasePointerCapture(d.id);
-  delete drawer.dataset.dragging; delete shade.dataset.dragging; delete document.body.dataset.dragging;
-  drawer.style.removeProperty('transform'); shade.style.removeProperty('opacity'); app.style.removeProperty('transform');
+  delete drawer.dataset.dragging; delete shade.dataset.dragging;
+  drawer.style.removeProperty('transform'); shade.style.removeProperty('opacity');
 }
 function resetSheetDrag() {
   const d=sheetDrag;
   sheetDrag=null;
   if (!d?.tracking) return;
-  const sheet=d.node, shade=$('#scrim'), app=$('#app');
+  const sheet=d.node, shade=$('#scrim');
   if (sheet.hasPointerCapture?.(d.id)) sheet.releasePointerCapture(d.id);
-  delete sheet.dataset.dragging; delete shade.dataset.dragging; delete document.body.dataset.dragging;
-  sheet.style.removeProperty('transform'); shade.style.removeProperty('opacity'); app.style.removeProperty('transform');
+  delete sheet.dataset.dragging; delete shade.dataset.dragging;
+  sheet.style.removeProperty('transform'); shade.style.removeProperty('opacity');
 }
 function bindDrawerDrag() {
-  const drawer=$('#drawer'), shade=$('#scrim'), app=$('#app');
-  const reducedMotion=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const drawer=$('#drawer'), shade=$('#scrim');
   let draggedPointer;
   function track(d,offset) {
     if (!d.tracking) {
       d.tracking=true;
-      drawer.dataset.dragging=shade.dataset.dragging=document.body.dataset.dragging='';
+      drawer.dataset.dragging=shade.dataset.dragging='';
     }
     d.offset=Math.max(-d.travel,Math.min(0,offset));
     const ratio=1+d.offset/d.travel;
     drawer.style.transform='translateX('+d.offset+'px)';
     shade.style.opacity=String(ratio);
-    if (!reducedMotion()) app.style.transform='scale('+(1-0.015*ratio).toFixed(4)+')';
   }
   drawer.addEventListener('pointerdown',e=>{
     draggedPointer=null;
@@ -1486,20 +1573,18 @@ function bindDrawerDrag() {
   },true);
 }
 function bindSheetDrag() {
-  const shade=$('#scrim'), app=$('#app');
-  const reducedMotion=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const shade=$('#scrim');
   for (const sheet of $$('.sheet')) {
     let draggedPointer;
     function track(d,offset) {
       if (!d.tracking) {
         d.tracking=true;
-        sheet.dataset.dragging=shade.dataset.dragging=document.body.dataset.dragging='';
+        sheet.dataset.dragging=shade.dataset.dragging='';
       }
       d.offset=offset<0 ? offset*0.16 : Math.min(d.travel,offset);
       const ratio=Math.max(0,Math.min(1,1-Math.max(0,d.offset)/d.travel));
       sheet.style.transform='translate3d(0,'+d.offset.toFixed(1)+'px,0)';
       shade.style.opacity=String(ratio);
-      if (!reducedMotion()) app.style.transform='scale('+(1-0.015*ratio).toFixed(4)+')';
     }
     sheet.addEventListener('pointerdown',e=>{
       draggedPointer=null;
@@ -1564,7 +1649,7 @@ function showPanel(id) {
   const node = $('#' + id);
   presentPanel(node,swap);
   $('#btnDrawer').setAttribute('aria-expanded',String(id==='drawer'));
-  syncChrome();
+  scheduleChrome();
   node.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
 }
 function hidePanel(swap=false) {
@@ -1579,7 +1664,7 @@ function hidePanel(swap=false) {
   delete document.body.dataset.panel;
   $('#app').inert = false;
   $('#btnDrawer').setAttribute('aria-expanded','false');
-  syncChrome();
+  scheduleChrome();
   if (previousFocus?.tagName==='BUTTON' && previousFocus.isConnected) previousFocus.focus({preventScroll:true});
   previousFocus=null;
 }
@@ -1699,6 +1784,7 @@ function bindUI() {
   $('#btnWorkspace').onclick = $('#settingsWorkspace').onclick = () => Project.recent();
   $('#btnTerm').onclick = $('#settingsTerm').onclick = () => openTerminal();
   $('#btnLogin').onclick = () => state.channel ? Workbench.go('channels') : Picker.signIn(ACP.auth==='logged_in');
+  $('#btnQuota').onclick = queryOfficialQuota;
   $('#btnTermClear').onclick = () => { $('#tout').textContent = ''; };
   $('#termLogin').onclick = () => { if (Picker.anti())return Picker.signIn(); if ($('#tinp').value === LOGIN || $('#tinp').value === BROWSER_LOGIN) $('#tinp').value = ''; termExec(LOGIN); };
   $('#termBrowser').onclick = () => { if (Picker.anti())return; if ($('#tinp').value === LOGIN || $('#tinp').value === BROWSER_LOGIN) $('#tinp').value = ''; termExec(BROWSER_LOGIN); };

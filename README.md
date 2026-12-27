@@ -1,10 +1,10 @@
-# Codex Mobile
+# MossTerm
 
-Codex Mobile 是一个独立的 Android 研究项目，使用 WebView、Ubuntu / PRoot 和 ACP 桥，支持浏览项目、与 Codex 或反重力对话、运行终端命令。项目与 OpenAI、DeepSeek 和 Antigravity 均无隶属关系。
+MossTerm（原 Codex Mobile）是一个独立的 Android 开源移动研发工作台，基于 WebView、Ubuntu / PRoot 和 ACP 桥，支持浏览编辑项目、与 Codex / 反重力 / 自定义模型商对话、查询官方订阅额度与运行本机终端命令。项目与 OpenAI、DeepSeek 和 Antigravity 均无隶属关系。
 
-**0.6.0 正式版（vc100）** 现已发布：全面升级了全局动效与底部面板下拉跟手手势，补齐了 Codex 官方浏览器登录（`codex login`）与原生安全 API Key 登录（`codex login --with-api-key`），并完成了沉浸式系统栏与安全区避让。
+**MossTerm 0.7.0（vc102）** 现已发布：正式更名 **MossTerm** 并为正式版统一启用全套绿色复古终端图标；重做居中矢量图标与细胶囊呼吸进度条的原生启动页（平滑淡出）；根治 Android WebView 点击瞬间的首帧卡顿；并在设置页新增 **Codex 官方订阅额度** 与 **反重力官方额度** 一键查询卡片。
 
-`v0.6.0` 使用正式包名 `com.codexmobile.terminalapp`（应用名 `Codex Mobile`）。如之前安装过 `v0.3.7`，因签名密钥已从旧开发环境更换，安装 `v0.6.0` 前需先卸载旧版（数据不保留）。只想发文字时，点顶栏选「纯聊天」，添加受信任的 HTTPS 模型渠道即可，无需启动 Ubuntu。本机编程需要 ARM64 设备。
+`v0.7.0` 使用正式包名 `com.codexmobile.terminalapp`（应用名 `MossTerm`），签名与 `v0.6.0` 一致，可直接覆盖升级 `v0.6.0`；如设备装过旧版 `v0.3.7`，安装前需先卸载旧版。只想发文字时，点顶栏选「纯聊天」，添加受信任的 HTTPS 模型渠道即可，无需启动 Ubuntu。本机编程需要 ARM64 设备。
 
 [上手指南与检查表](docs/QUICKSTART-v94.md) · [开发与测试记录](docs/APP-PROGRESS-2026-12-13.md) · [MIT License](LICENSE)
 
@@ -41,7 +41,8 @@ node tools/make-demo.js
 | Git 审查 | 按暂存状态查看差异，浏览本地分支与提交历史。对某次提交或单个文件起草审查请求。不会自动切换分支、提交或推送。 |
 | 对话 | 用 `/`、`@` 和「＋」查找功能、引用消息或文件。设置目标，复用提示词。回复期间可暂停、撤回或调整追问，最多排队 8 条。中断后发送会先等待停止确认。 |
 | 渠道与登录 | 支持 Codex 官方「设备码登录」「浏览器登录（`codex login`）」「API Key 登录（原生 `FLAG_SECURE` 弹窗直写 stdin）」，也可添加受信任的自定义 HTTPS 服务（Responses / Chat Completions 流式协议），搜索模型并测试回复。 |
-| 动效与手势 | GPU 合成的非对称出入场动效、底部面板下拉跟手关闭、主画面背景轻度景深缩放、按键按压/回弹反馈、新消息与提示弹入，完整支持系统「减少动态效果」。 |
+| 订阅额度 | 设置页内置「订阅额度」卡片，一键查询 Codex 官方订阅（套餐类型、5 小时/7 天剩余百分比、重置时间与积分）及反重力官方额度（按模型展示剩余配额，隐私信息自动脱敏）。 |
+| 启动页与动效 | 原生居中绘制 MossTerm 绿色终端图标与细胶囊呼吸进度条（就绪后平滑淡出）；移除整屏缩放与重阴影，点击帧与原生状态栏 IPC 错峰，支持底部面板下拉跟手关闭与系统「减少动态效果」。 |
 | 图片和语音 | Android 系统选择文件、选择发送原图或引用路径，系统语音输入填入草稿，回复可朗读。依赖设备提供相应服务。 |
 | 文件交换 | 选择文件生成项目 ZIP，解压到新目录，或保存单个文件。会排除隐藏项、常见密钥文件和依赖目录，包含 `.git` 的提交历史不会被转移。 |
 | 收藏与分享 | 搜索正文、星标、置顶、归档、按文件夹批量整理，选择消息导出 PNG、Markdown、纯文本、无脚本 HTML 或 JSON。支持回放、变速和从摘录起草新对话。 |
@@ -63,6 +64,7 @@ node tools/make-demo.js
 
 | 版本 | 验证结果 |
 |---|---|
+| 0.7.0 正式版 · vc102 | 正式更名 **MossTerm**，正式版统一替换全套 15 枚绿色复古终端图标；重做居中原生启动页与淡出过渡；根治点击卡顿（去除整屏缩放/常驻层/重阴影、错峰系统栏 IPC）；新增 Codex 与反重力官方订阅额度查询（`QuotaQuery.java`）。14 组离线回归 **1,453 项断言全通（0 失败、0 跳过）**。 |
 | 0.6.0 正式版 · vc100 | 正式包名 `com.codexmobile.terminalapp`，v2/v3 签名、对齐及 1,428 项本地断言全通（14 组套测无跳过）。升级全局动效与底部面板下拉关闭、合入 Codex 官方浏览器登录与原生 API Key 登录、沉浸式系统栏与终端按钮防裁切修复。 |
 | 0.5.4 Preview · vc97 | 修复终端操作栏按钮窄屏裁切与 `API Key` 断行问题（真机截图确认系统栏避让正常）。 |
 | 0.5.3 Preview · vc96 | 新增 Codex 官方浏览器登录（`codex login`）与原生 `FLAG_SECURE` API Key 登录（`CodexLogin.java`），14 组 1,400 项断言通过。 |
@@ -80,7 +82,7 @@ node tools/make-demo.js
 | 0.3.8 · vc84 | 2026-12-25 已安装。取自 22:28 源码快照，首次启动自动安装 rootfs，约 94 秒后完成 ACP 初始化并建立会话。在线请求因未登录被阻止。 |
 | 0.3.7 · vc82 | 2026-12-19 真机确认顶栏空白消失。更换签名安装 vc84 前已卸载。 |
 
-`v0.6.0` 正式包产物为 `out/CodexMobile-0.6.0.apk`，大小 242,740,926 字节，SHA-256 为 `59cb060af043622336a3f4a18a96088e1acbcb49ceec0e3fef1663733d6e0db3`；离线演示页 `Codex-Mobile-0.6.0-demo.html`（446,565 字节，SHA-256 `c28ac3ba2797f1e5de7e9f7a88f340e069b479e89708533d5798667c0d2ddf42`）。会话设置底部可查看版本编号。重新构建时签名和时间等因素会影响哈希。
+`v0.7.0` 正式包产物为 `out/MossTerm-0.7.0.apk`，大小 242,867,902 字节，SHA-256 为 `8170393ad3e1ef054897485e047178092f9539e14243388ae8ebd701274f4583`；离线演示页 `MossTerm-0.7.0-demo.html`（451,190 字节，SHA-256 `9755259637d385c9d950bf7b7696107c7ffe47b8ad2db2637ec9fb30caeb559a`）。会话设置底部可查看版本编号。重新构建时签名和时间等因素会影响哈希。
 
 ### 2026-12-27 模拟器实测
 
@@ -120,6 +122,7 @@ vc94 的会话记录在独立离线测试包中通过了模拟器的边缘取色
 | `src/MobileChannel.java`、`src/ChatProtocol.java` | 进程内模型渠道、流式协议转换与校验 |
 | `src/AntigravityLogin.java` | 反重力 CLI 登录：原生对话框、URL 校验、授权码 stdin、`login --status`、超时与代际处理 |
 | `src/CodexLogin.java` | Codex 官方 API Key 登录：原生 `FLAG_SECURE` 弹窗、stdin 写入并关闭、错误脱敏与 OpenAI 授权 URL 校验 |
+| `src/QuotaQuery.java` | 官方订阅额度查询：`codex app-server` `account/rateLimits/read` 与 `antigravity usage --json` 归一解析、脱敏与超时保护 |
 | `src/ProjectTransfer.java`、`src/TurnAlerts.java` | 项目 ZIP 传输、文件导出与通知策略 |
 | `src/www/` | 页面、样式、插画、对话缓存、工作区、模型选择面板（`picker.js` / `picker.css`）和备用 HTTP/SSE 桥 |
 | `src/launcher/` | 原始 SVG、15 个启动图标和底包资源映射 |
@@ -140,9 +143,9 @@ javac --release 8 -parameters -encoding UTF-8 -classpath "$ANDROID_JAR" \
 d8 --lib "$ANDROID_JAR" --min-api 26 --output "$build/dex" \
   "$build"/classes/com/codexmobile/terminalapp/*.class
 node tools/repack.js "$BASE_APK" "$build/unsigned.apk" src/www \
-  "$build/dex/classes.dex" 0.6.0 100
+  "$build/dex/classes.dex" 0.7.0 102
 zipalign -p -f 4 "$build/unsigned.apk" "$build/aligned.apk"
-apk=out/CodexMobile-0.6.0.apk
+apk=out/MossTerm-0.7.0.apk
 apksigner sign --ks "$KEYSTORE" --out "$apk" "$build/aligned.apk"
 apksigner verify --verbose "$apk"
 zipalign -c -p 4 "$apk"

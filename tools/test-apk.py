@@ -46,9 +46,9 @@ def main():
         icons = json.loads((launcher / 'resources.json').read_text(encoding='utf-8'))
         table = pkg.read('resources.arsc')
         check(table == base.read('resources.arsc'), '资源表与底包一致')
-        if sha256(table).hexdigest() == icons['resourcesSha256'] and b'Codex Preview' in pkg.read('AndroidManifest.xml').replace(b'\0', b''):
+        if sha256(table).hexdigest() == icons['resourcesSha256']:
             check(all(pkg.read(name) == (launcher / icon).read_bytes() for icon, name in icons['pngs'].items()),
-                  '预览版自适应、方形及圆形图标与源码一致')
+                  '自适应、方形及圆形启动图标与源码一致')
         meta = 'assets/runtime/manifest.json'
         check(pkg.read(meta) == base.read(meta), '运行时清单与底包一致')
         info = json.loads(pkg.read(meta))

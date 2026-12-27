@@ -16,11 +16,14 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 
-const preview = process.argv.slice(2).includes('--preview');
-const args = process.argv.slice(2).filter(s => s !== '--preview');
+const rawArgs = process.argv.slice(2);
+const preview = rawArgs.includes('--preview');
+const labelArg = rawArgs.find(s => s.startsWith('--label='));
+const appLabel = labelArg ? labelArg.slice('--label='.length) : (preview ? 'MossTerm Preview' : 'MossTerm');
+const args = rawArgs.filter(s => s !== '--preview' && !s.startsWith('--label='));
 const [srcApk, outApk, wwwDir, newDex, versionName, versionCodeStr] = args;
 if (!srcApk || !outApk || !wwwDir || !newDex || args.length > 6 || args.some(s => s.startsWith('--'))) {
-  console.error('usage: node repack.js <src.apk> <out.apk> <wwwDir> <newClasses2.dex> [versionName] [versionCode] [--preview]');
+  console.error('usage: node repack.js <src.apk> <out.apk> <wwwDir> <newClasses2.dex> [versionName] [versionCode] [--preview] [--label=Name]');
   process.exit(2);
 }
 if (path.resolve(srcApk) === path.resolve(outApk)) throw new Error('请勿覆盖基础 APK');
@@ -209,7 +212,6 @@ function patchAxm(buf, versionName, versionCode) {
   for (let i = 0; i < strCount; i++) strings.push(decode(offsets[i]));
 
   const changes = [];
-  let previewLabel = -1;
   if (preview) {
     // 包名、权限与两个 provider 名称必须隔离。Activity、Service 等类仍由原 dex 加载。
     const base = 'com.codexmobile.terminalapp';
@@ -219,12 +221,12 @@ function patchAxm(buf, versionName, versionCode) {
       if (!strings.includes(old)) throw new Error('预览包缺少预期的标识符 ' + old);
       for (let i = 0; i < strings.length; i++) if (strings[i] === old) strings[i] = id + suffix;
     }
-    previewLabel = strings.push('Codex Preview') - 1;
-    strCount = strings.length;
     changes.push('package -> ' + id);
   } else if (strings.includes('com.codexmobile.terminalapp.preview')) {
     throw new Error('请使用普通版 APK 作为基础包');
   }
+  const labelIdx = strings.push(appLabel) - 1;
+  strCount = strings.length;
   if (versionName) {
     const idx = strings.indexOf('0.2.73');
     if (idx < 0) {
@@ -272,7 +274,7 @@ function patchAxm(buf, versionName, versionCode) {
   out.writeUInt32LE(out.length, 4);   // 修正外层 XML chunk size
 
   // 属性值中的字符串索引指向新池。仅改应用标签，保留各个服务自身的标签。
-  if (versionCode || preview) {
+  if (versionCode || labelIdx >= 0) {
     let labelSet = false;
     let codeSet = false;
     const RES_XML_START_ELEMENT = 0x0102;
@@ -298,20 +300,20 @@ function patchAxm(buf, versionName, versionCode) {
             out.writeUInt32LE(versionCode, ap + 16);       // typedValue.data
             codeSet = true;
             changes.push(`${nm} -> ${versionCode}`);
-          } else if (preview && tag === 'application' && nm === 'label') {
-            out.writeUInt32LE(previewLabel, ap + 8);      // rawValue
-            out.writeUInt8(0x03, ap + 15);               // TYPE_STRING
-            out.writeUInt32LE(previewLabel, ap + 16);
+          } else if (labelIdx >= 0 && tag === 'application' && nm === 'label') {
+            out.writeUInt32LE(labelIdx, ap + 8);           // rawValue
+            out.writeUInt8(0x03, ap + 15);                 // TYPE_STRING
+            out.writeUInt32LE(labelIdx, ap + 16);
             labelSet = true;
-            changes.push('label -> ' + strings[previewLabel]);
+            changes.push('label -> ' + strings[labelIdx]);
           }
           ap += attrSize;
         }
-        if (tag === 'application' || !preview) break;
+        if (tag === 'application') break;
       }
       p += sz;
     }
-    if (preview && !labelSet) throw new Error('未找到应用标签');
+    if (labelIdx >= 0 && !labelSet) throw new Error('未找到应用标签');
     if (versionCode && !codeSet) throw new Error('未找到 versionCode');
   }
 
@@ -365,8 +367,8 @@ const replace = new Map();
   console.log('dex: classes2.dex', old.usize, '->', data.length);
 }
 
-// 4) Preview launcher. The base APK uses obfuscated resource paths. Only modify a known table.
-if (preview) {
+// 4) Launcher icons (official & preview). The base APK uses obfuscated resource paths; only modify a known table.
+{
   const icons = require('../src/launcher/resources.json');
   const table = entries.find(e => e.name === 'resources.arsc');
   const content = table.method === 0 ? table.raw : zlib.inflateRawSync(table.raw);
@@ -379,7 +381,7 @@ if (preview) {
       if (!original.subarray(0,24).equals(data.subarray(0,24))) throw Error('图标格式或尺寸不符 ' + file);
       replace.set(name, {data,method:entry.method});
     }
-    console.log('preview launcher icons:',Object.keys(icons.pngs).length);
+    console.log('launcher icons:',Object.keys(icons.pngs).length);
   } else console.warn('底包资源表不同，保留原有启动图标');
 }
 

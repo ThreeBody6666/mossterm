@@ -1,6 +1,6 @@
-# Codex Mobile 开发与测试记录（更新至 0.6.0 正式版）
+# MossTerm（原 Codex Mobile）开发与测试记录（更新至 0.7.0 正式版）
 
-最新正式版为 **0.6.0（vc100）**（见 6.18）。vc95–vc97 沉浸式安全区、Codex 官方浏览器/API Key 登录与终端排版修复见 6.15–6.17。会话记录、手势和 Android 返回见 6.14，离线回归见 7.6。纯聊天、多模型和模拟器启动对照见 6.13。初次使用请看[上手指南与检查表](QUICKSTART-v94.md)。
+最新正式版为 **MossTerm 0.7.0（vc102）**（见 6.19）。0.6.0 见 6.18，vc95–vc97 见 6.15–6.17，会话记录、手势和 Android 返回见 6.14。初次使用请看[上手指南与检查表](QUICKSTART-v94.md)。
 
 ## 1. 目标
 
@@ -348,6 +348,15 @@ Android 15 x86_64 专用模拟器的初版独立包 `uicheck94` 上，浅色和�
 - **开源前审查与清理**：新增 MIT `LICENSE`，完善 `.gitignore`（排除 `__pycache__`、`*.pyc`、`*.idsig`、`*.p12`、`*.pass`），清理历史文档与脚本中的本机路径和设备标识。
 - **构建与全量回归**：正式包 `CodexMobile-0.6.0.apk`（242,740,926 字节，SHA-256 `59cb060af043622336a3f4a18a96088e1acbcb49ceec0e3fef1663733d6e0db3`），离线演示 `Codex-Mobile-0.6.0-demo.html`（446,565 字节，SHA-256 `c28ac3ba2797f1e5de7e9f7a88f340e069b479e89708533d5798667c0d2ddf42`）。v2/v3 签名与 zipalign 通过，14 组离线回归共 **1,428 项断言全通、0 失败、0 跳过**（`apk` 22、`native` 316、`appjs` 56、`markdown` 44、`features` 94、`bridge` 28、`engines` 54、`ui` 100、`workbench` 155、`channels` 71、`motion` 45、`insets` 229、`offline` 133、`back` 81）。
 - **未验证与升级说明**：真机上的在线 `auth.openai.com` 浏览器 OAuth 回调与真实 API Key 登录仍待实测；若设备此前安装过旧签名版 `v0.3.7`，升级 `v0.6.0` 前需先卸载旧版。
+
+### 6.19 MossTerm v0.7.0（vc102）正式更名、原生启动页重做、去点击卡顿与官方额度查询（2026-12-27）
+
+- **正式更名与全套启动图标**：项目正式定名 **MossTerm**（GitHub 仓库更名为 `ThreeBody6666/mossterm`）。修改 `tools/repack.js` 与 `tools/test-apk.py`，使正式版（无 `--preview`）同样替换 `src/launcher/` 全套 15 枚薄荷绿复古终端图标，并直接写入干净的 `application-label:'MossTerm'`（去除底包旧空格尾巴），同步更新应用内标题、通知栏与导出文案。
+- **全新原生启动页**：重写 `CodexShellXX.showSplash`，新增纯 Canvas 抗锯齿 `SplashLogoView`（居中绘制与启动图标一致的绿色复古终端徽标）与 `SplashProgressView`（居中细胶囊呼吸进度条，隐藏即停帧），修复此前标题贴左与原生转圈粗糙的问题，并在 WebView 首帧就绪时执行 180ms 平滑淡出。
+- **根治 Android WebView 点击卡顿**：移除导致整屏重光栅化的 `#app` 缩放效果与所有隐藏面板常驻 `will-change`，缩减 `.picker`（42px→12px）、`.drawer`、`.composer` 与 `#commandList` 模糊阴影，为 `.panel` 与 `.feed` 添加 `contain: layout style paint`，通过 `scheduleChrome()` 将 `Codex.setChromeStyle()` 原生 IPC 错峰到下一帧，点击起手零阻塞。
+- **官方订阅额度查询**：新增 `src/QuotaQuery.java`、`Codex.queryQuota(engine)` 及设置页「订阅额度」卡片。Codex 侧通过 `codex app-server` 的 `initialize` → `account/rateLimits/read` 读取套餐类型、主/副窗口（如 5 小时 / 7 天）剩余百分比、重置时间与积分；反重力侧通过 `antigravity usage --json` 解析各模型剩余配额与积分（含邮箱/token 脱敏与纯文本回退）。新增 `tools/test-native/QuotaQueryTest.java`（20 项）与 `tools/test-ui.js` 额度 UI 用例（4 项）。
+- **构建与全量回归**：产物 `MossTerm-0.7.0.apk`（242,867,902 字节，SHA-256 `8170393ad3e1ef054897485e047178092f9539e14243388ae8ebd701274f4583`）与 `MossTerm-0.7.0-demo.html`（451,190 字节，SHA-256 `9755259637d385c9d950bf7b7696107c7ffe47b8ad2db2637ec9fb30caeb559a`）。v2/v3 签名、zipalign 及 14 组离线回归共 **1,453 项断言全通（0 失败、0 跳过）**（`apk` 23、`native` 336、`appjs` 56、`markdown` 44、`features` 94、`bridge` 28、`engines` 54、`ui` 104、`workbench` 155、`channels` 71、`motion` 45、`insets` 229、`offline` 133、`back` 81）。
+- **未验证**：真机安装后新启动页与点击流畅度体感、真实登录态下的在线 Codex/反重力订阅额度返回。
 
 ## 7. 测试
 

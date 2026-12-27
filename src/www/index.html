@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
-  <title>Codex Mobile</title>
+  <title>MossTerm</title>
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="workbench.css">
   <link rel="stylesheet" href="picker.css">
@@ -173,6 +173,10 @@
   <div class="heading"><h2 id="sheetTitle">设置</h2><button class="icon" id="btnSheetDone" aria-label="关闭设置"><svg><use href="#i-close"/></svg></button></div>
   <div class="sheet-body" id="settingsBody">
     <div class="account"><span class="mark"><svg><use href="#i-run"/></svg></span><div><b id="authTitle">Codex</b><p id="authDetail"></p></div><button class="action" id="btnLogin">登录</button></div>
+    <div class="quota-card" id="quotaCard" hidden>
+      <div class="quota-head"><b id="quotaTitle">订阅额度</b><span class="quota-plan" id="quotaPlan" hidden></span><button class="link" id="btnQuota">查询额度</button></div>
+      <div id="quotaBody" class="quota-body"></div>
+    </div>
     <button class="row" id="engineSelect"><svg><use href="#i-run"/></svg>对话引擎<span id="engineValue">Codex</span><svg><use href="#i-right"/></svg></button>
     <button class="row" id="btnChannels" hidden><svg><use href="#i-model"/></svg>模型渠道<span id="activeChannel"></span><svg><use href="#i-right"/></svg></button>
     <button class="row" id="btnRuntime" hidden><svg><use href="#i-run"/></svg>本机引擎<span id="runtimeSummary"></span><svg><use href="#i-right"/></svg></button>

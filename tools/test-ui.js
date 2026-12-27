@@ -368,6 +368,38 @@ async function main() {
       state.engine='codex'; renderSettings();
     });
     if (await el('#btnTermClose').isVisible()) await tap('#btnTermClose');
+    // 官方订阅额度查询卡片（Codex + 反重力）
+    await page.evaluate(()=>{
+      fixture.quotaCalls=[];
+      Codex.queryQuota=eng=>{fixture.quotaCalls.push(eng);return 'started';};
+      renderSettings();
+    });
+    await tap('#btnState');await visible('#quotaCard');
+    await tap('#btnQuota');
+    check(await page.evaluate(()=>fixture.quotaCalls.at(-1)==='codex' && $('#btnQuota').disabled),
+      '设置页可触发 Codex 官方订阅额度查询并进入加载态');
+    await page.evaluate(()=>{
+      onNative('quota','result',JSON.stringify({
+        ok:true,engine:'codex',plan:'Team',credits:'积分余额 12.5',fetchedAt:Date.now(),
+        items:[{label:'5 小时额度',remaining:72,used:28,resetAt:Math.floor(Date.now()/1000)+3600}]
+      }));
+    });
+    check((await text('#quotaPlan'))==='Team' && (await text('#quotaBody')).includes('剩余 72%') && (await text('#quotaBody')).includes('12.5'),
+      'Codex 订阅额度展示套餐、剩余百分比与积分');
+    await page.evaluate(()=>{state.engine='antigravity';renderSettings();});
+    await tap('#btnQuota');
+    check(await page.evaluate(()=>fixture.quotaCalls.at(-1)==='antigravity'),
+      '切反重力引擎后可查询反重力官方额度');
+    await page.evaluate(()=>{
+      onNative('quota','result',JSON.stringify({
+        ok:true,engine:'antigravity',plan:'Pro',fetchedAt:Date.now(),
+        items:[{label:'Gemini Pro',remaining:85,used:15}]
+      }));
+    });
+    check((await text('#quotaPlan'))==='Pro' && (await text('#quotaBody')).includes('Gemini Pro') && (await text('#quotaBody')).includes('剩余 85%'),
+      '反重力额度展示模型名称与剩余比例');
+    await page.evaluate(()=>{state.engine='codex';renderSettings();});
+    await tap('#btnSheetDone');
     await page.evaluate(()=>{
       for(let i=0;i<270;i++)state.messages.push({role:i%2?'assistant':'user',text:'定位测试-'+i+'-编号'});
       render();saveCurrent();

@@ -125,9 +125,10 @@ public class CodexShellXX extends Activity {
     final LaunchGate launch = new LaunchGate();
     private FrameLayout root;
     private android.widget.LinearLayout splash;
+    private android.widget.TextView splashBrand;
     private android.widget.TextView splashText;
     private android.widget.Button retryWeb;
-    private android.widget.ProgressBar spinner;
+    private android.view.View spinner;
     private long createdAt, loadAt;
     private volatile long firstFrameMs = -1, webReadyMs = -1;
     private final Runnable mountWeb = this::startWeb;
@@ -156,6 +157,7 @@ public class CodexShellXX extends Activity {
     TurnAlerts alerts;
     AntigravityLogin antigravityLogin;
     CodexLogin codexLogin;
+    QuotaQuery quotaQuery;
     // Only the UI thread accesses the active dialog and unsaved credentials.
     ChannelRequest channelRequest;
     ChannelDraft channelDraft;
@@ -249,46 +251,175 @@ public class CodexShellXX extends Activity {
         scheduleWeb();
     }
 
+    /** 居中渲染 MossTerm 绿色终端图标（与启动图标一致，纯 Canvas 抗锯齿绘制）。 */
+    static final class SplashLogoView extends android.view.View {
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF rect = new android.graphics.RectF();
+        private final android.graphics.Path path = new android.graphics.Path();
+        private boolean dark;
+
+        SplashLogoView(android.content.Context ctx) { super(ctx); }
+        void setDark(boolean d) { dark = d; invalidate(); }
+
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float w = getWidth(), h = getHeight(), s = Math.min(w, h);
+            if (s <= 0) return;
+            float ox = (w - s) * 0.5f, oy = (h - s) * 0.5f;
+            if (dark) {
+                paint.setStyle(android.graphics.Paint.Style.STROKE);
+                paint.setStrokeWidth(s * 0.025f);
+                paint.setColor(0x558ee7bd);
+                rect.set(ox + s * 0.02f, oy + s * 0.02f, ox + s * 0.98f, oy + s * 0.98f);
+                c.drawRoundRect(rect, s * 0.24f, s * 0.24f, paint);
+            }
+            paint.setStyle(android.graphics.Paint.Style.FILL);
+            // 外壳
+            paint.setColor(0xff0b3329);
+            rect.set(ox + s * 0.04f, oy + s * 0.04f, ox + s * 0.96f, oy + s * 0.96f);
+            c.drawRoundRect(rect, s * 0.23f, s * 0.23f, paint);
+            // 薄荷绿边框
+            paint.setColor(0xffa4efd1);
+            rect.set(ox + s * 0.10f, oy + s * 0.10f, ox + s * 0.90f, oy + s * 0.90f);
+            c.drawRoundRect(rect, s * 0.18f, s * 0.18f, paint);
+            // 深绿屏幕区
+            paint.setColor(0xff0b3329);
+            rect.set(ox + s * 0.17f, oy + s * 0.17f, ox + s * 0.83f, oy + s * 0.70f);
+            c.drawRoundRect(rect, s * 0.11f, s * 0.11f, paint);
+            // 提示符 >_
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setColor(0xffa4efd1);
+            paint.setStrokeWidth(s * 0.072f);
+            paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+            path.reset();
+            path.moveTo(ox + s * 0.34f, oy + s * 0.34f);
+            path.lineTo(ox + s * 0.48f, oy + s * 0.44f);
+            path.lineTo(ox + s * 0.34f, oy + s * 0.54f);
+            c.drawPath(path, paint);
+            c.drawLine(ox + s * 0.54f, oy + s * 0.54f, ox + s * 0.69f, oy + s * 0.54f, paint);
+            // 底部指示灯与槽口
+            paint.setStyle(android.graphics.Paint.Style.FILL);
+            paint.setColor(0xff0b3329);
+            c.drawCircle(ox + s * 0.29f, oy + s * 0.80f, s * 0.056f, paint);
+            paint.setColor(0xfff6b343);
+            c.drawCircle(ox + s * 0.29f, oy + s * 0.80f, s * 0.036f, paint);
+            paint.setColor(0xff0b3329);
+            rect.set(ox + s * 0.56f, oy + s * 0.775f, ox + s * 0.75f, oy + s * 0.825f);
+            c.drawRoundRect(rect, s * 0.025f, s * 0.025f, paint);
+        }
+    }
+
+    /** 细胶囊呼吸进度条，不依赖系统丑陋转圈，隐藏时自动停帧零开销。 */
+    static final class SplashProgressView extends android.view.View {
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF rect = new android.graphics.RectF();
+        private int trackColor = 0xffe1ebe6;
+        private int barColor = 0xff0a6c54;
+
+        SplashProgressView(android.content.Context ctx) { super(ctx); }
+        void setColors(int track, int bar) { trackColor = track; barColor = bar; invalidate(); }
+
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float w = getWidth(), h = getHeight(), r = h * 0.5f;
+            if (w <= 0 || h <= 0) return;
+            paint.setStyle(android.graphics.Paint.Style.FILL);
+            paint.setColor(trackColor);
+            rect.set(0, 0, w, h);
+            c.drawRoundRect(rect, r, r, paint);
+            float t = ((android.os.SystemClock.uptimeMillis() % 1350L) / 1350f);
+            float ease = (float) (0.5 - 0.5 * Math.cos(t * Math.PI * 2.0));
+            float pillW = w * 0.36f;
+            float left = (w - pillW) * ease;
+            paint.setColor(barColor);
+            rect.set(left, 0, left + pillW, h);
+            c.drawRoundRect(rect, r, r, paint);
+            if (getVisibility() == VISIBLE && isAttachedToWindow()) postInvalidateOnAnimation();
+        }
+    }
+
+    private SplashLogoView splashLogo;
+    private SplashProgressView splashBar;
+
     void showSplash(String error) {
+        final float d = getResources().getDisplayMetrics().density;
+        final boolean dark = isDarkColor(chromeTop);
         if (splash == null) {
             splash = new android.widget.LinearLayout(this);
             splash.setGravity(android.view.Gravity.CENTER);
             splash.setOrientation(android.widget.LinearLayout.VERTICAL);
             splash.setClickable(true);
-            int pad = (int) (20 * getResources().getDisplayMetrics().density);
-            android.widget.TextView brand = new android.widget.TextView(this);
-            brand.setText("Codex Mobile");
-            brand.setTextSize(24);
-            brand.setTypeface(null, android.graphics.Typeface.BOLD);
-            brand.setTextColor(isDarkColor(chromeTop) ? 0xff83dfc5 : 0xff006b56);
-            brand.setPadding(0, 0, 0, pad);
-            splash.addView(brand);
-            spinner = new android.widget.ProgressBar(this);
-            spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(brand.getCurrentTextColor()));
-            splash.addView(spinner, pad * 2, pad * 2);
+            int hp = Math.round(32 * d);
+            splash.setPadding(hp, hp, hp, hp);
+
+            splashLogo = new SplashLogoView(this);
+            android.widget.LinearLayout.LayoutParams logoLp = new android.widget.LinearLayout.LayoutParams(
+                    Math.round(78 * d), Math.round(78 * d));
+            logoLp.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+            splash.addView(splashLogo, logoLp);
+
+            splashBrand = new android.widget.TextView(this);
+            splashBrand.setText("MossTerm");
+            splashBrand.setTextSize(26);
+            splashBrand.setTypeface(null, android.graphics.Typeface.BOLD);
+            splashBrand.setGravity(android.view.Gravity.CENTER);
+            splashBrand.setLetterSpacing(-0.02f);
+            android.widget.LinearLayout.LayoutParams brandLp = new android.widget.LinearLayout.LayoutParams(-2, -2);
+            brandLp.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+            brandLp.topMargin = Math.round(16 * d);
+            splash.addView(splashBrand, brandLp);
+
             splashText = new android.widget.TextView(this);
-            splashText.setTextSize(15);
+            splashText.setTextSize(13.5f);
             splashText.setGravity(android.view.Gravity.CENTER);
-            splashText.setTextColor(isDarkColor(chromeTop) ? 0xffc8d7d2 : 0xff41544e);
-            splashText.setPadding(pad, pad, pad, pad);
             splashText.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
-            splash.addView(splashText);
+            android.widget.LinearLayout.LayoutParams textLp = new android.widget.LinearLayout.LayoutParams(-2, -2);
+            textLp.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+            textLp.topMargin = Math.round(8 * d);
+            splash.addView(splashText, textLp);
+
+            splashBar = new SplashProgressView(this);
+            spinner = splashBar;
+            android.widget.LinearLayout.LayoutParams barLp = new android.widget.LinearLayout.LayoutParams(
+                    Math.round(132 * d), Math.round(4 * d));
+            barLp.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+            barLp.topMargin = Math.round(24 * d);
+            splash.addView(splashBar, barLp);
+
             retryWeb = new android.widget.Button(this);
             retryWeb.setText("重新加载");
+            retryWeb.setAllCaps(false);
+            retryWeb.setTextSize(14);
+            retryWeb.setPadding(Math.round(24 * d), Math.round(10 * d), Math.round(24 * d), Math.round(10 * d));
+            android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
+            pill.setCornerRadius(14 * d);
+            pill.setColor(0xff0a6c54);
+            retryWeb.setBackground(pill);
+            retryWeb.setTextColor(0xffffffff);
             retryWeb.setOnClickListener(view -> {
                 showSplash(null);
                 launch.focused = hasWindowFocus();
                 launch.mounted = false;
                 scheduleWeb();
             });
-            splash.addView(retryWeb);
+            android.widget.LinearLayout.LayoutParams retryLp = new android.widget.LinearLayout.LayoutParams(-2, -2);
+            retryLp.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+            retryLp.topMargin = Math.round(20 * d);
+            splash.addView(retryWeb, retryLp);
+
             root.addView(splash, new FrameLayout.LayoutParams(-1, -1));
         }
-        splash.setBackgroundColor(isDarkColor(chromeTop) ? CHROME_DARK : CHROME_LIGHT);
-        splashText.setText(error == null ? "正在打开工作台…" : error);
+        splash.animate().cancel();
+        splash.setAlpha(1f);
+        splash.setBackgroundColor(dark ? CHROME_DARK : CHROME_LIGHT);
+        splashLogo.setDark(dark);
+        splashBrand.setTextColor(dark ? 0xffeaf6f0 : 0xff0d2d24);
+        splashText.setTextColor(dark ? 0xff93aca3 : 0xff5a6f67);
+        splashBar.setColors(dark ? 0xff22332c : 0xffe1ebe6, dark ? 0xff83dfc5 : 0xff0a6c54);
+        splashText.setText(error == null ? "正在准备本地工作台…" : error);
         spinner.setVisibility(error == null ? android.view.View.VISIBLE : android.view.View.GONE);
         retryWeb.setVisibility(error == null ? android.view.View.GONE : android.view.View.VISIBLE);
         splash.setVisibility(android.view.View.VISIBLE);
+        if (error == null) splashBar.postInvalidateOnAnimation();
     }
 
     private void startWeb() {
@@ -359,7 +490,14 @@ public class CodexShellXX extends Activity {
                         if (web != view || launch.destroyed || webReadyMs >= 0) return;
                         ui.removeCallbacks(loadExpired);
                         webReadyMs = android.os.SystemClock.elapsedRealtime() - loadAt;
-                        splash.setVisibility(android.view.View.GONE);
+                        if (splash != null && splash.getVisibility() == android.view.View.VISIBLE) {
+                            splash.animate().alpha(0f).setDuration(180).withEndAction(() -> {
+                                if (splash != null) {
+                                    splash.setVisibility(android.view.View.GONE);
+                                    splash.setAlpha(1f);
+                                }
+                            }).start();
+                        }
                         view.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
                         Log.i(TAG, "UI frameMs=" + firstFrameMs + " webMs=" + webReadyMs);
                     }
@@ -1230,6 +1368,13 @@ public class CodexShellXX extends Activity {
         public String codexApiKeyLogin() {
             if (sUi != CodexShellXX.this) return "unsupported";
             return CodexShellXX.this.startCodexApiKeyLogin();
+        }
+
+        /** 查询 Codex / Antigravity 官方账号订阅额度；结果通过 emit('quota','result',json) 返回。 */
+        @JavascriptInterface
+        public String queryQuota(String engine) {
+            if (sUi != CodexShellXX.this) return "unsupported";
+            return CodexShellXX.this.startQuotaQuery(engine);
         }
 
         @JavascriptInterface
@@ -3621,6 +3766,34 @@ public class CodexShellXX extends Activity {
         return launchProc(runtime, mLaunch, env, "/root", argv);
     }
 
+    // ------------------------------------------------------------------ 官方订阅额度查询
+
+    String startQuotaQuery(String engine) {
+        if (mLaunch == null || runtime == null) return "unsupported";
+        try {
+            if (quotaQuery == null) {
+                quotaQuery = new QuotaQuery(
+                        this::launchQuotaProcess,
+                        json -> { if (sUi == this) CodexShellXX.emit("quota", "result", json); });
+            }
+            return quotaQuery.start(engine);
+        } catch (Throwable t) { return "unsupported"; }
+    }
+
+    Process launchQuotaProcess(String engine) throws Exception {
+        Map<String, String> env = new HashMap<>();
+        env.put("HOME", "/root");
+        env.put("PATH", "/root/.codex-mobile/bin:/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
+        env.put("TERM", "dumb");
+        env.put("LANG", "C.UTF-8");
+        env.put("NO_COLOR", "1");
+        String cmd = "antigravity".equals(engine)
+                ? "exec /root/.codex-mobile/bin/antigravity usage --json"
+                : "exec /root/.codex-mobile/bin/codex app-server";
+        List<String> argv = shellArgs(cmd, "/root");
+        return launchProc(runtime, mLaunch, env, "/root", argv);
+    }
+
     // ------------------------------------------------------------------ 后台任务提醒
 
     boolean notificationsAllowed() {
@@ -3696,7 +3869,7 @@ public class CodexShellXX extends Activity {
                     ? new android.app.Notification.Builder(this, ALERT_CHANNEL)
                     : new android.app.Notification.Builder(this);
             b.setSmallIcon(android.R.drawable.ic_dialog_info);
-            b.setContentTitle("Codex Mobile");
+            b.setContentTitle("MossTerm");
             b.setContentText(text);
             b.setAutoCancel(true);
             b.setOnlyAlertOnce(true);
@@ -3811,6 +3984,7 @@ public class CodexShellXX extends Activity {
         clearChannelRequest();
         try { if (antigravityLogin != null) antigravityLogin.cancel(); } catch (Throwable ignored) {}
         try { if (codexLogin != null) codexLogin.cancel(); } catch (Throwable ignored) {}
+        try { if (quotaQuery != null) quotaQuery.cancel(); } catch (Throwable ignored) {}
         if (sUi == this) sUi = null;
         pendingSpeak = null; speechId = null; currentPreview = null;
         if (tts != null) {

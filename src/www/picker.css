@@ -5,7 +5,7 @@ html{background:var(--paper)}
 .top .brand.has-pair{font-size:17px;gap:4px;letter-spacing:-.35px}
 @media(max-width:359px){.top .brand.has-pair{font-size:16px;padding-inline:4px;gap:3px}#engOther{font-size:12px;margin-left:6px;padding-left:6px}}
 @media(max-width:304px),(min-width:568px) and (max-width:630px) and (max-height:330px){#engOther{display:none}}
-.picker{--in:clamp(13px,4.5vw,24px);padding:10px var(--in) 12px;box-shadow:0 -8px 42px var(--shadow);border-radius:26px 26px 0 0}
+.picker{--in:clamp(13px,4.5vw,24px);padding:10px var(--in) 12px;box-shadow:0 -2px 12px var(--shadow);border-top:1px solid var(--line);border-radius:26px 26px 0 0}
 .picker::before{margin-bottom:4px}
 .pick-head{display:flex;align-items:center;gap:2px;flex:none;margin:0 -6px 10px 4px}
 .pick-head h2{font-size:19px;font-weight:665;letter-spacing:-.5px;margin-right:auto;white-space:nowrap}
