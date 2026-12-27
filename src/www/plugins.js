@@ -1,14 +1,17 @@
-/* MossTerm Modular Plugin Center, Antigravity Effort Slider & Quota Vial.
+/* MossTerm Modular Plugin Center, Antigravity Effort Slider, Quota Vial,
+ * Session Overview & In-App Update Checker.
  * 100% original MIT code — zero overhead when a plugin is toggled off. */
 const Plugins = (() => {
   const KEY = 'mossterm.plugins.v1';
+  const REPO_API = 'https://api.github.com/repos/ThreeBody6666/mossterm/releases/latest';
+  const REPO_RELEASES_URL = 'https://github.com/ThreeBody6666/mossterm/releases';
   const CATALOG = [
     {
       id: 'effortSlider',
       name: 'Antigravity 思考强度滑条',
       scope: 'Antigravity 插件',
       defaultOn: true,
-      desc: '自动聚合 Antigravity 的 Low / Medium / High / XHigh 模型变体为单行，在模型列表与输入框提供触感刻度滑条；关闭后立即还原原生列表。',
+      desc: '自动聚合 Antigravity 的 Low / Medium / High / XHigh / Ultra / Persistent 变体为单行，在模型列表与输入框提供触感刻度滑条；关闭后立即还原原生列表。',
     },
     {
       id: 'quotaVial',
@@ -24,6 +27,13 @@ const Plugins = (() => {
       defaultOn: false,
       desc: '深邃黑曜玻璃质感 + 棱镜微光配色（支持浅色水晶与深色黑曜，与「外观与输入」配色联动，零模糊卡顿）。',
     },
+    {
+      id: 'sessionOverview',
+      name: '对话总览面板',
+      scope: '效率插件',
+      defaultOn: true,
+      desc: '汇总当前对话的产出代码块、涉及文件路径、工具执行记录与改动审查入口，一键回跳对应消息。',
+    },
   ];
 
   const TIER_ORDER = ['minimal', 'none', 'low', 'medium', 'auto', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
@@ -36,12 +46,16 @@ const Plugins = (() => {
     high: { label: '高', en: 'High', desc: '深度推理，适合架构设计与复杂排错' },
     xhigh: { label: '超高', en: 'Extra High', desc: '超高思考预算，攻克复杂难题' },
     max: { label: '最高', en: 'Max', desc: '极限推理深度与多轮自检' },
-    ultra: { label: 'Ultra', en: '', desc: '旗舰推理深度 + 自动任务委派' },
-    persistent: { label: 'Persistent', en: '', desc: '持续专注，适合超长周期任务' },
+    ultra: { label: '极致', en: 'Ultra', desc: '旗舰推理深度 + 自动任务委派' },
+    persistent: { label: '持久', en: 'Persistent', desc: '持续专注，适合超长周期任务' },
   };
+  const GENERIC_QUOTA_TOKENS = new Set([
+    'gemini', 'claude', 'gpt', 'openai', 'anthropic', 'google', 'model', 'models', 'codex', 'antigravity',
+  ]);
 
   let flags = loadFlags();
   let optimisticVal = '';
+  const updateState = { checking: false, data: null, error: '', checkedAt: 0 };
 
   function loadFlags() {
     const out = {};
@@ -60,7 +74,11 @@ const Plugins = (() => {
   }
 
   function isEnabled(id) {
-    if (id === 'prismTheme') return document.documentElement.dataset.tone === 'prism' || !!flags.prismTheme;
+    if (id === 'prismTheme') {
+      const tone = document.documentElement?.dataset?.tone;
+      if (tone) return tone === 'prism';
+      return !!flags.prismTheme;
+    }
     return !!flags[id];
   }
 
@@ -89,6 +107,22 @@ const Plugins = (() => {
   function renderSummary() {
     const el = $('#pluginsSummary');
     if (el) el.textContent = `已启用 ${countEnabled()}/${CATALOG.length}`;
+    const ovBtn = $('#btnOverview');
+    if (ovBtn) {
+      ovBtn.hidden = !isEnabled('sessionOverview');
+      const ovSub = $('#overviewSummary');
+      if (ovSub && !ovBtn.hidden) {
+        const stats = collectOverview();
+        ovSub.textContent = stats.turns ? `${stats.turns} 轮 · ${stats.files.length} 文件 · ${stats.blocks.length} 代码块` : '当前对话暂无记录';
+      }
+    }
+    const upSub = $('#updateCheckSummary');
+    if (upSub) {
+      const curVer = (typeof appInfo !== 'undefined' && appInfo?.version) ? 'v' + appInfo.version : '本地版本';
+      upSub.textContent = updateState.data?.hasUpdate
+        ? `发现新版本 ${updateState.data.tag}`
+        : `${curVer} · 检查更新`;
+    }
   }
 
   function open() {
@@ -110,8 +144,8 @@ const Plugins = (() => {
   }
 
   /* ===== Antigravity Model Variant Grouping & Effort Slider Logic ===== */
-  const VARIANT_RE = /^(.*?)\s*[\(\[（]\s*(minimal|low|medium|med|high|xhigh|extra\s*high|max)\s*[\)\]）]\s*$/i;
-  const SLUG_RE = /^(.*?)[-_](minimal|low|medium|high|xhigh|max)$/i;
+  const VARIANT_RE = /^(.*?)\s*[\(\[（]\s*(minimal|low|medium|med|high|xhigh|extra\s*high|max|ultra|persistent)\s*[\)\]）]\s*$/i;
+  const SLUG_RE = /^(.*?)[-_](minimal|low|medium|high|xhigh|max|ultra|persistent)$/i;
 
   function normTier(raw) {
     const s = String(raw || '').trim().toLowerCase().replace(/\s+/g, '');
@@ -151,7 +185,7 @@ const Plugins = (() => {
 
   /**
    * For Antigravity with effortSlider plugin ON, collapse multi-tier model variants
-   * (e.g. "Gemini Neon (Low/Medium/High/XHigh)") into clean base-model rows.
+   * (e.g. "Gemini Neon (Low/Medium/High/XHigh/Ultra/Persistent)") into clean base-model rows.
    */
   function groupAntigravityModels(models, currentValue) {
     if (!Array.isArray(models) || !models.length) return { items: [], activeGroup: null };
@@ -193,10 +227,6 @@ const Plugins = (() => {
     return { items, activeGroup };
   }
 
-  /**
-   * Resolve active effort descriptor for the current engine:
-   * - kind: 'config' (sets reasoning_effort/thought_level), 'variant' (sets model variant), 'locked' (Antigravity single-tier model), or 'none'
-   */
   function resolveEffort() {
     if (typeof Picker === 'undefined' || state.channel || Picker.direct()) return { kind: 'none', steps: [] };
     const anti = Picker.anti();
@@ -243,9 +273,11 @@ const Plugins = (() => {
 
   function applyStep(info, value) {
     if (!info || !value || !Picker.canSet()) return;
+    if (value === info.current?.value && !ACP.configPending) return;
     optimisticVal = value;
     if (info.kind === 'variant') setConfig('model', value);
     else if (info.kind === 'config') setConfig('reasoning_effort', value);
+    renderEffortPill();
     try { if (navigator.vibrate) navigator.vibrate(8); } catch (_) {}
   }
 
@@ -253,16 +285,21 @@ const Plugins = (() => {
     return `calc(10px + (100% - 20px) * ${pct} / 100)`;
   }
 
+  function stepsSig(info) {
+    if (!info || info.kind === 'locked') return 'locked:' + (info?.baseName || '');
+    return [info.kind, info.baseName || '', ...(info.steps || []).map(s => s.value)].join('|');
+  }
+
   function buildSliderHtml(info, idPrefix, disabled) {
     if (info.kind === 'locked') {
-      return `<div class="prism-locked"><span><b>${esc(info.baseName || '当前模型')}</b> · 固定调度档位</span><span>自动</span></div>`;
+      return `<div class="prism-locked" data-steps-sig="${esc(stepsSig(info))}"><span><b>${esc(info.baseName || '当前模型')}</b> · 固定调度档位</span><span>自动</span></div>`;
     }
     const idx = Math.max(0, info.steps.findIndex(s => s.value === info.current?.value));
     const max = Math.max(1, info.steps.length - 1);
     const pct = info.steps.length > 1 ? Math.round((idx / max) * 100) : 100;
     const cur = info.steps[idx] || info.steps[0];
     const pendingTag = ACP.configPending ? ' · 应用中' : '';
-    return `<div class="prism-slider-wrap" data-tier="${esc(cur.tier)}" data-effort-kind="${esc(info.kind)}">
+    return `<div class="prism-slider-wrap" data-tier="${esc(cur.tier)}" data-effort-kind="${esc(info.kind)}" data-steps-sig="${esc(stepsSig(info))}">
       <div class="prism-slider-head">
         <b>${esc(info.baseName || 'Antigravity')}</b>
         <span class="prism-slider-badge">${esc(formatTierTitle(cur))}${pendingTag}</span>
@@ -280,8 +317,37 @@ const Plugins = (() => {
     </div>`;
   }
 
+  function syncSliderDom(container, info, disabled) {
+    const wrap = container?.querySelector('.prism-slider-wrap');
+    if (!wrap || !info || !info.steps?.length || wrap.dataset.stepsSig !== stepsSig(info)) return false;
+    const idx = Math.max(0, info.steps.findIndex(s => s.value === info.current?.value));
+    const max = Math.max(1, info.steps.length - 1);
+    const pct = info.steps.length > 1 ? Math.round((idx / max) * 100) : 100;
+    const cur = info.steps[idx] || info.steps[0];
+    const pendingTag = ACP.configPending ? ' · 应用中' : '';
+    wrap.dataset.tier = cur.tier;
+    const fill = wrap.querySelector('.prism-track-fill');
+    const thumb = wrap.querySelector('.prism-thumb');
+    const badge = wrap.querySelector('.prism-slider-badge');
+    const desc = wrap.querySelector('.prism-slider-desc');
+    const range = wrap.querySelector('.prism-range');
+    if (fill) fill.style.width = pct + '%';
+    if (thumb) thumb.style.left = thumbLeftCss(pct);
+    if (badge) badge.textContent = formatTierTitle(cur) + pendingTag;
+    if (desc && cur.desc) desc.textContent = cur.desc;
+    if (range) { range.value = String(idx); range.disabled = !!disabled; }
+    wrap.querySelectorAll('.prism-detents i').forEach((d, di) => d.classList.toggle('passed', di <= idx));
+    wrap.querySelectorAll('.prism-ticks button').forEach((b, bi) => {
+      b.setAttribute('aria-pressed', String(bi === idx));
+      b.disabled = !!disabled;
+    });
+    return true;
+  }
+
   function wireSlider(container, info) {
     if (!container || !info || !info.steps.length) return;
+    const trackBox = container.querySelector('.prism-track-box');
+    if (trackBox) trackBox.onpointerdown = e => e.stopPropagation();
     const range = container.querySelector('.prism-range');
     const updateVisual = i => {
       const s = info.steps[i]; if (!s) return;
@@ -296,6 +362,7 @@ const Plugins = (() => {
       if (thumb) thumb.style.left = thumbLeftCss(pct);
       if (badge) badge.textContent = formatTierTitle(s);
       if (desc && s.desc) desc.textContent = s.desc;
+      if (range) range.value = String(i);
       container.querySelectorAll('.prism-detents i').forEach((d, di) => d.classList.toggle('passed', di <= i));
       container.querySelectorAll('.prism-ticks button').forEach((b, bi) => b.setAttribute('aria-pressed', String(bi === i)));
     };
@@ -356,7 +423,9 @@ const Plugins = (() => {
     }
     if (info.mode === 'slider') {
       title.textContent = 'Antigravity 思考强度';
-      body.innerHTML = buildSliderHtml(info, 'sheetEffort', disabled);
+      if (!syncSliderDom(body, info, disabled)) {
+        body.innerHTML = buildSliderHtml(info, 'sheetEffort', disabled);
+      }
       wireSlider(body, info);
       if (foot) foot.textContent = '拖动滑条或点按档位即刻切换';
       return;
@@ -376,7 +445,8 @@ const Plugins = (() => {
       body.onclick = e => {
         const card = e.target.closest('[data-effort-val]');
         if (!card || card.disabled) return;
-        applyStep(info, card.dataset.effortVal);
+        const val = card.dataset.effortVal;
+        if (val !== info.current?.value) applyStep(info, val);
         closePanel();
       };
     }
@@ -418,8 +488,8 @@ const Plugins = (() => {
       if (fill) fill.style.height = '18%';
       if (txt) txt.textContent = '额度';
     } else {
-      btn.dataset.level = 'ok';
-      if (fill) fill.style.height = '76%';
+      btn.dataset.level = 'idle';
+      if (fill) fill.style.height = '36%';
       if (txt) txt.textContent = '额度';
     }
   }
@@ -432,6 +502,13 @@ const Plugins = (() => {
     if (q && !q.data && !q.loading && typeof queryOfficialQuota === 'function') {
       queryOfficialQuota();
     }
+  }
+
+  function formatClock(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 
   function renderQuotaSheet() {
@@ -448,6 +525,11 @@ const Plugins = (() => {
     const body = $('#quotaSheetBody');
     const src = $('#quotaBody');
     body.innerHTML = src && src.innerHTML ? src.innerHTML : '<div class="note">点「刷新额度」查询当前官方账号余量。</div>';
+    const footNote = $('#quotaSheet .quota-sheet-foot .note');
+    if (footNote) {
+      const clock = formatClock(q.data?.fetchedAt);
+      footNote.textContent = q.loading ? '正在查询官方额度…' : clock ? `最近更新于 ${clock}` : '点右侧按钮查询最新官方余量';
+    }
   }
 
   function matchModelQuota(modelName, modelVal) {
@@ -456,16 +538,384 @@ const Plugins = (() => {
     const items = Array.isArray(q?.data?.items) ? q.data.items : [];
     if (!q?.data?.ok || !items.length) return null;
     const hay = (String(modelName || '') + ' ' + String(modelVal || '')).toLowerCase();
+    const hayTokens = new Set(hay.split(/[\s/_()\[\]-]+/).filter(t => t.length >= 2));
+    let best = null;
+    let bestScore = 0;
     for (const it of items) {
-      const label = String(it.label || '').toLowerCase();
+      const label = String(it.label || '').trim().toLowerCase();
       if (!label) continue;
-      const tokens = label.split(/[\s/_()-]+/).filter(t => t.length >= 3);
-      if (hay.includes(label) || (tokens.length && tokens.some(t => hay.includes(t)))) {
-        const rem = Math.max(0, Math.min(100, Number(it.remaining) || 0));
-        return { rem, cls: rem <= 10 ? 'low' : rem <= 30 ? 'warn' : 'ok' };
+      let score = 0;
+      if (hay.includes(label)) {
+        score = 100 + label.length;
+      } else {
+        const tokens = label.split(/[\s/_()\[\]-]+/).filter(t => t.length >= 2);
+        let specHits = 0;
+        let genHits = 0;
+        for (const t of tokens) {
+          const hit = hayTokens.has(t) || (t.length >= 4 && hay.includes(t));
+          if (!hit) continue;
+          if (GENERIC_QUOTA_TOKENS.has(t)) genHits++;
+          else specHits++;
+        }
+        if (specHits >= 1) score = specHits * 20 + genHits * 2;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = it;
       }
     }
-    return null;
+    if (!best) return null;
+    const rem = Math.max(0, Math.min(100, Number(best.remaining) || 0));
+    return { rem, cls: rem <= 10 ? 'low' : rem <= 30 ? 'warn' : 'ok' };
+  }
+
+  /* ===== Session Overview Panel (MIT Original — files, blocks, tools summary) ===== */
+  const FILE_PATH_RE = /(?:^|[\s`"'(（\[])((?:src|tools|docs|app|lib|pkg|cmd|tests?)\/[A-Za-z0-9_.\-\/]+\.[A-Za-z0-9]{1,8}|[A-Za-z0-9_.-]+\.(?:java|js|mjs|ts|tsx|css|html|json|md|py|sh|kt|go|rs|xml|yml|yaml|toml))(?=$|[\s`"')）\].,:;!?])/g;
+  const CODE_BLOCK_RE = /```([A-Za-z0-9_+-]*)\n([\s\S]*?)```/g;
+
+  function collectOverview() {
+    const msgs = Array.isArray(state?.messages) ? state.messages : [];
+    const fileMap = new Map();
+    const blocks = [];
+    const tools = [];
+    let userCount = 0, assistantCount = 0, chars = 0;
+    msgs.forEach((m, idx) => {
+      if (!m) return;
+      const text = typeof m.text === 'string' ? m.text : '';
+      chars += text.length;
+      if (m.tool) {
+        const label = (m.title || m.name || text.split('\n')[0] || '工具调用').trim().slice(0, 64);
+        tools.push({ label, idx, status: m.pending ? '进行中' : '完成' });
+        return;
+      }
+      if (m.role === 'user') userCount++;
+      else if (m.role === 'assistant') assistantCount++;
+      let fm;
+      FILE_PATH_RE.lastIndex = 0;
+      while ((fm = FILE_PATH_RE.exec(text)) !== null) {
+        const fp = fm[1];
+        if (!fp || fp.length > 96 || /^\d+\.\d+$/.test(fp)) continue;
+        if (!fileMap.has(fp)) fileMap.set(fp, { path: fp, idx, count: 1 });
+        else { const cur = fileMap.get(fp); cur.count++; cur.idx = idx; }
+      }
+      let cm;
+      CODE_BLOCK_RE.lastIndex = 0;
+      while ((cm = CODE_BLOCK_RE.exec(text)) !== null) {
+        const lang = (cm[1] || 'text').toLowerCase();
+        const body = cm[2] || '';
+        const lines = body ? body.trimEnd().split('\n').length : 0;
+        const firstLine = (body.trim().split('\n')[0] || '').slice(0, 48);
+        blocks.push({ lang, lines, firstLine, idx });
+      }
+    });
+    return {
+      turns: Math.max(userCount, assistantCount),
+      userCount,
+      assistantCount,
+      chars,
+      files: [...fileMap.values()].slice(0, 24),
+      blocks: blocks.slice(-16).reverse(),
+      tools: tools.slice(-12).reverse(),
+    };
+  }
+
+  function jumpToMessageIndex(idx) {
+    closePanel();
+    const nodes = $$('#feed .msg, .feed .msg');
+    const target = nodes[idx];
+    if (target && typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+
+  function openOverview() {
+    ensureAuxSheets();
+    showPanel('overviewSheet');
+    renderOverviewSheet();
+  }
+
+  function renderOverviewSheet() {
+    if (panel !== 'overviewSheet') return;
+    const body = $('#overviewSheetBody');
+    if (!body) return;
+    const ov = collectOverview();
+    const eng = typeof Picker !== 'undefined' ? Picker.label() : (state?.engine || 'Codex');
+    const mod = typeof Picker !== 'undefined' ? Picker.title('model') : '';
+    const cwd = state?.cwd || '/root';
+    const filesHtml = ov.files.length
+      ? ov.files.map(f => `<button class="ov-item" type="button" data-ov-jump="${f.idx}"><code>${esc(f.path)}</code><small>${f.count > 1 ? f.count + ' 次 · ' : ''}定位</small></button>`).join('')
+      : '<div class="note">当前对话尚未提及或产出文件。</div>';
+    const blocksHtml = ov.blocks.length
+      ? ov.blocks.map(b => `<button class="ov-item" type="button" data-ov-jump="${b.idx}"><code>${esc(b.lang)} · ${esc(b.firstLine || '代码片段')}</code><small>${b.lines} 行</small></button>`).join('')
+      : '<div class="note">当前对话暂无代码块。</div>';
+    const toolsHtml = ov.tools.length
+      ? `<div class="ov-section"><div class="ov-section-head"><b>工具与命令记录</b><span>${ov.tools.length} 条</span></div><div class="ov-list">${ov.tools.map(t =>
+          `<button class="ov-item" type="button" data-ov-jump="${t.idx}"><code>${esc(t.label)}</code><small>${esc(t.status)}</small></button>`
+        ).join('')}</div></div>`
+      : '';
+    body.innerHTML = `
+      <div class="ov-metrics">
+        <div class="ov-metric"><b>${ov.turns}</b><span>对话轮次</span></div>
+        <div class="ov-metric"><b>${ov.files.length}</b><span>涉及文件</span></div>
+        <div class="ov-metric"><b>${ov.blocks.length}</b><span>代码块</span></div>
+      </div>
+      <div class="ov-section">
+        <div class="ov-section-head"><b>当前工作上下文</b><span>${esc(eng)}</span></div>
+        <div class="note">${mod ? '模型：' + esc(mod) + ' · ' : ''}工作区：<code>${esc(cwd)}</code> · 共 ${ov.chars} 字</div>
+        <div class="ov-actions">
+          <button type="button" data-ov-go="git">Git 改动汇总</button>
+          <button type="button" data-ov-go="files">项目文件</button>
+          <button type="button" data-ov-go="export">导出对话</button>
+        </div>
+      </div>
+      <div class="ov-section">
+        <div class="ov-section-head"><b>产出与提及的文件</b><span>${ov.files.length} 项</span></div>
+        <div class="ov-list">${filesHtml}</div>
+      </div>
+      <div class="ov-section">
+        <div class="ov-section-head"><b>代码块清单</b><span>${ov.blocks.length} 项</span></div>
+        <div class="ov-list">${blocksHtml}</div>
+      </div>
+      ${toolsHtml}
+    `;
+    body.onclick = e => {
+      const jump = e.target.closest('[data-ov-jump]');
+      if (jump) return jumpToMessageIndex(Number(jump.dataset.ovJump));
+      const goBtn = e.target.closest('[data-ov-go]');
+      if (goBtn && typeof Workbench !== 'undefined' && typeof Workbench.go === 'function') {
+        Workbench.go(goBtn.dataset.ovGo);
+      }
+    };
+  }
+
+  /* ===== In-App Update Checker (Manual trigger only — zero automatic network calls) ===== */
+  function parseSemver(v) {
+    const m = String(v || '').trim().replace(/^v/i, '').match(/^(\d+)\.(\d+)\.(\d+)/);
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+  }
+
+  function compareSemver(a, b) {
+    const pa = parseSemver(a), pb = parseSemver(b);
+    for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] > pb[i] ? 1 : -1;
+    return 0;
+  }
+
+  function formatBytesMB(bytes) {
+    const n = Number(bytes) || 0;
+    if (!n) return '';
+    return (n / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  function extractSha256(body, filename) {
+    if (!body) return '';
+    const escName = String(filename || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (escName) {
+      const near = new RegExp(escName + '[\\s\\S]{0,160}?([a-f0-9]{64})', 'i').exec(body);
+      if (near) return near[1];
+    }
+    const any = /\b([a-f0-9]{64})\b/i.exec(body);
+    return any ? any[1] : '';
+  }
+
+  function normalizeRelease(raw) {
+    const tag = String(raw?.tag_name || raw?.name || '').trim();
+    const curVer = (typeof appInfo !== 'undefined' && appInfo?.version) ? appInfo.version : '0.0.0';
+    const assets = Array.isArray(raw?.assets) ? raw.assets : [];
+    const apks = assets.filter(a => typeof a?.name === 'string' && a.name.toLowerCase().endsWith('.apk'));
+    const lite = apks.find(a => /lite/i.test(a.name)) || null;
+    const full = apks.find(a => !/lite/i.test(a.name)) || null;
+    const body = String(raw?.body || '').trim();
+    return {
+      tag,
+      name: String(raw?.name || tag).trim(),
+      htmlUrl: String(raw?.html_url || REPO_RELEASES_URL),
+      publishedAt: raw?.published_at ? String(raw.published_at).slice(0, 10) : '',
+      notes: body.slice(0, 900),
+      curVer,
+      hasUpdate: !!tag && compareSemver(tag, curVer) > 0,
+      lite: lite ? {
+        name: lite.name,
+        size: formatBytesMB(lite.size),
+        url: lite.browser_download_url || REPO_RELEASES_URL,
+        sha256: extractSha256(body, lite.name),
+      } : null,
+      full: full ? {
+        name: full.name,
+        size: formatBytesMB(full.size),
+        url: full.browser_download_url || REPO_RELEASES_URL,
+        sha256: extractSha256(body, full.name),
+      } : null,
+    };
+  }
+
+  async function checkUpdates() {
+    if (updateState.checking) return;
+    updateState.checking = true;
+    updateState.error = '';
+    renderUpdateSheet();
+    const fetcher = typeof window.__mossUpdateFetch === 'function' ? window.__mossUpdateFetch : window.fetch;
+    if (typeof fetcher !== 'function') {
+      updateState.checking = false;
+      updateState.error = '当前环境不支持网络请求，请前往 GitHub Releases 手动查看。';
+      renderUpdateSheet();
+      return;
+    }
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : 0;
+    try {
+      const resp = await fetcher(REPO_API, {
+        headers: { Accept: 'application/vnd.github+json' },
+        signal: ctrl ? ctrl.signal : undefined,
+      });
+      if (!resp || !resp.ok) throw new Error('HTTP ' + (resp ? resp.status : 'ERR'));
+      const data = await resp.json();
+      updateState.data = normalizeRelease(data);
+      updateState.checkedAt = Date.now();
+    } catch (err) {
+      updateState.error = err?.name === 'AbortError'
+        ? '检查更新超时，请确认网络连通 GitHub 后重试。'
+        : '暂时无法连接 GitHub Releases，请稍后重试。';
+    } finally {
+      if (timer) clearTimeout(timer);
+      updateState.checking = false;
+      renderSummary();
+      renderUpdateSheet();
+    }
+  }
+
+  function openUpdater() {
+    ensureAuxSheets();
+    showPanel('updateSheet');
+    renderUpdateSheet();
+  }
+
+  function renderUpdateSheet() {
+    if (panel !== 'updateSheet') return;
+    const body = $('#updateSheetBody');
+    const btn = $('#updateCheckNow');
+    const footNote = $('#updateSheetNote');
+    if (!body) return;
+    const curVer = (typeof appInfo !== 'undefined' && appInfo?.version) ? 'v' + appInfo.version : '本地预览';
+    const curVc = (typeof appInfo !== 'undefined' && appInfo?.versionCode) ? ` · vc${appInfo.versionCode}` : '';
+    if (btn) {
+      btn.disabled = updateState.checking;
+      btn.textContent = updateState.checking ? '检查中…' : (updateState.data ? '重新检查' : '立即检查更新');
+    }
+    if (footNote) {
+      const clock = formatClock(updateState.checkedAt);
+      footNote.textContent = clock ? `上次检查 ${clock} · 仅点击时联网` : '仅在点击按钮时请求 GitHub Releases';
+    }
+    let detailHtml = '<div class="note">点击下方「立即检查更新」获取最新正式版与约 4.3 MB 的 Lite 轻量升级包（保留已有 Ubuntu 运行时）。</div>';
+    if (updateState.checking) {
+      detailHtml = '<div class="mstat">正在向 GitHub Releases 查询最新版本…</div>';
+    } else if (updateState.error) {
+      detailHtml = `<div class="quota-err">${esc(updateState.error)}</div>`;
+    } else if (updateState.data) {
+      const d = updateState.data;
+      const assets = [];
+      if (d.lite) {
+        assets.push(`<div class="upd-asset lite"><div class="upd-asset-info"><b>推荐 · ${esc(d.lite.name)}</b><small>${esc(d.lite.size || '约 4.3 MB')} · 老用户秒速覆盖升级</small></div><a class="upd-dl" href="${esc(d.lite.url)}" target="_blank" rel="noopener noreferrer">下载 Lite</a></div>`);
+        if (d.lite.sha256) assets.push(`<div class="upd-sha">Lite SHA-256: ${esc(d.lite.sha256)}</div>`);
+      }
+      if (d.full) {
+        assets.push(`<div class="upd-asset"><div class="upd-asset-info"><b>完整包 · ${esc(d.full.name)}</b><small>${esc(d.full.size || '含 Ubuntu rootfs')} · 首次安装本机编程</small></div><a class="upd-dl" href="${esc(d.full.url)}" target="_blank" rel="noopener noreferrer">下载完整包</a></div>`);
+      }
+      detailHtml = `
+        <div class="upd-row">
+          <b>最新正式版 ${esc(d.tag || d.name)}</b>
+          <span class="upd-badge${d.hasUpdate ? ' new' : ''}">${d.hasUpdate ? '有新版本可升级' : '已是最新版本'}</span>
+        </div>
+        ${d.publishedAt ? `<div class="note">发布日期：${esc(d.publishedAt)}</div>` : ''}
+        ${assets.join('')}
+        ${d.notes ? `<div class="upd-notes">${esc(d.notes)}</div>` : ''}
+      `;
+    }
+    body.innerHTML = `
+      <div class="upd-card">
+        <div class="upd-row"><b>当前安装版本</b><span class="upd-badge">${esc(curVer + curVc)}</span></div>
+        ${detailHtml}
+      </div>
+    `;
+  }
+
+  function ensureAuxSheets() {
+    if (!$('#overviewSheet')) {
+      const ov = document.createElement('section');
+      ov.id = 'overviewSheet';
+      ov.className = 'sheet panel picker moss-aux-sheet';
+      ov.setAttribute('role', 'dialog');
+      ov.setAttribute('aria-modal', 'true');
+      ov.setAttribute('aria-labelledby', 'overviewSheetTitle');
+      ov.hidden = true;
+      ov.innerHTML = `
+        <div class="pick-head">
+          <h2 id="overviewSheetTitle">对话总览</h2>
+          <button class="effort-head-link" id="overviewHeadPlugins" type="button">插件</button>
+          <button class="icon" id="overviewSheetClose" aria-label="关闭对话总览">${icon('close')}</button>
+        </div>
+        <div id="overviewSheetBody" class="moss-aux-body"></div>
+      `;
+      document.body.appendChild(ov);
+      $('#overviewSheetClose').onclick = closePanel;
+      $('#overviewHeadPlugins').onclick = () => open();
+    }
+    if (!$('#updateSheet')) {
+      const up = document.createElement('section');
+      up.id = 'updateSheet';
+      up.className = 'sheet panel picker moss-aux-sheet';
+      up.setAttribute('role', 'dialog');
+      up.setAttribute('aria-modal', 'true');
+      up.setAttribute('aria-labelledby', 'updateSheetTitle');
+      up.hidden = true;
+      up.innerHTML = `
+        <div class="pick-head">
+          <h2 id="updateSheetTitle">检查更新</h2>
+          <button class="icon" id="updateSheetClose" aria-label="关闭检查更新">${icon('close')}</button>
+        </div>
+        <div id="updateSheetBody" class="moss-aux-body"></div>
+        <div class="upd-foot">
+          <span class="note" id="updateSheetNote">仅在点击按钮时请求 GitHub Releases</span>
+          <button class="action" id="updateCheckNow" type="button">立即检查更新</button>
+        </div>
+      `;
+      document.body.appendChild(up);
+      $('#updateSheetClose').onclick = closePanel;
+      $('#updateCheckNow').onclick = checkUpdates;
+    }
+  }
+
+  function injectAuxControls() {
+    const qHead = $('#quotaSheet .pick-head');
+    const qClose = $('#quotaSheetClose');
+    if (qHead && qClose && !$('#quotaHeadPlugins')) {
+      const btn = document.createElement('button');
+      btn.id = 'quotaHeadPlugins';
+      btn.type = 'button';
+      btn.className = 'effort-head-link';
+      btn.textContent = '插件';
+      btn.onclick = () => open();
+      qHead.insertBefore(btn, qClose);
+    }
+    const plRow = $('#btnPlugins');
+    if (plRow && plRow.parentElement) {
+      if (!$('#btnOverview')) {
+        const ovRow = document.createElement('button');
+        ovRow.className = 'row';
+        ovRow.id = 'btnOverview';
+        ovRow.innerHTML = `${icon('grid')}对话总览<span id="overviewSummary"></span>${icon('right')}`;
+        ovRow.onclick = openOverview;
+        plRow.insertAdjacentElement('afterend', ovRow);
+      }
+      if (!$('#btnUpdateCheck')) {
+        const upRow = document.createElement('button');
+        upRow.className = 'row';
+        upRow.id = 'btnUpdateCheck';
+        upRow.innerHTML = `${icon('run')}检查更新<span id="updateCheckSummary">检查新版本</span>${icon('right')}`;
+        upRow.onclick = openUpdater;
+        const anchor = $('#btnOverview') || plRow;
+        anchor.insertAdjacentElement('afterend', upRow);
+      }
+    }
   }
 
   function refreshAll(fromPicker = false) {
@@ -475,10 +925,15 @@ const Plugins = (() => {
     renderEffortPill();
     if (panel === 'quotaSheet') renderQuotaSheet();
     if (panel === 'effortSheet') renderEffortSheet();
+    if (panel === 'overviewSheet') renderOverviewSheet();
+    if (panel === 'updateSheet') renderUpdateSheet();
     if (!fromPicker && typeof Picker !== 'undefined' && panel === 'modelPicker') Picker.refresh();
   }
 
   function bind() {
+    syncToneFromPrefs(document.documentElement?.dataset?.tone || 'forest');
+    injectAuxControls();
+    ensureAuxSheets();
     const qPill = $('#btnQuotaPill');
     if (qPill) qPill.onclick = openQuotaSheet;
     const qClose = $('#quotaSheetClose');
@@ -497,7 +952,10 @@ const Plugins = (() => {
   return {
     CATALOG, isEnabled, setEnabled, syncToneFromPrefs, countEnabled,
     open, renderCatalogHtml, groupAntigravityModels, resolveEffort,
-    buildSliderHtml, wireSlider, renderEffortPill, openEffortSheet, renderEffortSheet,
-    renderQuotaPill, openQuotaSheet, renderQuotaSheet, matchModelQuota, refreshAll, bind,
+    buildSliderHtml, syncSliderDom, wireSlider, renderEffortPill, openEffortSheet, renderEffortSheet,
+    renderQuotaPill, openQuotaSheet, renderQuotaSheet, matchModelQuota,
+    collectOverview, openOverview, renderOverviewSheet,
+    compareSemver, checkUpdates, openUpdater, renderUpdateSheet,
+    refreshAll, bind,
   };
 })();

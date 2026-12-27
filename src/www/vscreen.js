@@ -24,6 +24,7 @@ const VScreen = (() => {
   let desiredOrientation = 'portrait';
   let activeTab = 'channel'; // 'channel' | 'apps' | 'safety'
   let autoRefresh = false, autoTimer = 0;
+  let adbExpanded = null; // null = auto (collapse when root/shizuku active)
   let apps = [{ pkg: 'com.codexmobile.terminalapp', label: 'MossTerm 本应用' }];
   let dragStart = null, lastPointerAction = 0;
 
@@ -111,6 +112,7 @@ const VScreen = (() => {
 
   function setPrivilege(mode) {
     st.privilege.preferred = mode;
+    if (mode === 'adb') adbExpanded = true;
     if (has('vscreenSetPrivilege')) {
       try {
         const r = json(Codex.vscreenSetPrivilege(mode));
@@ -346,6 +348,30 @@ const VScreen = (() => {
     return raw;
   }
 
+  function syncAdbBoxCollapse(p) {
+    const box = $('#vscreenPanel .vs-adb-box');
+    if (!box) return;
+    let toggle = box.querySelector('.vs-adb-toggle');
+    if (!toggle) {
+      const head = box.querySelector('.vs-row');
+      if (head) {
+        toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'vs-adb-toggle';
+        toggle.onclick = () => {
+          const curCollapsed = box.dataset.collapsed === 'true';
+          adbExpanded = curCollapsed;
+          render();
+        };
+        head.appendChild(toggle);
+      }
+    }
+    const autoCollapse = (p.active === 'root' || p.active === 'shizuku') && p.preferred !== 'adb';
+    const collapsed = adbExpanded === null ? autoCollapse : !adbExpanded;
+    box.dataset.collapsed = String(collapsed);
+    if (toggle) toggle.textContent = collapsed ? '展开' : '收起';
+  }
+
   function render() {
     if (!$('#vscreenPanel')) return;
     renderSummary();
@@ -388,6 +414,7 @@ const VScreen = (() => {
       `<span class="vs-pill${p.shizuku ? ' ok' : ''}">Shizuku ${p.shizuku ? '可用' : '未授权'}</span>` +
       `<span class="vs-pill${p.adb ? ' ok' : ''}">无线 ADB ${p.adb ? (p.adbTarget ? '已连 ' + esc(p.adbTarget) : '可用') : '未连'}</span>` +
       `<span class="vs-pill">当前：${esc(p.active || 'none')}</span>`;
+    syncAdbBoxCollapse(p);
 
     $('#vsStart').disabled = !st.enabled || running;
     $('#vsStop').disabled = !running;
@@ -411,8 +438,14 @@ const VScreen = (() => {
     }
 
     const stage = $('#vsStage');
-    if (frameDataUrl) stage.innerHTML = `<img src="${frameDataUrl}" alt="虚拟屏画面">`;
-    else stage.innerHTML = `<div class="vs-stage-empty"><b>${running ? '等待首帧画面…' : '独立后台虚拟手机'}</b>${esc(frameNote || (running ? '点「刷新」捕获实时画面，直接点击或滑动即可操控' : '在下方授权并选择 Root / Shizuku / 无线 ADB 后点击「启动」，AI 即可在后台独立运行应用'))}</div>`;
+    if (frameDataUrl) {
+      stage.innerHTML = `<img src="${frameDataUrl}" alt="虚拟屏画面">`;
+    } else {
+      const quickCta = !running && !st.enabled
+        ? '<button type="button" class="vs-empty-cta" data-vs-quick-enable="1">立即授权启用</button>'
+        : '';
+      stage.innerHTML = `<div class="vs-stage-empty"><b>${running ? '等待首帧画面…' : '独立后台虚拟手机'}</b>${esc(frameNote || (running ? '点「刷新」捕获实时画面，直接点击或滑动即可操控' : st.enabled ? '已授权就绪，点下方「启动」即可开启独立后台屏幕' : '授权后选择 Root / Shizuku / 无线 ADB 启动，AI 在后台独立运行应用'))}${quickCta}</div>`;
+    }
 
     const chips = $('#vsAppChips');
     if (chips) {
@@ -428,10 +461,28 @@ const VScreen = (() => {
     audit.innerHTML = logs.length ? logs.slice(0, 20).map(l => `<div>${esc(formatAuditEntry(l))}</div>`).join('') : '<div>暂无操作记录</div>';
   }
 
+  /** Map pointer coordinates against the actual object-fit:contain rendered frame rect. */
   function stageCoords(stage, clientX, clientY) {
     const rect = stage.getBoundingClientRect();
-    const rx = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
-    const ry = Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)));
+    let left = rect.left, top = rect.top, w = Math.max(1, rect.width), h = Math.max(1, rect.height);
+    const img = stage.querySelector('img');
+    const nw = img?.naturalWidth || st.width || 0;
+    const nh = img?.naturalHeight || st.height || 0;
+    if (img && nw > 0 && nh > 0 && w > 0 && h > 0) {
+      const boxRatio = w / h;
+      const imgRatio = nw / nh;
+      if (imgRatio > boxRatio) {
+        const drawH = w / imgRatio;
+        top += (h - drawH) / 2;
+        h = drawH;
+      } else {
+        const drawW = h * imgRatio;
+        left += (w - drawW) / 2;
+        w = drawW;
+      }
+    }
+    const rx = Math.max(0, Math.min(1, (clientX - left) / Math.max(1, w)));
+    const ry = Math.max(0, Math.min(1, (clientY - top) / Math.max(1, h)));
     return [Math.round(rx * (st.width || 720)), Math.round(ry * (st.height || 1280))];
   }
 
@@ -454,6 +505,10 @@ const VScreen = (() => {
     if (tr) tr.onchange = () => { tryTrusted = !!tr.checked; };
     $('#vsAdbPair').onclick = adbPair;
     $('#vsAdbConnect').onclick = adbConnect;
+    const adbHost = $('#vsAdbHost');
+    if (adbHost) adbHost.onkeydown = e => { if (e.key === 'Enter') adbConnect(); };
+    const adbCode = $('#vsAdbCode');
+    if (adbCode) adbCode.onkeydown = e => { if (e.key === 'Enter') adbPair(); };
     $('#vsStart').onclick = start;
     $('#vsStop').onclick = stop;
     $('#vsRefresh').onclick = capture;
@@ -476,13 +531,17 @@ const VScreen = (() => {
 
     const stage = $('#vsStage');
     stage.onpointerdown = e => {
+      if (e.target.closest('[data-vs-quick-enable]')) return;
       if (st.state !== 'RUNNING') return;
-      dragStart = { cx: e.clientX, cy: e.clientY, pt: stageCoords(stage, e.clientX, e.clientY) };
+      try { stage.setPointerCapture?.(e.pointerId); } catch (_) {}
+      dragStart = { id: e.pointerId, cx: e.clientX, cy: e.clientY, pt: stageCoords(stage, e.clientX, e.clientY) };
     };
+    stage.onpointercancel = () => { dragStart = null; };
     stage.onpointerup = e => {
       if (st.state !== 'RUNNING' || !dragStart) return;
       const startPt = dragStart;
       dragStart = null;
+      try { if (stage.hasPointerCapture?.(startPt.id)) stage.releasePointerCapture(startPt.id); } catch (_) {}
       lastPointerAction = Date.now();
       const dx = e.clientX - startPt.cx, dy = e.clientY - startPt.cy;
       showRipple(stage, e.clientX, e.clientY);
@@ -494,6 +553,11 @@ const VScreen = (() => {
       }
     };
     stage.onclick = e => {
+      if (e.target.closest('[data-vs-quick-enable]')) {
+        setEnabled(true);
+        toast('已授权虚拟屏，点下方「启动」即可运行');
+        return;
+      }
       if (st.state !== 'RUNNING' || Date.now() - lastPointerAction < 350) return;
       const [x, y] = stageCoords(stage, e.clientX, e.clientY);
       showRipple(stage, e.clientX, e.clientY);
@@ -505,5 +569,5 @@ const VScreen = (() => {
     renderSummary();
   }
 
-  return { open, bind, accept, renderSummary, setTab };
+  return { open, bind, accept, renderSummary, setTab, emergencyStop, state: () => st };
 })();

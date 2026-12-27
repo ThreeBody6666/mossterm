@@ -1,5 +1,5 @@
 /* MossTerm Virtual Screen Console — Device-first modern UI (GPU-light, 320px-safe). */
-.vs-panel { inset:0; width:min(100%,860px); margin:auto; padding:6px 12px 10px; gap:8px; background:var(--paper) }
+.vs-panel { inset:0; width:min(100%,860px); margin:auto; padding:6px 12px calc(10px + var(--edge-bottom)); gap:8px; background:var(--paper) }
 .vs-head { display:flex; align-items:center; gap:5px; flex:none; padding-bottom:6px; border-bottom:1px solid var(--line) }
 .vs-head h2 { flex:1; font-size:17px; font-weight:680; letter-spacing:-.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .vs-head .icon { width:38px; height:38px }
@@ -16,7 +16,7 @@
 }
 .vs-orient[aria-pressed=true] { background:var(--wash); color:var(--green) }
 .vs-estop {
-  flex:none; min-height:34px; padding:0 11px; border-radius:10px;
+  flex:none; min-height:34px; padding:0 12px; border-radius:10px; margin-left:4px;
   font-size:12px; font-weight:660; background:var(--bad); color:#fff;
 }
 
@@ -39,7 +39,7 @@
 .vs-telemetry .vs-budget { margin-left:auto; font-variant-numeric:tabular-nums; font-size:11.5px }
 .vs-mode-line { width:100%; font-size:11.5px; color:var(--hint); line-height:1.4 }
 
-/* Hero Virtual Phone Device Bezel */
+/* Hero Virtual Phone Device Bezel (GPU-light shadow) */
 .vs-hero {
   display:flex; flex-direction:column; align-items:center; gap:10px;
   padding:12px 10px 10px; border-radius:20px;
@@ -51,7 +51,7 @@
   padding:7px; border-radius:26px;
   background:linear-gradient(160deg,#1a2320,#0b110f);
   border:1.5px solid color-mix(in srgb,var(--line) 70%,#496259 30%);
-  box-shadow:0 8px 22px var(--shadow);
+  box-shadow:0 4px 12px var(--shadow);
   display:flex; flex-direction:column;
   transition:width 200ms var(--ease-out);
 }
@@ -74,6 +74,10 @@
 .vs-stage img { width:100%; height:100%; object-fit:contain; display:block; user-select:none; -webkit-user-drag:none }
 .vs-stage-empty { padding:18px 14px; text-align:center; color:#9db7ad; font-size:12px; line-height:1.6 }
 .vs-stage-empty b { display:block; color:#d8efe5; font-size:13.5px; margin-bottom:5px; font-weight:630 }
+.vs-empty-cta {
+  margin-top:10px; min-height:34px; padding:0 14px; border-radius:99px;
+  font-size:12px; font-weight:640; background:var(--accent); color:var(--on-accent);
+}
 .vs-ripple {
   position:absolute; width:28px; height:28px; border-radius:50%;
   border:2px solid var(--green); background:color-mix(in srgb,var(--green) 24%,transparent);
@@ -84,16 +88,17 @@
   to { transform:translate(-50%,-50%) scale(1.7); opacity:0 }
 }
 
-/* Floating Device Action Capsule */
+/* Balanced 4-Column Device Action Deck (Row 1: Lifecycle & Feed, Row 2: Nav & Hive) */
 .vs-controls {
-  display:flex; gap:5px; flex-wrap:wrap; justify-content:center;
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px;
   width:100%; padding:5px; border-radius:14px; background:var(--muted);
 }
 .vs-controls button {
-  flex:1 0 auto; min-width:56px; min-height:34px; padding:0 10px;
-  border-radius:10px; font-size:12px; font-weight:600;
+  min-width:0; min-height:34px; padding:0 6px;
+  border-radius:10px; font-size:12px; font-weight:600; white-space:nowrap;
   background:var(--surface); color:var(--body); border:1px solid var(--line);
 }
+#vsToHive { grid-column:span 2 }
 .vs-controls button.primary { background:var(--accent); color:var(--on-accent); border-color:transparent }
 .vs-controls button[aria-pressed=true] { background:var(--wash); color:var(--green); border-color:transparent }
 .vs-controls button:disabled { opacity:.42 }
@@ -136,11 +141,16 @@
 .vs-pill { padding:3px 9px; border-radius:99px; background:var(--muted); color:var(--hint) }
 .vs-pill.ok { background:var(--wash); color:var(--green); font-weight:620 }
 
-/* Wireless ADB Pair Box */
+/* Wireless ADB Pair Box (auto-collapsible when Root/Shizuku active) */
 .vs-adb-box {
   display:flex; flex-direction:column; gap:7px;
   padding:10px; border-radius:12px; background:var(--muted); border:1px solid var(--line);
 }
+.vs-adb-toggle {
+  min-height:26px; padding:0 8px; border-radius:8px;
+  font-size:11.5px; font-weight:600; color:var(--green); background:var(--wash);
+}
+.vs-adb-box[data-collapsed=true] > :not(.vs-row) { display:none }
 .vs-adb-grid { display:grid; grid-template-columns:1.25fr .85fr; gap:6px }
 .vs-adb-box input {
   min-height:36px; padding:0 10px; border-radius:10px;
@@ -181,10 +191,11 @@
 .vs-audit div { padding:4px 7px; border-radius:8px; background:var(--muted); overflow-wrap:anywhere }
 
 @media(max-width:359px) {
-  .vs-panel { padding:4px 8px 8px }
+  .vs-panel { padding:4px 8px calc(8px + var(--edge-bottom)) }
   .vs-head h2 { font-size:15.5px }
   .vs-orient { padding:0 7px; font-size:11px }
-  .vs-estop { padding:0 8px; font-size:11.5px }
+  .vs-estop { padding:0 9px; font-size:11.5px }
+  .vs-controls button { font-size:11.5px; padding:0 4px }
   .vs-adb-grid { grid-template-columns:1fr }
 }
 @media(min-width:760px) {

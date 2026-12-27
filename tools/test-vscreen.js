@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Offline Playwright test for MossTerm Virtual Screen Control Panel (Phase 3). */
+/** Offline Playwright test for MossTerm Virtual Screen Control Panel (Phase 3 + v0.9.3 polish). */
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -80,13 +80,15 @@ async function main() {
     const tap = s => page.locator(s).first().tap();
     const frame = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
 
-    // 1. Open Virtual Screen Panel from Settings; verify disabled by default
+    // 1. Open Virtual Screen Panel from Settings; verify disabled by default + quick-enable CTA + auto-collapsed ADB when Shizuku active
     await tap('#btnState');
     await tap('#btnVscreen');
     await page.waitForSelector('#vscreenPanel:not([hidden])');
     check(await page.evaluate(() => document.querySelector('#vsStart').disabled &&
-      document.querySelector('#vsEnable').getAttribute('aria-pressed') === 'false'),
-      '虚拟屏默认未授权禁用，启动按钮不可点');
+      document.querySelector('#vsEnable').getAttribute('aria-pressed') === 'false' &&
+      !!document.querySelector('[data-vs-quick-enable]') &&
+      document.querySelector('#vscreenPanel .vs-adb-box').dataset.collapsed === 'true'),
+      '虚拟屏默认未授权禁用、展示一键授权引导，且 Shizuku 就绪时自动折叠无线 ADB 表单');
 
     // 2. Probe 3-tier privilege & switch tier
     await tap('#vsProbe');
@@ -95,8 +97,8 @@ async function main() {
       vsLab.privilege.preferred === 'shizuku'),
       '支持三档权限探测与手动切换通道');
 
-    // 3. Authorize & start VirtualDisplay, verify frame capture renders image
-    await tap('#vsEnable');
+    // 3. Authorize via empty-stage CTA & start VirtualDisplay, verify frame capture renders image
+    await tap('[data-vs-quick-enable]');
     await tap('#vsStart');
     await page.waitForSelector('#vsStage img');
     check(await page.evaluate(() => document.querySelector('#vsStatus').dataset.state === 'RUNNING' &&

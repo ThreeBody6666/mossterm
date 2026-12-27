@@ -1,5 +1,9 @@
-/* MossTerm Plugin Center, Obsidian Prism Optical Theme, Quota Vial & Effort Slider.
+/* MossTerm Plugin Center, Obsidian Prism Optical Theme, Quota Vial, Effort Slider,
+ * Session Overview & In-App Update Checker.
  * 100% original MIT CSS — GPU-light (no backdrop-filter blur jank on Android WebView). */
+
+/* Keep #toast off a permanent compositor layer on Android WebView */
+#toast { will-change:auto }
 
 /* ===== 1. Obsidian Prism Optical Theme (Light Crystal & Dark Obsidian) ===== */
 :root[data-tone=prism] {
@@ -14,24 +18,30 @@
   --paper:#090b12; --surface:#111524; --muted:#181e33; --line:#272f4d;
   --ink:#f3f5ff; --body:#cfd6f4; --hint:#959fc4; --faint:#7a84ab;
   --accent:#8f7dff; --green:#7de2ff; --wash:#1e2242; --on-accent:#0a0d18;
-  --bad:#ff9ea8; --warn:#371f2d; --shadow:rgba(4,6,16,.48);
+  --bad:#ff9ea8; --warn:#371f2d; --shadow:rgba(4,6,16,.44);
   --prism-grad:linear-gradient(135deg,#6366f1 0%,#38bdf8 52%,#c084fc 100%);
   --prism-rim:rgba(125,226,255,.32);
 }
 :root[data-tone=prism] .mark { background:var(--prism-grad); color:#ffffff }
-:root[data-tone=prism] .composer { border-color:var(--line); box-shadow:0 2px 12px var(--shadow), inset 0 1px 0 var(--prism-rim) }
-:root[data-tone=prism] .composer:focus-within { border-color:var(--accent); box-shadow:0 3px 16px var(--shadow), 0 0 0 1px var(--prism-rim) }
+:root[data-tone=prism] .composer { border-color:var(--line); box-shadow:0 2px 10px var(--shadow), inset 0 1px 0 var(--prism-rim) }
+:root[data-tone=prism] .composer:focus-within { border-color:var(--accent); box-shadow:0 2px 12px var(--shadow), 0 0 0 1px var(--prism-rim) }
 :root[data-tone=prism] .picker,
 :root[data-tone=prism] .sheet { border-top-color:var(--prism-rim) }
 :root[data-tone=prism] .send:not(:disabled) { background:var(--prism-grad); color:#ffffff }
 :root[data-tone=prism] .code { background:#0c1020; border-color:#232b4a }
 :root[data-tone=prism] .code .bar { border-bottom-color:#232b4a; color:#b8c7ff }
+:root[data-tone=prism] .quota-pill,
+:root[data-tone=prism] .effort-btn { border-color:var(--prism-rim) }
+:root[data-tone=prism] .effort-card[aria-pressed=true] { box-shadow:inset 3px 0 0 var(--accent) }
+:root[data-tone=prism] .prism-slider-wrap { border-color:var(--prism-rim) }
+:root[data-tone=prism] .plugin-switch[aria-pressed=true] { background:var(--prism-grad); color:#ffffff }
+:root[data-tone=prism] .vs-tabs button[aria-selected=true] { border:1px solid var(--prism-rim) }
 .tones [data-tone=prism] i { background:linear-gradient(135deg,#6366f1,#38bdf8,#c084fc) }
 
 /* ===== 2. Top-Bar Quota Vial Pill & Quick Sheet ===== */
 .quota-pill {
-  display:flex; align-items:center; gap:5px; flex:none;
-  height:28px; padding:0 8px 0 6px; border-radius:99px;
+  display:flex; align-items:center; justify-content:center; gap:5px; flex:none;
+  height:30px; min-width:34px; padding:0 8px 0 6px; border-radius:99px;
   background:var(--muted); border:1px solid var(--line);
   font-size:11.5px; font-weight:620; color:var(--body);
   font-variant-numeric:tabular-nums; margin-right:2px;
@@ -44,16 +54,17 @@
 .quota-vial-fill {
   position:absolute; left:0; right:0; bottom:0; height:100%;
   background:var(--green); border-radius:3px;
-  transition:height 260ms var(--ease-out), background-color 200ms ease-out;
+  transition:height 260ms var(--ease-out), background-color 200ms ease-out, opacity 180ms ease-out;
 }
+.quota-pill[data-level=idle] .quota-vial-fill { background:var(--hint); opacity:.42 }
 .quota-pill[data-level=warn] .quota-vial-fill { background:#d7983c }
 .quota-pill[data-level=low] .quota-vial-fill { background:var(--bad) }
 .quota-pill[data-level=low] { color:var(--bad); border-color:color-mix(in srgb,var(--bad) 35%,var(--line)) }
 .quota-pill[data-loading=true] .quota-vial-fill { opacity:.55; animation:pulse-dot 1.2s ease-in-out infinite }
-@media(max-width:360px) { .quota-pill { padding:0 7px 0 6px; font-size:11px; height:30px } }
-@media(max-width:345px) { #quotaPillText { display:none } .quota-pill { padding:0 6px; gap:0 } }
+@media(max-width:360px) { .quota-pill { padding:0 7px 0 6px; font-size:11px; height:28px } }
+@media(max-width:345px) { #quotaPillText { display:none } .quota-pill { min-width:32px; padding:0 6px; gap:0 } }
 
-.quota-sheet { padding:14px 18px 18px }
+.quota-sheet { height:auto; padding:14px 18px calc(18px + var(--edge-bottom)) }
 .quota-sheet .pick-head { margin-bottom:10px }
 .quota-sheet-plan {
   font-size:11.5px; font-weight:600; padding:2px 8px; border-radius:99px;
@@ -91,7 +102,7 @@
   display:flex; align-items:center; gap:5px; flex:none;
   height:32px; padding:0 9px; border-radius:99px;
   background:var(--muted); border:1px solid var(--line); color:var(--body);
-  font-size:12px; font-weight:610; white-space:nowrap; max-width:92px;
+  font-size:12px; font-weight:610; white-space:nowrap; max-width:108px;
 }
 .effort-btn:active { background:var(--wash) }
 .effort-btn .effort-dot {
@@ -107,10 +118,10 @@
 .effort-btn[data-tier=ultra] .effort-dot { background:#6366f1 }
 .effort-btn[data-tier=persistent] .effort-dot { background:#ec4899 }
 .effort-btn span { overflow:hidden; text-overflow:ellipsis }
-@media(max-width:360px) { .effort-btn { padding:0 7px; font-size:11.5px; max-width:72px } }
+@media(max-width:360px) { .effort-btn { padding:0 7px; font-size:11.5px; max-width:78px } }
 
 /* Compact Codex official-style Effort Sheet */
-.effort-sheet { height:auto; padding:12px 16px 14px }
+.effort-sheet { height:auto; padding:12px 16px calc(14px + var(--edge-bottom)) }
 .effort-sheet .pick-head { margin-bottom:8px }
 .effort-head-link {
   flex:none; height:30px; padding:0 10px; border-radius:99px;
@@ -142,7 +153,10 @@
 .effort-card[data-tier=persistent] .ec-dot { background:#ec4899 }
 .effort-card .ec-text { flex:1; min-width:0 }
 .effort-card b { display:block; font-size:14px; font-weight:620; line-height:1.3 }
-.effort-card small { display:block; font-size:11.5px; color:var(--hint); margin-top:1px; line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.effort-card small {
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  overflow:hidden; font-size:11.5px; color:var(--hint); margin-top:2px; line-height:1.35;
+}
 .effort-card[aria-pressed=true] small { color:var(--green) }
 
 /* Antigravity Prism Detent Effort Slider (Plugin) */
@@ -151,7 +165,7 @@
   --tier-color:#22c55e;
   background:var(--surface); border:1px solid var(--line);
   border-radius:16px; padding:12px 13px 11px;
-  display:flex; flex-direction:column; gap:9px;
+  display:flex; flex-direction:column; gap:8px;
 }
 :root[data-theme=dark] .prism-slider-wrap {
   background:linear-gradient(180deg,color-mix(in srgb,var(--surface) 88%,var(--tier-color) 12%),var(--surface));
@@ -174,7 +188,10 @@
   background:color-mix(in srgb,var(--tier-color) 16%,var(--surface));
   color:var(--tier-color);
 }
-.prism-track-box { position:relative; height:28px; display:flex; align-items:center; padding:0 10px }
+.prism-track-box {
+  position:relative; height:36px; display:flex; align-items:center;
+  padding:0 10px; touch-action:pan-x;
+}
 .prism-track {
   position:relative; width:100%; height:6px; border-radius:99px;
   background:var(--muted); overflow:hidden;
@@ -184,8 +201,9 @@
   background:linear-gradient(90deg,#38bdf8,var(--tier-color));
   transition:width 140ms var(--ease-out);
 }
+/* 6px dots centered at 10px..calc(100%-10px) match thumbLeftCss(pct) exactly */
 .prism-detents {
-  position:absolute; left:10px; right:10px; top:50%; transform:translateY(-50%);
+  position:absolute; left:7px; right:7px; top:50%; transform:translateY(-50%);
   display:flex; justify-content:space-between; pointer-events:none;
 }
 .prism-detents i {
@@ -195,12 +213,12 @@
 .prism-detents i.passed { background:var(--tier-color) }
 .prism-range {
   position:absolute; inset:0; width:100%; height:100%; margin:0;
-  opacity:0; cursor:pointer; z-index:2;
+  opacity:0; cursor:pointer; z-index:2; touch-action:pan-x;
 }
 .prism-thumb {
   position:absolute; top:50%; width:18px; height:18px; border-radius:50%;
   background:var(--surface); border:3px solid var(--tier-color);
-  box-shadow:0 1px 6px var(--shadow);
+  box-shadow:0 1px 5px var(--shadow);
   transform:translate(-50%,-50%); pointer-events:none; z-index:1;
   transition:left 140ms var(--ease-out), border-color 140ms ease-out;
 }
@@ -208,8 +226,9 @@
   display:flex; gap:3px; padding:3px; border-radius:11px; background:var(--muted);
 }
 .prism-ticks button {
-  flex:1; min-height:30px; padding:2px 4px; border-radius:8px;
+  flex:1; min-width:0; min-height:30px; padding:2px 3px; border-radius:8px;
   font-size:12px; font-weight:560; color:var(--hint); text-align:center;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
 }
 .prism-ticks button[aria-pressed=true] {
   color:var(--tier-color); background:var(--surface); font-weight:680;
@@ -245,3 +264,80 @@
   margin-top:2px;
 }
 .plugin-switch[aria-pressed=true] { background:var(--accent); color:var(--on-accent) }
+
+/* ===== 5. Session Overview & In-App Update Sheets (MIT Original) ===== */
+.moss-aux-sheet { height:auto; padding:14px 16px calc(16px + var(--edge-bottom)) }
+.moss-aux-sheet .pick-head { margin-bottom:10px }
+.moss-aux-body {
+  display:flex; flex-direction:column; gap:10px;
+  max-height:min(62vh,480px); overflow:auto; overscroll-behavior:contain;
+  font-size:13px; color:var(--body);
+}
+.ov-metrics { display:grid; grid-template-columns:repeat(3,1fr); gap:6px }
+.ov-metric {
+  padding:9px 10px; border-radius:13px; background:var(--surface); border:1px solid var(--line);
+  display:flex; flex-direction:column; gap:2px;
+}
+.ov-metric b { font-size:16px; font-weight:680; color:var(--ink); font-variant-numeric:tabular-nums }
+.ov-metric span { font-size:11px; color:var(--hint) }
+.ov-section {
+  background:var(--surface); border:1px solid var(--line); border-radius:14px;
+  padding:10px 12px; display:flex; flex-direction:column; gap:7px;
+}
+.ov-section-head { display:flex; align-items:center; justify-content:space-between; gap:8px }
+.ov-section-head b { font-size:13px; font-weight:650; color:var(--ink) }
+.ov-section-head span { font-size:11.5px; color:var(--hint); font-variant-numeric:tabular-nums }
+.ov-list { display:flex; flex-direction:column; gap:5px }
+.ov-item {
+  display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%;
+  padding:7px 9px; border-radius:10px; background:var(--muted); text-align:left;
+  font-size:12px; color:var(--body);
+}
+.ov-item:active { background:var(--wash); color:var(--green) }
+.ov-item code {
+  font-family:var(--mono); font-size:11.5px; overflow:hidden; text-overflow:ellipsis;
+  white-space:nowrap; flex:1; min-width:0;
+}
+.ov-item small { flex:none; font-size:11px; color:var(--hint) }
+.ov-actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:2px }
+.ov-actions button {
+  flex:1 0 auto; min-height:34px; padding:0 11px; border-radius:10px;
+  font-size:12px; font-weight:620; background:var(--wash); color:var(--green);
+}
+
+.upd-card {
+  background:var(--surface); border:1px solid var(--line); border-radius:14px;
+  padding:11px 13px; display:flex; flex-direction:column; gap:8px;
+}
+.upd-row { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
+.upd-badge {
+  font-size:11px; font-weight:640; padding:2px 8px; border-radius:99px;
+  background:var(--wash); color:var(--green);
+}
+.upd-badge.new { background:var(--accent); color:var(--on-accent) }
+.upd-notes {
+  font-size:12px; line-height:1.5; color:var(--hint); white-space:pre-wrap;
+  max-height:120px; overflow:auto; padding:8px 9px; border-radius:10px; background:var(--muted);
+}
+.upd-asset {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding:8px 10px; border-radius:11px; background:var(--muted); border:1px solid var(--line);
+}
+.upd-asset.lite { border-color:var(--accent); background:var(--wash) }
+.upd-asset-info { flex:1; min-width:0 }
+.upd-asset-info b { display:block; font-size:12.5px; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.upd-asset-info small { display:block; font-size:11px; color:var(--hint); margin-top:1px }
+.upd-dl {
+  flex:none; min-height:32px; padding:0 11px; border-radius:9px;
+  font-size:12px; font-weight:640; background:var(--accent); color:var(--on-accent);
+  text-decoration:none; display:inline-flex; align-items:center;
+}
+.upd-sha {
+  font:11px/1.45 var(--mono); color:var(--hint); word-break:break-all;
+  padding:6px 8px; border-radius:9px; background:var(--muted);
+}
+.upd-foot {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  margin-top:10px; padding-top:10px; border-top:1px solid var(--line);
+}
+.upd-foot .note { font-size:11.5px; flex:1; min-width:0 }

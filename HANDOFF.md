@@ -1,6 +1,6 @@
-# MossTerm 交接状态（给 Gemini 网页端 / GitHub MCP）
+# MossTerm 交接状态（给 Gemini 网页端 / GitHub MCP / 本机开发）
 
-> 更新时间：2026-12-27  
+> 更新时间：2026-12-27（已同步 Gemini GitHub MCP 精修 + 第一梯队 2 项新功能）  
 > 仓库：`https://github.com/ThreeBody6666/mossterm`（分支：`main`）  
 > 协议：MIT（核心原创，详见 `LICENSE` 与 `NOTICE`）  
 > 最近已发布 Release：**[`v0.9.2`](https://github.com/ThreeBody6666/mossterm/releases/tag/v0.9.2)**（`versionCode 106`，1,620 项断言全通，已含 4.30 MB Lite 升级包）
@@ -9,54 +9,51 @@
 
 ## 1. 目前做到哪一步了？
 
-当前 `main` 上包含 **v0.9.2 正式版源码 + 一批已改完并跑过前端测试、但尚未打包发布 v0.9.3 的 UI 热修改动**（commit 标题为 `wip: v0.9.3 UI polish from real-device screen recordings`）。
+当前 `main` 上包含 **v0.9.2 正式版源码 + 两批 v0.9.3 改动（均已推送至 `main`，尚未在本机跑全量测试与打包发布 `v0.9.3`）**：
 
-### 已在真机录屏后完成修改的 5 个文件（`src/www/`）
-用户在手机上录了两段视频反馈 v0.9.2 的 UI 瑕疵，已定位并修复：
-1. **[`src/www/app.css`](src/www/app.css)**：将 `#toast` 从底部（`bottom: calc(96px + var(--edge-bottom))`，挡住滑条和按钮）改为**顶部胶囊提示**（`top: calc(var(--edge-top) + 52px)`，圆角 `99px`、带轻阴影）。
-2. **[`src/www/app.js`](src/www/app.js)**：在 `effortSheet`（思考强度弹层）打开期间抑制重复弹出 `已更新会话设置` toast。
-3. **[`src/www/index.html`](src/www/index.html)**：`#effortSheet` 标题栏新增右上角轻量 `插件` 快捷按钮（`#effortHeadPlugins`），底部脚注文案区改为 `.effort-sheet-foot`。
-4. **[`src/www/plugins.css`](src/www/plugins.css)**：
-   - 顶栏 `#btnQuotaPill` 与输入框 `#btnEffort` 改为更紧凑的胶囊（`height: 28px/32px`）。
-   - 窄屏（`<=520px`）就绪态下隐藏 `#engineStatus` 文字（保留绿点和无障碍文本），给模型名和推理强度胶囊留足空间，防止 `GPT-5.3...` 被过度截断。
-   - **Codex 推理强度弹层**改为紧凑的 **grouped list 单行卡片**（`effort-list`，细分隔线、更干净，不再撑满全屏）。
-   - **Antigravity 思考强度滑条**重构：轨道增加 **detent 刻度圆点**（`.prism-detents`）、滑块与圆点精确对齐（`calc(10px + (100% - 20px) * pct / 100)`）、分段式 tick 胶囊栏、补充 `xhigh` / `ultra` / `persistent` 色温。
-5. **[`src/www/plugins.js`](src/www/plugins.js)**：
-   - 补齐 `ultra` / `persistent` 档位定义（`TIER_ORDER`、`TIER_META`）。
-   - 新增 `formatTierTitle()`（避免出现 `Ultra · ultra`、`Persistent · persistent` 重复）与 `friendlyDesc()`（纯英文说明优先展示简洁中文）。
-   - 新增 `optimisticVal` 乐观更新：拖动滑条或点按档位时即时更新轨道/圆点/角标（带 `应用中` 状态），不再等异步回包造成视觉回弹闪烁。
+### 第一批（commit `eb92fb3`，本机真机录屏热修，已过 5 组本地 Playwright 测试）
+1. `src/www/app.css`：`#toast` 从底部移至顶部胶囊，避免遮挡滑条和按钮。
+2. `src/www/app.js`：`#effortSheet` 打开期间抑制重复弹出 `已更新会话设置` toast。
+3. `src/www/index.html`：`#effortSheet` 标题栏新增右上角 `插件` 快捷按钮，底部改为 `.effort-sheet-foot`。
+4. `src/www/plugins.css` / `src/www/plugins.js`：紧凑胶囊、窄屏隐藏就绪态 `#engineStatus` 文字、Codex 分组单行卡片、Antigravity 刻度圆点滑条与 `optimisticVal` 乐观更新。
 
-### 这些改动已通过的本地测试
-已在本地 Playwright 跑通（0 失败）：
-- `tools/test-plugins.js`：**15 PASS**
-- `tools/test-vscreen.js`：**9 PASS**
-- `tools/test-engines.js`：**54 PASS**
-- `tools/test-motion.js`：**45 PASS**
-- `tools/test-insets.js`：**229 PASS**
+### 第二批（本次通过 GitHub MCP 推送，A–E 全面 UI 精修 + 第一梯队 2 项原创功能）
+已修改 5 个文件（零新增文件名，无需改动 `repack.js`/`make-demo.js`/`test-integration.js` 清单；**待本机跑 Playwright 与全量回归**）：
 
-*(截图已存在本机 `/tmp/v093-check/`：`01-codex-home.png`、`02-codex-effort.png`、`03-anti-slider-light.png`、`04-anti-slider-prism-dark.png`，未提交入库。)*
+1. **`src/www/plugins.css` + `src/www/plugins.js`**（A–D 精修 + 新功能）：
+   - **A. Codex 推理强度**：`.effort-sheet` / `.quota-sheet` 底部增加 `var(--edge-bottom)` 安全区避让；`.effort-card small` 改为最多 2 行截断（不再窄屏单行腰斩）；点选已激活档位直接关闭不重复发 RPC；`applyStep()` 即时刷新 `#btnEffort` 胶囊文案；覆盖 `#toast { will-change: auto }` 去除常驻合成层。
+   - **B. Antigravity 思考强度滑条**：修复 `VARIANT_RE` / `SLUG_RE` 漏掉 `ultra` 与 `persistent` 的正则 Bug；为 `ultra`/`persistent` 配置简短中文刻度名（`极致` / `持久`，角标显示 `极致 · Ultra`、`持久 · Persistent`）；`.prism-detents` 改为 `left: 7px; right: 7px` 消除首尾圆点 3px 错位；`.prism-track-box` 触控区加高到 `36px` + `touch-action: pan-x` 并阻止事件冒泡防误触下拉关闭；新增 `syncSliderDom()` 就地更新 DOM，彻底消除切换档位重建 `innerHTML` 打断滑块 140ms 过渡的问题。
+   - **C. 黑曜棱镜光学主题**：`isEnabled('prismTheme')` 统一以 `document.documentElement.dataset.tone === 'prism'` 为单一真相源并在 `bind()` 同步；为棱镜主题补齐选中卡片左高光线、插件开关棱镜渐变、胶囊与虚拟屏标签光学描边（零 `backdrop-filter`、零重阴影）。
+   - **D. 顶栏额度液位与模型余量角标**：未查询态改为独立 `data-level="idle"` 低饱和度半透明液位（不再画误导性的 76% 满绿）；统一窄屏 `.quota-pill` 尺寸修复 360px 倒挂和 345px 以下过窄问题；重写 `matchModelQuota()` 为特定词打分匹配，杜绝 `Gemini Pro` / `Gemini Flash` / `Gemini Custom` 家族词串台；`#quotaSheet` 标题栏新增轻量 `插件` 按钮，页脚显示最近更新时间。
+   - **新增功能 1：对话总览面板（`sessionOverview` 插件，默认开启）**：纯 MIT 原创，在设置页提供 `#btnOverview` 入口与实时统计摘要，打开 `#overviewSheet` 展示轮次/文件/代码块指标、产出与提及的文件清单、代码块清单（点击直接回跳消息）、工具记录与 Git 改动汇总 / 项目文件 / 导出快捷入口。
+   - **新增功能 2：应用内检查更新（`#btnUpdateCheck` / `#updateSheet`）**：纯 MIT 原创，**仅在用户手动点击「立即检查更新」时联网**（绝不自动发外网请求，守住离线测试零外部请求红线），拉取 `ThreeBody6666/mossterm/releases/latest` 做 SemVer 对比，优先高亮推荐 **Lite 升级包（~4.3 MB）** 与完整包，自动提取 Release Notes 中的 SHA-256 校验值供核对。
+2. **`src/www/vscreen.css` + `src/www/vscreen.js`**（E. 虚拟屏控制台重构）：
+   - 修复 `stageCoords()` 在 `object-fit: contain` 留黑边时的触控坐标偏位，改为按实际绘制画面矩形换算；`pointerdown` 增加 `setPointerCapture` 并处理 `pointercancel` 防卡死。
+   - 空机身未授权态新增「立即授权启用」引导按钮（保留 `#vsStart` 默认 disabled 以兼容 `test-vscreen.js`）。
+   - 7 枚动作按钮重构为工整 4 列 2 行控制舱（`#vsToHive` 跨 2 列），顶栏 `#vsEstop` 加宽间隔防误触，`.vs-panel` 补齐 `var(--edge-bottom)`，`.vs-device` 阴影收紧到 `0 4px 12px`。
+   - 无线 ADB 配对表单支持回车快捷触发，且当 Root / Shizuku 已就绪时自动折叠（无特权或切到无线 ADB 档时自动展开，兼容全部测试）。
+3. **`tools/test-plugins.js` + `tools/test-vscreen.js`**：
+   - 扩充断言覆盖 `idle` 额度态、`Ultra`/`Persistent` 6 档聚合、模型额度打分防串台、滑条 DOM 就地更新、对话总览、手动检查更新（零自动外网请求 + Lite APK + SHA-256）、虚拟屏一键授权引导与 Shizuku 下自动折叠无线 ADB。
 
 ---
 
 ## 2. 还没做的 / 下一步计划
 
-1. **视觉复查 & 继续打磨 UI（v0.9.3）**
-   - 检查上述 5 个文件改完后的视觉细节（尤其是 Codex 首页底栏排布、Antigravity 滑条与 `effortSheet` 紧凑度）。
-   - 用户还没对「虚拟屏控制台 UI」和「黑曜棱镜主题」给出真机反馈，后续按用户意见调整 `src/www/vscreen.css`、`src/www/vscreen.js`、`src/www/plugins.css`。
-2. **发版 v0.9.3（`versionCode 107`）**
-   - 在本机（或 CI）跑全量剩余测试（`test-native.sh`、`test-appjs.js`、`test-markdown.js`、`test-bridge.js`、`test-hive.js`、`test-ui.js`、`test-features.js`、`test-workbench.js`、`test-channels.js`、`test-offline.py --browser`、`test-back.sh`）。
+1. **本机验证与发版 `v0.9.3`（`versionCode 107`）**
+   - 本机 `git pull origin main` 后先跑前端重点回归：
+     - `node tools/test-plugins.js`、`node tools/test-vscreen.js`、`node tools/test-engines.js`、`node tools/test-motion.js`、`node tools/test-insets.js`
+   - 再跑全量剩余测试（`test-native.sh`、`test-appjs.js`、`test-markdown.js`、`test-bridge.js`、`test-hive.js`、`test-ui.js`、`test-features.js`、`test-workbench.js`、`test-channels.js`、`test-offline.py --browser`、`test-back.sh`）。
+   - 真机抽查：Codex/Antigravity 滑条手感、黑曜棱镜深浅双色、虚拟屏横竖屏与点击穿透精度、对话总览回跳、应用内检查更新。
    - 构建 `MossTerm-0.9.3-lite.apk`（`--lite`，约 4.3 MB）+ `MossTerm-0.9.3.apk`（完整包）+ demo HTML，更新 `README.md` 与 `docs/APP-PROGRESS-2026-12-13.md`，打 tag `v0.9.3` 发布 GitHub Release。
-3. **之前已与用户讨论、认可的后续功能候选（参考 `ccch1mneyyy/dsh-Go`，AGPL 仅参考功能点，代码须原创 MIT）**
-   - **第一梯队（强烈推荐）**：
-     1. **SSH 远程主机模式**（手机遥控电脑/云服务器）
-     2. **可视化 MCP 服务器管理**（兼容 Codex / Antigravity 配置）
-     3. **「对话总览」面板**（产出文件 + 后台任务 + 改动汇总）
-     4. **应用内检查更新**（拉取 GitHub Releases 并自动下载 4.3 MB Lite 包校验 SHA-256 升级；可选 Lite 包首次按需下载 Ubuntu rootfs）
-   - **第二梯队（做成 `plugins.js` 可选插件）**：
-     5. 定时自动化任务（Schedules）
-     6. 思考过程翻译插件
-     7. 气泡内 HTML / SVG / 图表沙盒预览
-   - **明确不做**：酒馆（SillyTavern）、伙伴小屋、桌宠、内置论坛/社区（保持 MossTerm 轻量极速差异化）。
+2. **第一梯队剩余 2 项（需本机改原生 Java 层 + 同步编译验证，未在无原文大文件环境下盲改）**
+   - **可视化 MCP 服务器管理**（兼容 Codex `~/.codex/config.toml` 与 Antigravity MCP 配置的读写桥 + 前端可视化卡片，需在 `CodexShellXX.java` / 新增 `McpConfigManager.java` 中实现并同步更新 `test-native.sh` / `test-offline.py`）。
+   - **SSH 远程主机模式**（手机遥控电脑/云服务器，需新增原生/PRoot SSH 会话配置与密钥安全存储，避免明文密码落盘）。
+   - *(可选进阶)* 为「应用内检查更新」补充原生 `ApkUpdater.java`（直接下载 4.3 MB Lite APK、本地校验 SHA-256 并调起 `FileProvider` 系统安装器）。
+3. **第二梯队（后续做成 `plugins.js` 可选插件）**
+   - 定时自动化任务（Schedules）
+   - 思考过程翻译插件
+   - 气泡内 HTML / SVG / 图表沙盒预览
+4. **明确不做**：酒馆（SillyTavern）、伙伴小屋、桌宠、内置论坛/社区（保持 MossTerm 轻量极速差异化）。
 
 ---
 

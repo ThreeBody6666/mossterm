@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-/** Offline Playwright test for v0.9.2:
- *  - Plugin Center & toggles
+/** Offline Playwright test for v0.9.3:
+ *  - Plugin Center & toggles (incl. Prism theme single source of truth)
  *  - Codex Official-Style Effort Pill + Sheet
- *  - Antigravity Effort Slider Plugin (variant grouping + detent slider + Orchestrator locked + disable fallback)
- *  - Top-bar Quota Vial Pill + Quick Sheet + Model Picker quota badges
+ *  - Antigravity Effort Slider Plugin (Low..Ultra/Persistent variant grouping + in-place smooth detent slider + Orchestrator locked + disable fallback)
+ *  - Top-bar Quota Vial Pill (idle vs queried state) + Quick Sheet + scored Model Picker quota badges (no family-name cross-talk)
  *  - Obsidian Prism Optical Theme (Light & Dark)
- *  - Redesigned Virtual Screen Console (orientation, wireless ADB inputs, app chips, swipe)
+ *  - Redesigned Virtual Screen Console (orientation, quick-enable CTA, wireless ADB auto-collapse & inputs, app chips)
+ *  - Session Overview Sheet & In-App Update Checker (manual fetch with Lite APK & SHA-256)
  */
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -19,12 +20,16 @@ const baseFixture = '(' + engines.slice(engines.indexOf('function install()'), e
 
 const pluginFixture = `
 (() => {
-  const lab = window.pluginLab = { quotaCalls: [], adbCalls: [], swipeCalls: [] };
+  const lab = window.pluginLab = { quotaCalls: [], adbCalls: [], swipeCalls: [], updateCalls: 0 };
   Codex.queryQuota = eng => {
     lab.quotaCalls.push(eng);
     setTimeout(() => {
       const items = eng === 'antigravity'
-        ? [{ label: 'Gemini Neon', remaining: 76, resetText: '2h 15m' }, { label: 'Orchestrator', remaining: 42, resetText: '5h' }]
+        ? [
+            { label: 'Gemini Neon', remaining: 76, resetText: '2h 15m' },
+            { label: 'Gemini Flash', remaining: 31, resetText: '1h' },
+            { label: 'Orchestrator', remaining: 42, resetText: '5h' },
+          ]
         : [{ label: '5小时额度', remaining: 84, resetText: '3h 10m' }, { label: '周额度', remaining: 91, resetText: '6d' }];
       onNative('quota', 'result', JSON.stringify({
         ok: true, engine: eng, plan: eng === 'antigravity' ? 'Ultra' : 'Plus',
@@ -44,6 +49,24 @@ const pluginFixture = `
   Codex.vscreenAdbConnect = host => {
     lab.adbCalls.push(['connect', host]);
     return JSON.stringify({ ok: true, adbTarget: host });
+  };
+  window.__mossUpdateFetch = async () => {
+    lab.updateCalls++;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        tag_name: 'v9.9.9',
+        name: 'MossTerm v9.9.9',
+        html_url: 'https://github.com/ThreeBody6666/mossterm/releases/tag/v9.9.9',
+        published_at: '2026-12-28T00:00:00Z',
+        body: 'MossTerm-9.9.9-lite.apk SHA-256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+        assets: [
+          { name: 'MossTerm-9.9.9-lite.apk', size: 4510000, browser_download_url: 'https://example.invalid/lite.apk' },
+          { name: 'MossTerm-9.9.9.apk', size: 242900000, browser_download_url: 'https://example.invalid/full.apk' },
+        ],
+      }),
+    };
   };
   let customAntiOpts = null;
   const origConfigure = Codex.acpConfigure;
@@ -68,6 +91,9 @@ const pluginFixture = `
           { value: 'gemini-neon-medium', name: 'Gemini Neon (Medium)', description: '均衡默认' },
           { value: 'gemini-neon-high', name: 'Gemini Neon (High)', description: '深度推理' },
           { value: 'gemini-neon-xhigh', name: 'Gemini Neon (XHigh)', description: '极限攻坚' },
+          { value: 'gemini-neon-ultra', name: 'Gemini Neon (Ultra)', description: '旗舰委派' },
+          { value: 'gemini-neon-persistent', name: 'Gemini Neon (Persistent)', description: '超长专注' },
+          { value: 'gemini-custom', name: 'Gemini Custom', description: '无独立额度项' },
           { value: 'orchestrator-neon', name: 'Orchestrator', description: '多代理总控' },
         ],
       },
@@ -101,16 +127,18 @@ async function main() {
     const tap = s => page.locator(s).first().tap();
     const frame = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
 
-    // 1. Top-bar Quota Vial Pill visible & opens Quota Quick-Glance Sheet
-    check(await page.evaluate(() => !document.querySelector('#btnQuotaPill').hidden),
-      '顶栏额度液位胶囊默认展示');
+    // 1. Top-bar Quota Vial Pill visible (idle before query) & opens Quota Quick-Glance Sheet
+    check(await page.evaluate(() => !document.querySelector('#btnQuotaPill').hidden &&
+      document.querySelector('#btnQuotaPill').dataset.level === 'idle'),
+      '顶栏额度液位胶囊默认展示且未查询前处于 idle 态');
     await tap('#btnQuotaPill');
     await page.waitForSelector('#quotaSheet:not([hidden])');
     await page.waitForFunction(() => document.querySelector('#quotaPillText').textContent.includes('84%'));
     check(await page.evaluate(() =>
       document.querySelector('#quotaSheetBody').textContent.includes('5小时额度') &&
-      document.querySelector('#quotaSheetPlan').textContent === 'Plus'),
-      '点顶栏胶囊一键查询并展示 Codex 官方额度与套餐');
+      document.querySelector('#quotaSheetPlan').textContent === 'Plus' &&
+      !!document.querySelector('#quotaHeadPlugins')),
+      '点顶栏胶囊一键查询并展示 Codex 官方额度、套餐与插件快捷入口');
     await tap('#quotaSheetClose');
 
     // 2. Codex Official-Style Effort Pill + Sheet
@@ -125,35 +153,53 @@ async function main() {
     check(await page.evaluate(() => document.querySelector('#effortPillLabel').textContent === '高'),
       '选择 Codex 推理档位后胶囊即时同步');
 
-    // 3. Switch to Antigravity & verify Effort Slider Plugin collapses variants + renders slider
+    // 3. Switch to Antigravity & verify Effort Slider Plugin collapses Low..Persistent variants + scored quota badges
     await tap('#btnEngine');
     await tap('#engineChoices [data-engine=antigravity]');
     await page.waitForFunction(() => state.engine === 'antigravity' && ACP.phase === 'ready');
     await page.evaluate(() => window.__injectAntigravityVariants());
     await frame();
-    // Query Antigravity quota so model picker shows inline % badges
+    // Query Antigravity quota so model picker shows inline % badges without cross-talk
     await tap('#btnQuotaPill');
-    await page.waitForFunction(() => document.querySelector('#quotaPillText').textContent.includes('42%'));
+    await page.waitForFunction(() => document.querySelector('#quotaPillText').textContent.includes('31%'));
     await tap('#quotaSheetClose');
 
     await tap('#btnModel');
     await page.waitForSelector('#modelPicker:not([hidden])');
     check(await page.evaluate(() => {
       const opts = [...document.querySelectorAll('#modelList .model-option')];
-      return opts.length === 2 &&
-        opts[0].textContent.includes('Gemini Neon') &&
-        opts[0].textContent.includes('4 档可调') &&
-        opts[0].textContent.includes('76%') &&
+      const neon = opts.find(o => o.textContent.includes('Gemini Neon'));
+      const custom = opts.find(o => o.textContent.includes('Gemini Custom'));
+      const orch = opts.find(o => o.textContent.includes('Orchestrator'));
+      return opts.length === 3 &&
+        !!neon && neon.textContent.includes('6 档可调') && neon.textContent.includes('76%') &&
+        !!custom && !custom.querySelector('.model-quota') &&
+        !!orch && orch.textContent.includes('42%') &&
         !!document.querySelector('#reasonList .prism-slider-wrap');
-    }), 'Antigravity 滑条插件聚合 4 档模型为单行、挂余量角标并渲染棱镜刻度滑条');
+    }), 'Antigravity 滑条插件聚合含 Ultra/Persistent 的 6 档变体，且模型额度角标打分匹配不串台');
 
-    // Click XHigh tick on slider
-    await page.locator('#reasonList .prism-ticks button[data-step-value="gemini-neon-xhigh"]').tap();
-    await page.waitForFunction(() => !ACP.configPending && modelValue('model') === 'gemini-neon-xhigh');
-    check(await page.evaluate(() => document.querySelector('#effortPillLabel').textContent === '超高'),
-      '点击 Antigravity 思考滑条刻度可切换模型变体');
+    // Click Ultra tick on slider
+    await page.locator('#reasonList .prism-ticks button[data-step-value="gemini-neon-ultra"]').tap();
+    await page.waitForFunction(() => !ACP.configPending && modelValue('model') === 'gemini-neon-ultra');
+    check(await page.evaluate(() => document.querySelector('#effortPillLabel').textContent === '极致'),
+      '点击 Antigravity 思考滑条 Ultra 刻度可切换模型变体');
+
+    // Verify in-place DOM update inside effortSheet preserves slider node
+    await tap('#modelClose');
+    await tap('#btnEffort');
+    await page.waitForSelector('#effortSheet:not([hidden])');
+    const keptNode = await page.evaluate(async () => {
+      const before = document.querySelector('#effortSheetBody .prism-slider-wrap');
+      document.querySelector('#effortSheetBody .prism-ticks button[data-step-value="gemini-neon-persistent"]').click();
+      await new Promise(r => setTimeout(r, 60));
+      const after = document.querySelector('#effortSheetBody .prism-slider-wrap');
+      return before && before === after && after.dataset.tier === 'persistent';
+    });
+    check(keptNode, 'Antigravity 弹层滑条切换档位时就地更新 DOM 不重建打断过渡动画');
+    await tap('#effortSheetClose');
 
     // Switch to Orchestrator -> locked crystal bar
+    await tap('#btnModel');
     await page.locator('#modelList .model-option[data-value="orchestrator-neon"]').tap();
     await page.waitForFunction(() => !ACP.configPending && modelValue('model') === 'orchestrator-neon');
     check(await page.evaluate(() => !!document.querySelector('#reasonList .prism-locked')),
@@ -165,7 +211,7 @@ async function main() {
     await tap('#btnPlugins');
     await page.waitForSelector('#pluginCatalog');
     await page.locator('[data-toggle-plugin="prismTheme"]').tap();
-    check(await page.evaluate(() => document.documentElement.dataset.tone === 'prism'),
+    check(await page.evaluate(() => document.documentElement.dataset.tone === 'prism' && Plugins.isEnabled('prismTheme')),
       '插件中心一键开启「黑曜棱镜」光学主题');
     await page.locator('[data-toggle-plugin="effortSlider"]').tap();
     await tap('#workClose');
@@ -173,18 +219,47 @@ async function main() {
     await tap('#btnModel');
     await page.waitForSelector('#modelPicker:not([hidden])');
     check(await page.evaluate(() =>
-      document.querySelectorAll('#modelList .model-option').length === 5 &&
+      document.querySelectorAll('#modelList .model-option').length === 8 &&
       !document.querySelector('#reasonList .prism-slider-wrap')),
-      '关闭思考滑条插件后立即还原 Antigravity 原生 5 项列表');
+      '关闭思考滑条插件后立即还原 Antigravity 原生 8 项列表');
     await tap('#modelClose');
 
-    // 5. Narrow viewport 320x568 with Prism theme + Quota Vial + Effort Pill
+    // 5. Session Overview & In-App Update Checker (manual trigger only)
+    await page.evaluate(() => {
+      state.messages.push(
+        { role: 'user', text: '请修改 src/www/plugins.js 和 tools/test-plugins.js' },
+        { role: 'assistant', text: '已更新 src/www/plugins.js：\n```js\nconst ok = true;\n```' }
+      );
+      Plugins.refreshAll();
+    });
+    await tap('#btnState');
+    await tap('#btnOverview');
+    await page.waitForSelector('#overviewSheet:not([hidden])');
+    check(await page.evaluate(() => {
+      const txt = document.querySelector('#overviewSheetBody').textContent;
+      return txt.includes('src/www/plugins.js') && txt.includes('tools/test-plugins.js') && txt.includes('const ok = true;');
+    }), '对话总览面板正确汇总涉及文件路径与代码块清单');
+    await tap('#overviewSheetClose');
+
+    await tap('#btnState');
+    await tap('#btnUpdateCheck');
+    await page.waitForSelector('#updateSheet:not([hidden])');
+    check(await page.evaluate(() => pluginLab.updateCalls === 0), '打开检查更新面板前绝不自动发起外网请求');
+    await tap('#updateCheckNow');
+    await page.waitForFunction(() => document.querySelector('#updateSheetBody').textContent.includes('v9.9.9'));
+    check(await page.evaluate(() => {
+      const txt = document.querySelector('#updateSheetBody').textContent;
+      return txt.includes('MossTerm-9.9.9-lite.apk') && txt.includes('0123456789abcdef') && txt.includes('有新版本可升级');
+    }), '手动检查更新展示 Lite 升级包推荐与 SHA-256 校验值');
+    await tap('#updateSheetClose');
+
+    // 6. Narrow viewport 320x568 with Prism theme + Quota Vial + Effort Pill
     await page.setViewportSize({ width: 320, height: 568 });
     await frame();
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
       '320×568 窄屏下黑曜棱镜 + 额度胶囊 + 推理胶囊无横向溢出');
 
-    // 6. Redesigned Virtual Screen Console: orientation + wireless ADB + app chips
+    // 7. Redesigned Virtual Screen Console: orientation + wireless ADB + app chips
     await page.setViewportSize({ width: 390, height: 844 });
     await tap('#btnState');
     await tap('#btnVscreen');
@@ -205,7 +280,7 @@ async function main() {
       '虚拟屏「应用与输入」标签渲染快捷投屏应用芯片');
     await tap('#vsClose');
 
-    check(!errors.length, '插件、棱镜主题、额度胶囊与虚拟屏测试无异常', errors);
+    check(!errors.length, '插件、总览、检查更新、棱镜主题、额度胶囊与虚拟屏测试无异常', errors);
     console.log('ALL PASS', passed);
   } finally {
     await browser.close();
