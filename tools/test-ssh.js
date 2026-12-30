@@ -202,7 +202,7 @@ async function main() {
       window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '处理完成。' } } });
       window.lab.emit('acp_done', { mobileTurn: turnId, stopReason: 'end_turn' });
     });
-    await page.waitForSelector('.step-group[data-has-bad="true"]');
+    await page.waitForSelector('.step-group[data-has-bad="true"] .tool[data-status="bad"]');
     check(await page.evaluate(() => {
       const sum = document.querySelector('.step-group summary')?.textContent || '';
       const execSum = document.querySelector('.step-group .tool[data-kind="execute"] .tool-sum')?.textContent || '';
