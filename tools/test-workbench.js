@@ -11,7 +11,8 @@ const {execFileSync}=require('node:child_process');
 const {chromium}=require('playwright');
 const {bridgeFixture}=require('./test-ui');
 const root=path.resolve(process.env.WEB_ASSETS || path.join(__dirname,'../src/www'));
-const homepage=pathToFileURL(path.join(root,'index.html')).href;
+const origin='https://workbench.invalid';
+const homepage=origin+'/index.html';
 const testRoot=require.main===module ? fs.mkdtempSync(path.join(os.tmpdir(),'codex-project-ui-')) : '';
 const source='export function total(items) {\n  return items.reduce((n, item) => {\n    return n + item.amount;\n  }, 0);\n}\n';
 const changed=source.replace('  return items.reduce','  if (!items.length) return;\n  return items.reduce');
@@ -171,7 +172,15 @@ async function main(){
   const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'zh-CN',deviceScaleFactor:1.5,reducedMotion:'reduce'});
   page.setDefaultTimeout(5500);
   page.on('pageerror',err=>{errors.push(String(err));console.error(err);});
-  page.on('request',r=>{if(!/^(file:|data:|blob:)/.test(r.url()))errors.push('external resource');});
+  // file: storage across reloads is implementation-defined in Chromium; serve local assets from a stable in-process origin.
+  await page.route('**/*',route=>{
+    const req=route.request(),url=new URL(req.url());
+    if(req.method()==='GET' && url.origin===origin && /^\/[a-z-]+\.(?:html|js|css|svg)$/.test(url.pathname))
+      return route.fulfill({path:path.join(root,url.pathname.slice(1))});
+    if(/^(data:|blob:)/.test(url.href)) return route.continue();
+    errors.push('external resource: '+url.href);
+    return route.abort();
+  });
   await page.exposeFunction('offlineProject',local);
   await page.addInitScript('('+bridgeFixture.toString()+')();('+installFixture.toString()+')();');
   const el=s=>page.locator(s).first();
