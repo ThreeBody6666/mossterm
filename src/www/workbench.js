@@ -689,7 +689,9 @@ const Workbench = (() => {
       const bad=run.filter(m=>m.tool.status==='bad').length;
       const stopped=run.some(m=>m.tool.status==='stopped');
       const section=document.createElement('details'); section.className='step-group';
-      section.innerHTML=`<summary>${icon('check')}<span>已完成 · ${run.length} 次工具调用</span><span>${bad?bad+' 项失败':stopped?'已中断':''}</span>${icon('down')}</summary>`;
+      if (bad) section.dataset.hasBad='true';
+      const badge=bad?`<span class="step-bad">${bad} 项失败</span>`:stopped?'<span class="step-stop">已中断</span>':'<span></span>';
+      section.innerHTML=`<summary>${icon(bad?'info':'check')}<span>已完成 · ${run.length} 次工具调用</span>${badge}${icon('down')}</summary>`;
       section.open=!!bad || run.some(m=>m.tool.open);
       feed.insertBefore(section,nodes[0]); nodes.forEach(n=>section.appendChild(n)); run=[];
     };
@@ -1400,8 +1402,9 @@ const Workbench = (() => {
       ['记录与设置','export','share','选择消息导出','生成长图、网页、Markdown、纯文本或回放 JSON'],
       ['记录与设置','replay','clock','回放对话','从本地 JSON 文件逐条查看或引用'],
       ['记录与设置','appearance','palette','外观与输入','配色（含黑曜棱镜）、字号、过程折叠和快捷键'],
-      ['记录与设置','plugins','grid','扩展插件','Antigravity 思考滑条、顶栏额度液位与光学主题'],
-      ['记录与设置','mcp','code','MCP 服务器','可视化管理 Codex 与 Antigravity MCP 工具服务',supports('mcpList')],
+      ['记录与设置','plugins','spark','扩展插件','Antigravity 思考滑条、顶栏额度液位与光学主题'],
+      ['记录与设置','mcp','plug','MCP 服务器','可视化管理 Codex 与 Antigravity MCP 工具服务',supports('mcpList')],
+      ['记录与设置','ssh','ssh','SSH 远程主机','手机安全遥控电脑与云服务器（0600 私钥存储）',supports('sshList')],
       ['记录与设置','settings','gear','会话设置','登录、连接和上下文用量'],
       ['记录与设置','alerts','bell','后台任务提醒','通知完成、失败或待授权的任务',supports('alertState') && supports('setAlerts')],
       ['记录与设置','engine','run','本机引擎','查看运行环境、启动或停止空闲引擎',supports('acpStopIdle')],
@@ -1411,6 +1414,7 @@ const Workbench = (() => {
   }
   const aliases={changes:'git status diff commit log branch 提交 版本 历史',zip:'归档 压缩 解压 打包 zip',channels:'api key token base url 服务商 密钥 接口 responses chat completions',
     mcp:'mcp server toml json 工具 服务 扩展 context7 github stdio sse',
+    ssh:'ssh remote host server 远程 主机 电脑 服务器 密钥 私钥 遥控',
     engine:'连接 诊断 状态 ubuntu 关机 启动',permission:'授权 审批 只读 沙箱 权限',appearance:'暗色 深色 浅色 主题 字体 键盘 快捷键 enter',
     goal:'要求 任务',prompts:'模板 提示词',export:'分享 长图 png html md txt json 下载',history:'归档 记录 搜索',settings:'账号 登录 登陆 推理 用量'};
   function features() {
@@ -1498,6 +1502,7 @@ const Workbench = (() => {
       case 'appearance': return appearance();
       case 'plugins': return openPlugins();
       case 'mcp': return typeof McpManager !== 'undefined' && McpManager.open(features);
+      case 'ssh': return typeof SshManager !== 'undefined' && SshManager.open(features);
       case 'settings': return openSettings();
       case 'help': return help();
       case 'origin': return switchChat(state.origin);

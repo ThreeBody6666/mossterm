@@ -427,6 +427,18 @@ Android 15 x86_64 专用模拟器的初版独立包 `uicheck94` 上，浅色和�
 - **验证**：JDK 21 `--release 8 -parameters` 编译并跑通 `McpConfigStoreTest` **26 项全通**；本机 Windows Headless Edge + Playwright 跑通 `test-mcp.js`（10）、`test-plugins.js`（42，含思考翻译与防竞态修复）、`test-vscreen.js`（9）、`test-engines.js`（54）、`test-hive.js`（13）、`test-ui.js` 含 `WEB_DEMO`（106）、`test-channels.js`（71）、`test-appjs.js`（56）、`test-markdown.js`（44）、`test-bridge.js`（34），共 **465 项断言全通**。
 - **未验证**：`CodexShellXX.java` 需在含 `android.jar` 的环境（或推送后通过 GitHub Actions `native-jvm`）完成全量编译与 `test-native.sh` 回归；`test-features.js` / `test-workbench.js` / `test-insets.js` / `test-motion.js` 依赖 Linux POSIX/Pillow 环境，推送后由 GitHub Actions `frontend-playwright` 全量验收。
 
+### 6.27 MossTerm v0.9.5：SSH 远程主机模式、工具链逻辑重构与整体 UI 精修（2026-12-30）
+
+- **工具链逻辑与过程组重构**（`src/www/app.js` / `workbench.js` / `plugins.js` / `app.css` / `workbench.css` / `plugins.css`）：
+  - 修复 `acp_done` 与工具 `patchMsg` 同帧未刷 DOM 导致过程组 `<summary>` 丢失「N 项失败」红标的问题；修复点击历史思考卡只切换最新卡片的缺陷。
+  - 新增 `stripShellWrapper`（剥离 `bash -lc` / `/bin/sh -c` 壳层）、MCP 工具名识别（`mcp__server__tool` → `MCP · server · tool`）、工作区路径精简、`diffStats`（`+N / -M` 增删行徽章）、自动工具耗时统计；移除有 Diff 时的冗余「无输出」占位并支持复制 Diff/命令；升级为带垂直时间轴导轨、失败红态徽章、运行中呼吸状态点与统一 SVG 箭头的专业过程卡片。
+- **整体 UI 视觉精修**（`src/www/index.html` / `app.css` / `workbench.css`）：
+  - 设置页由平铺长列表重做为 **4 组圆角分区卡片**（引擎与工作台 / 会话与权限 / 扩展与工具 / 外观与更多），新增 7 枚语义专属 SVG 图标（`i-ssh` / `i-plug` / `i-shield` / `i-spark` / `i-screen` / `i-hive` / `i-update`）消除图标重复；精简首页启动卡阴影并加入图标底色徽章；统一底部输入栏胶囊节奏与就绪状态点柔和光环；收轻消息操作栏视觉干扰。
+- **SSH 远程主机模式（第一梯队 #2）**：
+  - 新增原生 `src/SshHostStore.java`（MIT 原创、Java 8 兼容）：主机档案存 `/root/.codex-mobile/ssh-hosts.json`，私钥原子写入 `/root/.ssh/mossterm_<id>.key` 并强制 `0600` 权限，仅写不回显（前端只见 SHA-256 指纹），删除同步销毁私钥；严格校验 `host` / `user` / `port` / `remoteWorkdir` 防 SSH 选项与命令注入，非交互安全构造 `ssh` 探测与执行命令。
+  - `src/CodexShellXX.java` 新增 `sshList` / `sshUpsert` / `sshDelete` / `sshProbe` / `sshExec`；前端新增 `src/www/ssh.js` / `ssh.css`（主机卡片、写后不回显私钥表单、一键连通性与远端 Agent 探测、远程命令控制台），并同步接入离线演示、`repack.js`、`test-integration.js` 与 CI。
+- **验证**：JDK 21 `--release 8 -parameters` 跑通 `SshHostStoreTest` **15/15 PASS**；本地 Playwright 跑通 `test-ssh.js`（9）、`test-mcp.js`（10）、`test-plugins.js`（42）、`test-motion.js`（45）、`test-ui.js` 含 `WEB_DEMO`（106）等 12 组全通，并基于真机视口截图完成改前/改后视觉复核。
+
 ## 7. 测试
 
 ### 7.1 vc90 离线回归

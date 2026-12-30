@@ -720,16 +720,30 @@ const Plugins = (() => {
       <span class="moss-thought-glyph" aria-hidden="true">${icon('orbit')}</span>
       <span class="moss-thought-title">思考中…</span>
       <span class="moss-thought-preview"></span>
-      <span class="moss-thought-chev" aria-hidden="true">▾</span>
+      <span class="moss-thought-chev" aria-hidden="true">${icon('down')}</span>
     </button>
     <div class="moss-thought-body">
       <div class="moss-thought-ticker"></div>
       <div class="moss-thought-full"></div>
     </div>`;
     card.querySelector('.moss-thought-head').onclick = () => {
-      thoughtState.userToggled = true;
-      thoughtState.open = !thoughtState.open;
-      updateThoughtDom();
+      if (card === thoughtState.node) {
+        thoughtState.userToggled = true;
+        thoughtState.open = !thoughtState.open;
+        updateThoughtDom();
+      } else {
+        const nextOpen = card.dataset.open !== 'true';
+        const meta = getThoughtMeta(card);
+        const src = meta.source || card.querySelector('.moss-thought-ticker')?.textContent || '';
+        card.dataset.open = String(nextOpen);
+        const head = card.querySelector('.moss-thought-head');
+        const preview = card.querySelector('.moss-thought-preview');
+        const full = card.querySelector('.moss-thought-full');
+        if (head) head.setAttribute('aria-expanded', String(nextOpen));
+        if (preview) preview.textContent = nextOpen ? '' : thoughtPreview(src);
+        if (full) full.textContent = nextOpen ? src : '';
+        syncThoughtTranslateCard(card, src, nextOpen, false);
+      }
     };
     const msgNodes = $$('.msg', feed);
     const activeIdx = state?.acpMsg ? state.messages.indexOf(state.acpMsg) : -1;
@@ -920,25 +934,31 @@ const Plugins = (() => {
     updateThoughtDom();
   }
 
-  function foldThoughtWithSteps(thoughtNode, toolNodes) {
+  function foldThoughtWithSteps(thoughtNode, toolNodes, toolMsgs = []) {
     if (!thoughtNode || !thoughtNode.isConnected) return;
     if (typeof Workbench !== 'undefined' && typeof Workbench.foldEnabled === 'function' && !Workbench.foldEnabled()) return;
     const feed = $('#feed');
     if (!feed) return;
+    const msgBad = toolMsgs.filter(m => m?.tool?.status === 'bad').length;
     const group = toolNodes.map(n => n.closest && n.closest('.step-group')).find(Boolean);
     if (group) {
       const sum = group.querySelector('summary');
       group.insertBefore(thoughtNode, sum ? sum.nextSibling : group.firstChild);
-      const count = group.querySelectorAll('.tool').length;
-      const bad = group.querySelectorAll('.tool[data-status="bad"]').length;
-      if (sum) sum.innerHTML = `${icon('check')}<span>已完成 · ${count} 次工具调用 · 1 段思考</span><span>${bad ? bad + ' 项失败' : ''}</span>${icon('down')}`;
+      const count = Math.max(group.querySelectorAll('.tool').length, toolMsgs.length);
+      const bad = Math.max(group.querySelectorAll('.tool[data-status="bad"]').length, msgBad);
+      if (bad) group.dataset.hasBad = 'true';
+      const badge = bad ? `<span class="step-bad">${bad} 项失败</span>` : '<span></span>';
+      if (sum) sum.innerHTML = `${icon(bad ? 'info' : 'check')}<span>已完成 · ${count} 次工具调用 · 1 段思考</span>${badge}${icon('down')}`;
       return;
     }
     const section = document.createElement('details');
     section.className = 'step-group';
-    const bad = toolNodes.filter(n => n.querySelector && n.querySelector('.tool[data-status="bad"]')).length;
+    const bad = Math.max(toolNodes.filter(n => n.querySelector && n.querySelector('.tool[data-status="bad"]')).length, msgBad);
+    if (bad) section.dataset.hasBad = 'true';
     const label = toolNodes.length ? `已完成 · ${toolNodes.length} 次工具调用${thoughtNode ? ' · 1 段思考' : ''}` : '已完成 · 1 段思考';
-    section.innerHTML = `<summary>${icon('check')}<span>${label}</span><span>${bad ? bad + ' 项失败' : ''}</span>${icon('down')}</summary>`;
+    const badge = bad ? `<span class="step-bad">${bad} 项失败</span>` : '<span></span>';
+    section.innerHTML = `<summary>${icon(bad ? 'info' : 'check')}<span>${label}</span>${badge}${icon('down')}</summary>`;
+    section.open = !!bad;
     const first = thoughtNode || toolNodes[0];
     feed.insertBefore(section, first);
     section.appendChild(thoughtNode);
@@ -993,12 +1013,11 @@ const Plugins = (() => {
         }
         if (connOk && (kind === 'acp_done' || kind === 'acp_error' || kind === 'acp_auth')) {
           const thoughtNode = thoughtState.node;
-          const toolNodes = kind === 'acp_done'
-            ? Object.values(state.acpTools || {}).map(m => messageNodes.get(m)).filter(n => n && n.isConnected)
-            : [];
+          const toolMsgs = kind === 'acp_done' ? Object.values(state.acpTools || {}) : [];
+          const toolNodes = toolMsgs.map(m => messageNodes.get(m)).filter(n => n && n.isConnected);
           finishThought(true);
           const res = orig.apply(this, arguments);
-          if (kind === 'acp_done' && thoughtNode && thoughtNode.isConnected) foldThoughtWithSteps(thoughtNode, toolNodes);
+          if (kind === 'acp_done' && thoughtNode && thoughtNode.isConnected) foldThoughtWithSteps(thoughtNode, toolNodes, toolMsgs);
           return res;
         }
       }
@@ -1775,7 +1794,7 @@ const Plugins = (() => {
         const ovRow = document.createElement('button');
         ovRow.className = 'row';
         ovRow.id = 'btnOverview';
-        ovRow.innerHTML = `${icon('grid')}对话总览<span id="overviewSummary"></span>${icon('right')}`;
+        ovRow.innerHTML = `${icon('plan')}对话总览<span id="overviewSummary"></span>${icon('right')}`;
         ovRow.onclick = openOverview;
         plRow.insertAdjacentElement('afterend', ovRow);
       }
@@ -1784,7 +1803,7 @@ const Plugins = (() => {
         scRow.className = 'row';
         scRow.id = 'btnSchedules';
         scRow.hidden = !isEnabled('schedules');
-        scRow.innerHTML = `${icon('run')}定时任务<span id="schedulesSummary"></span>${icon('right')}`;
+        scRow.innerHTML = `${icon('clock')}定时任务<span id="schedulesSummary"></span>${icon('right')}`;
         scRow.onclick = openSchedules;
         const anchor = $('#btnOverview') || plRow;
         anchor.insertAdjacentElement('afterend', scRow);
@@ -1793,7 +1812,7 @@ const Plugins = (() => {
         const upRow = document.createElement('button');
         upRow.className = 'row';
         upRow.id = 'btnUpdateCheck';
-        upRow.innerHTML = `${icon('run')}检查更新<span id="updateCheckSummary">检查新版本</span>${icon('right')}`;
+        upRow.innerHTML = `${icon('update')}检查更新<span id="updateCheckSummary">检查新版本</span>${icon('right')}`;
         upRow.onclick = openUpdater;
         const anchor = $('#btnSchedules') || $('#btnOverview') || plRow;
         anchor.insertAdjacentElement('afterend', upRow);

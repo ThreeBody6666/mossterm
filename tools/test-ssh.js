@@ -1,0 +1,180 @@
+#!/usr/bin/env node
+/** Offline Playwright test for SSH Remote Host Manager & v0.9.5 Toolchain UI upgrades. */
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const home = pathToFileURL(path.resolve(process.env.WEB_ASSETS || path.join(__dirname, '../src/www'), 'index.html')).href;
+const engines = fs.readFileSync(path.join(__dirname, 'test-engines.js'), 'utf8');
+const baseFixture = '(' + engines.slice(engines.indexOf('function install()'), engines.indexOf('async function main()')) + ')();';
+
+const sshFixture = `
+(() => {
+  const lab = window.sshLab = { hosts: [], seq: 0, probes: [], execs: [] };
+  const pub = h => ({
+    id: h.id, name: h.name, host: h.host, port: h.port, user: h.user,
+    authType: h.authType, hasKey: !!h.privateKey,
+    keyFingerprint: h.privateKey ? 'SHA256:9f8e7d6c…1a2b3c' : '',
+    remoteWorkdir: h.remoteWorkdir, remoteAgent: h.remoteAgent, updatedAt: Date.now(),
+  });
+  Codex.sshList = () => JSON.stringify({ ok: true, hosts: lab.hosts.map(pub) });
+  Codex.sshUpsert = jsonStr => {
+    const inObj = JSON.parse(jsonStr || '{}');
+    if (inObj.privateKey && !inObj.privateKey.includes('PRIVATE KEY')) {
+      return JSON.stringify({ ok: false, error: '仅支持标准 PEM / OpenSSH 私钥格式' });
+    }
+    const id = inObj.id || ('host-' + (++lab.seq));
+    const idx = lab.hosts.findIndex(x => x.id === id);
+    const prev = idx >= 0 ? lab.hosts[idx] : null;
+    const rec = {
+      id, name: inObj.name || (inObj.user + '@' + inObj.host),
+      host: inObj.host, port: Number(inObj.port) || 22, user: inObj.user,
+      authType: inObj.authType || 'key',
+      remoteWorkdir: inObj.remoteWorkdir || '~',
+      remoteAgent: inObj.remoteAgent || 'codex',
+      privateKey: inObj.clearKey ? '' : (inObj.privateKey || prev?.privateKey || ''),
+    };
+    if (idx >= 0) lab.hosts[idx] = rec; else lab.hosts.push(rec);
+    return JSON.stringify({ ok: true, host: pub(rec) });
+  };
+  Codex.sshDelete = id => {
+    const idx = lab.hosts.findIndex(x => x.id === id);
+    if (idx < 0) return JSON.stringify({ ok: false, error: '未找到主机' });
+    lab.hosts.splice(idx, 1);
+    return JSON.stringify({ ok: true, deleted: id });
+  };
+  Codex.sshProbe = id => {
+    lab.probes.push(id);
+    const jobId = 'ssh-probe-' + (++lab.seq);
+    setTimeout(() => {
+      onNative(jobId, 'out', 'MOSSTERM_SSH_OK');
+      onNative(jobId, 'out', 'Linux 6.8 x86_64');
+      onNative(jobId, 'out', 'AGENT:codex');
+      onNative(jobId, 'exit', '0');
+    }, 20);
+    return jobId;
+  };
+  Codex.sshExec = (id, cmd) => {
+    lab.execs.push([id, cmd]);
+    const jobId = 'ssh-exec-' + (++lab.seq);
+    setTimeout(() => {
+      onNative(jobId, 'out', 'remote output for: ' + cmd);
+      onNative(jobId, 'exit', '0');
+    }, 20);
+    return jobId;
+  };
+})();
+`;
+
+async function main() {
+  const browser = await chromium.launch({ args: ['--disable-gpu', '--disable-dev-shm-usage'] });
+  const errors = [];
+  let passed = 0;
+  const check = (ok, title, detail = '') => {
+    assert.ok(ok, title + ' ' + JSON.stringify(detail));
+    passed++;
+    console.log('PASS ', title);
+  };
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 }, deviceScaleFactor: 2,
+    isMobile: true, hasTouch: true, locale: 'zh-CN', reducedMotion: 'reduce', colorScheme: 'light',
+  });
+  page.setDefaultTimeout(6000);
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('request', r => { if (!r.url().startsWith('file:')) errors.push(r.url()); });
+  await page.addInitScript({ content: baseFixture + sshFixture });
+
+  try {
+    await page.goto(home);
+    await page.waitForFunction(() => window.__cmReady && ACP.phase === 'ready');
+    const tap = s => page.locator(s).first().tap();
+
+    // 1. Settings grouped cards render SSH entry
+    await tap('#btnState');
+    check(await page.evaluate(() =>
+      document.querySelectorAll('#settingsBody .settings-group').length === 4 &&
+      !document.querySelector('#btnSsh').hidden),
+      '设置页按 4 组圆角卡片渲染并展示 SSH 远程主机入口');
+
+    // 2. Open SSH manager & add host with write-only private key
+    await tap('#btnSsh');
+    await page.waitForSelector('#sshAddBtn');
+    await tap('#sshAddBtn');
+    await page.fill('#sshNameInp', 'Dev Box');
+    await page.fill('#sshHostInp', '10.0.0.8');
+    await page.fill('#sshPortInp', '2222');
+    await page.fill('#sshUserInp', 'dev');
+    await page.fill('#sshDirInp', '/srv/project');
+    await page.fill('#sshKeyInp', '-----BEGIN OPENSSH PRIVATE KEY-----\nSECRET_KEY_BODY\n-----END OPENSSH PRIVATE KEY-----');
+    await tap('#sshSaveBtn');
+    await page.waitForSelector('.ssh-card');
+    check(await page.evaluate(() => {
+      const txt = document.querySelector('#workBody').textContent;
+      return txt.includes('Dev Box') && txt.includes('dev@10.0.0.8') && txt.includes('SHA256:') && !txt.includes('SECRET_KEY_BODY');
+    }), '新增 SSH 主机展示 SHA-256 指纹且不回显私钥明文');
+
+    // 3. Probe connectivity & detect remote Codex agent
+    await page.locator('[data-ssh-act="probe"]').tap();
+    await page.waitForFunction(() => document.querySelector('#workBody').textContent.includes('已连通'));
+    check(await page.evaluate(() =>
+      document.querySelector('#workBody').textContent.includes('Linux 6.8') &&
+      document.querySelector('#workBody').textContent.includes('Codex')),
+      '一键测试连接成功展示远端系统与已检测 Agent');
+
+    // 4. Remote console executes quick command & streams output
+    await page.locator('[data-ssh-act="console"]').tap();
+    await page.waitForSelector('#sshConsoleOut');
+    await page.locator('[data-ssh-cmd="git status -sb"]').tap();
+    await page.waitForFunction(() => document.querySelector('#sshConsoleOut').textContent.includes('remote output for: git status -sb'));
+    check(await page.evaluate(() => document.querySelector('#sshConsoleOut').textContent.includes('[exit 0]')),
+      '远程命令面板可一键执行并回显远端输出与退出码');
+    await tap('#workBack');
+    await page.waitForSelector('.ssh-card');
+
+    // 5. Double-confirm delete removes host
+    await page.locator('[data-ssh-act="delete"]').tap();
+    check(await page.evaluate(() => document.querySelector('[data-ssh-act="delete"]').textContent.includes('确认删除')),
+      '删除 SSH 主机触发二次确认');
+    await page.locator('[data-ssh-act="delete"]').tap();
+    check(await page.evaluate(() => !document.querySelector('.ssh-card')),
+      '二次确认后删除主机并刷新列表');
+    await tap('#workClose');
+
+    // 6. Verify upgraded toolchain logic (shell unwrap, MCP recognition, diff stats, step-group bad badge)
+    await page.fill('#inp', '测试工具链升级');
+    await tap('#btnSend');
+    await page.evaluate(() => {
+      const { turnId, sessionId } = window.lab.info;
+      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Checking MCP docs and running tests.' } } });
+      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'tool_call', toolCallId: 'm1', title: 'mcp__context7__query-docs', status: 'completed', rawOutput: { output: 'ok' } } });
+      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'tool_call', toolCallId: 'm2', title: 'shell', kind: 'execute', status: 'failed', exitCode: 1, rawInput: { command: '/bin/bash -lc "npm test"' }, rawOutput: { stdout: 'FAIL' } } });
+      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'tool_call', toolCallId: 'm3', title: 'file change', kind: 'edit', status: 'completed', rawInput: { changes: [{ path: '/root/src/app.js', diff: '@@ -1,2 +1,3 @@\n-old\n+new1\n+new2' }] } } });
+      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '处理完成。' } } });
+      window.lab.emit('acp_done', { mobileTurn: turnId, stopReason: 'end_turn' });
+    });
+    await page.waitForSelector('.step-group[data-has-bad="true"]');
+    check(await page.evaluate(() => {
+      const sum = document.querySelector('.step-group summary')?.textContent || '';
+      const execSum = document.querySelector('.step-group .tool[data-kind="execute"] .tool-sum')?.textContent || '';
+      const txt = document.querySelector('.step-group')?.textContent || '';
+      return sum.includes('1 项失败') &&
+        txt.includes('MCP') && txt.includes('context7 · query-docs') &&
+        execSum === 'npm test' &&
+        txt.includes('+2') && txt.includes('-1');
+    }), '工具链正确识别 MCP、剥离 bash -lc 壳层、统计 Diff +2/-1 并在过程组保留「1 项失败」');
+
+    // 7. Narrow 320px viewport overflow check
+    await page.setViewportSize({ width: 320, height: 568 });
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      '320×568 窄屏下升级后的工具链与设置界面无横向溢出');
+
+    check(!errors.length, 'SSH 远程主机与工具链升级测试无异常且零外部网络请求', errors);
+    console.log('ALL PASS', passed);
+  } finally {
+    await browser.close();
+  }
+}
+
+main().catch(err => { console.error(err); process.exit(1); });

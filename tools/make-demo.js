@@ -281,6 +281,49 @@ function demo() {
       if (idx>=0) list[idx]=copy; else list.push(copy);
       return JSON.stringify({ok:true});
     },
+    sshList:()=>{
+      const list=window.__demoSsh||(window.__demoSsh=[
+        {id:'demo-mac',name:'示例开发机',host:'192.168.1.42',port:22,user:'dev',authType:'key',hasKey:true,keyFingerprint:'SHA256:demo0011…aabbcc',remoteWorkdir:'~/workspace',remoteAgent:'codex',updatedAt:Date.now()},
+      ]);
+      return JSON.stringify({ok:true,hosts:list});
+    },
+    sshUpsert:s=>{
+      const list=window.__demoSsh||(window.__demoSsh=[]);
+      const o=JSON.parse(s||'{}');
+      const id=o.id||'demo-'+(++n);
+      const idx=list.findIndex(x=>x.id===id);
+      const prev=idx>=0?list[idx]:null;
+      const hasKey=o.clearKey?false:(!!o.privateKey||!!prev?.hasKey);
+      const rec={id,name:o.name||(o.user+'@'+o.host),host:o.host,port:Number(o.port)||22,user:o.user,authType:o.authType||'key',
+        hasKey,keyFingerprint:hasKey?(prev?.keyFingerprint||'SHA256:demo9988…ffeedd'):'',
+        remoteWorkdir:o.remoteWorkdir||'~',remoteAgent:o.remoteAgent||'codex',updatedAt:Date.now()};
+      if (idx>=0) list[idx]=rec; else list.push(rec);
+      return JSON.stringify({ok:true,host:rec});
+    },
+    sshDelete:id=>{
+      const list=window.__demoSsh||[];
+      const idx=list.findIndex(x=>x.id===id);
+      if (idx<0) return JSON.stringify({ok:false,error:'未找到主机'});
+      list.splice(idx,1); return JSON.stringify({ok:true,deleted:id});
+    },
+    sshProbe:id=>{
+      const job='demo-ssh-'+(++n);
+      setTimeout(()=>{
+        window.onNative(job,'out','MOSSTERM_SSH_OK');
+        window.onNative(job,'out','Linux 6.8 x86_64 (离线演示)');
+        window.onNative(job,'out','AGENT:codex');
+        window.onNative(job,'exit','0');
+      },120);
+      return job;
+    },
+    sshExec:(id,cmd)=>{
+      const job='demo-ssh-'+(++n);
+      setTimeout(()=>{
+        window.onNative(job,'out','[离线演示] 模拟远端输出：'+cmd);
+        window.onNative(job,'exit','0');
+      },120);
+      return job;
+    },
   };
 }
 const base=path.resolve(process.env.WEB_ASSETS || path.join(__dirname,'../src/www'));
@@ -296,6 +339,7 @@ const html = read('index.html')
   .replace('<link rel="stylesheet" href="hive.css">',()=>'<style>'+read('hive.css')+'</style>')
   .replace('<link rel="stylesheet" href="vscreen.css">',()=>'<style>'+read('vscreen.css')+'</style>')
   .replace('<link rel="stylesheet" href="mcp.css">',()=>'<style>'+read('mcp.css')+'</style>')
+  .replace('<link rel="stylesheet" href="ssh.css">',()=>'<style>'+read('ssh.css')+'</style>')
   .replace('<link rel="stylesheet" href="plugins.css">',()=>'<style>'+read('plugins.css')+'</style>')
   .replace('<link rel="stylesheet" href="workbench.css">',()=>`<style>${read('workbench.css')}
     .demo-tag{flex:none;font-size:11px}
@@ -308,7 +352,7 @@ const html = read('index.html')
   .replace('src="studio.svg"', 'src="data:image/svg+xml;base64,' + Buffer.from(read('studio.svg')).toString('base64') + '"')
   .replace('src="chat.svg"', 'src="data:image/svg+xml;base64,' + Buffer.from(read('chat.svg')).toString('base64') + '"')
   .replace('<script src="conversation.js"></script>',()=>`<script>(${demo.toString()})();</script><script>${read('conversation.js')}</script>`)
-  .replace(/<script src="(workspace|project|workbench|library|plugins|mcp|picker|hive|vscreen|app)\.js"><\/script>/g,(_,f)=>`<script>${read(f+'.js')}</script>`);
+  .replace(/<script src="(workspace|project|workbench|library|plugins|mcp|ssh|picker|hive|vscreen|app)\.js"><\/script>/g,(_,f)=>`<script>${read(f+'.js')}</script>`);
 const output = process.argv[2] || path.resolve(__dirname,'../out/Codex-Mobile-demo.html');
 fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,html);
 console.log(output);

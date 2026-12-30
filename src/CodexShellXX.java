@@ -1796,6 +1796,29 @@ public class CodexShellXX extends Activity {
             return McpConfigStore.sync(mcpRootDir(), fromTarget, toTarget, name);
         }
 
+        @JavascriptInterface
+        public String sshList() { return SshHostStore.list(mcpRootDir()); }
+
+        @JavascriptInterface
+        public String sshUpsert(String specJson) { return SshHostStore.upsert(mcpRootDir(), specJson); }
+
+        @JavascriptInterface
+        public String sshDelete(String id) { return SshHostStore.delete(mcpRootDir(), id); }
+
+        @JavascriptInterface
+        public String sshProbe(String id) {
+            String cmd = SshHostStore.buildProbeCommand(mcpRootDir(), id);
+            if (cmd == null) return "";
+            return execIn(cmd, guestRoot());
+        }
+
+        @JavascriptInterface
+        public String sshExec(String id, String remoteCmd) {
+            String cmd = SshHostStore.buildExecCommand(mcpRootDir(), id, remoteCmd);
+            if (cmd == null) return "";
+            return execIn(cmd, guestRoot());
+        }
+
         /** 异步跑一条 shell：立即返回 id，输出分批回推 */
         @JavascriptInterface
         public String exec(String cmd) {
