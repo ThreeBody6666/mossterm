@@ -416,6 +416,17 @@ Android 15 x86_64 专用模拟器的初版独立包 `uicheck94` 上，浅色和�
 - **构建与产物**：`MossTerm-0.9.4.apk`（242,954,317 字节，SHA-256 `a7cf53dff51b7cd20758d1fd7b352a6d1dd3c6f04faf4d3064187040ddf07e4f`）、`MossTerm-0.9.4-lite.apk`（4,534,269 字节，SHA-256 `fcc14b378c1a7dbc5d1876a4c52285653804be156ab35fb981ba08a1748d372a`）、`MossTerm-0.9.4-demo.html`（646,131 字节，SHA-256 `0b07a368d9c13c7c3bfdba66f41c56686618d3b0605a6cb52b8fe60302cf697b`）；v2/v3 签名与 zipalign 通过，versionCode 108 / versionName 0.9.4。
 - **未验证**：真机已登录 Codex / Antigravity 账号下「完全权限」实际跳过确认执行与官方 ACP 模式交互。
 
+### 6.26 MossTerm v0.9.5 开发进度：可视化 MCP 管理、思考过程翻译插件与 GitHub Actions CI（2026-12-30）
+
+- **可视化 MCP 服务器管理（第一梯队 #1）**：
+  - 原生 `src/McpConfigStore.java`（纯 MIT、零第三方依赖、Java 8 兼容）：支持 Codex `/root/.codex/config.toml`（非破坏性按段编辑，完整保留无关配置与注释，自动引号化含点号名称）与 Antigravity `/root/.gemini/antigravity/mcp_config.json`（`mcpServers` + `serverUrl`/`disabled`）；`list()` 返回的 `env` / `headers` 密钥一律脱敏，编辑支持 `keepEnvKeys` / `keepHeaderKeys` 保留磁盘原值，`sync()` 在原生层跨引擎直拷贝完整配置（明文密钥不经过 WebView JS）；拒绝路径穿越、符号链接逃逸、换行控制字符与非本机明文 `http://` 地址。
+  - `src/CodexShellXX.java` 暴露 `mcpList` / `mcpUpsert` / `mcpToggle` / `mcpDelete` / `mcpSync` 桥接接口；前端新增 `src/www/mcp.js`、`src/www/mcp.css` 并在设置页、全部功能与 `tools/make-demo.js` 离线演示中接入（双引擎标签、常用预设一键填入、STDIO/HTTPS 切换、启停、跨引擎同步、二次确认删除）；同步更新 `tools/repack.js`、`tools/test-integration.js`、`tools/test-native.sh`、`tools/test-offline.py`。
+- **思考过程翻译插件（第二梯队 #3，`thoughtTranslate`）**：
+  - 在 `src/www/plugins.js` / `plugins.css` 新增默认关闭的可选插件，开启后针对英文为主的 `.moss-thought` 思考展开区提供手动「译为中文」按钮及「原文 / 译文 / 双语」视图切换，使用内存级缓存（不写入 `localStorage`），零自动外网请求；关闭后立即清理全部翻译节点。
+- **GitHub Actions CI 落地**：将 `tools/ci-workflow-template.yml` 升级并落地为 `.github/workflows/ci.yml`（预装 `python3-pil`、先构建 `MossTerm-demo.html` 并传入 `WEB_DEMO`、覆盖 `test-mcp.js` 等 14 组独立前端套测与完整 `test-native.sh` JVM 单测含 `McpConfigStoreTest`）。
+- **验证**：JDK 21 `--release 8 -parameters` 编译并跑通 `McpConfigStoreTest` **26 项全通**；本机 Windows Headless Edge + Playwright 跑通 `test-mcp.js`（10）、`test-plugins.js`（42，含思考翻译与防竞态修复）、`test-vscreen.js`（9）、`test-engines.js`（54）、`test-hive.js`（13）、`test-ui.js` 含 `WEB_DEMO`（106）、`test-channels.js`（71）、`test-appjs.js`（56）、`test-markdown.js`（44）、`test-bridge.js`（34），共 **465 项断言全通**。
+- **未验证**：`CodexShellXX.java` 需在含 `android.jar` 的环境（或推送后通过 GitHub Actions `native-jvm`）完成全量编译与 `test-native.sh` 回归；`test-features.js` / `test-workbench.js` / `test-insets.js` / `test-motion.js` 依赖 Linux POSIX/Pillow 环境，推送后由 GitHub Actions `frontend-playwright` 全量验收。
+
 ## 7. 测试
 
 ### 7.1 vc90 离线回归

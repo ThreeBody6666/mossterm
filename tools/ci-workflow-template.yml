@@ -31,19 +31,29 @@ jobs:
             node --check "$f"
           done
 
-      - name: Install Playwright Chromium (isolated outside repo)
+      - name: Install Playwright Chromium & Pillow (isolated outside repo)
         run: |
           mkdir -p /tmp/pw
           npm --prefix /tmp/pw install --no-save playwright
           /tmp/pw/node_modules/.bin/playwright install --with-deps chromium
+          python3 -c "import PIL" 2>/dev/null || sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil
+
+      - name: Build offline demo HTML
+        run: |
+          mkdir -p out
+          node tools/make-demo.js out/MossTerm-demo.html
+          ls -lh out/MossTerm-demo.html
 
       - name: Run Playwright & Node test suites
         env:
           NODE_PATH: /tmp/pw/node_modules
+          WEB_DEMO: out/MossTerm-demo.html
         run: |
           set +e
+          # Note: tools/test-integration.js is driven by tools/test-offline.py --browser on ARM64 Linux.
           SUITES=(
             tools/test-plugins.js
+            tools/test-mcp.js
             tools/test-vscreen.js
             tools/test-engines.js
             tools/test-hive.js
@@ -56,7 +66,6 @@ jobs:
             tools/test-features.js
             tools/test-workbench.js
             tools/test-channels.js
-            tools/test-integration.js
           )
           FAILED=0
           echo "### Frontend Test Summary" >> "$GITHUB_STEP_SUMMARY"
@@ -72,12 +81,6 @@ jobs:
             fi
           done
           exit $FAILED
-
-      - name: Build offline demo HTML
-        run: |
-          mkdir -p out
-          node tools/make-demo.js out/MossTerm-demo.html
-          ls -lh out/MossTerm-demo.html
 
       - name: Upload MossTerm-demo.html artifact
         uses: actions/upload-artifact@v4
@@ -116,4 +119,4 @@ jobs:
         run: |
           bash tools/test-native.sh
           echo "### Native JVM Tests" >> "$GITHUB_STEP_SUMMARY"
-          echo "All suites in \`tools/test-native.sh\` passed (including ProtocolTest, HiveCoordinatorTest, VirtualScreenTest)." >> "$GITHUB_STEP_SUMMARY"
+          echo "All suites in \`tools/test-native.sh\` passed (including ProtocolTest, HiveCoordinatorTest, VirtualScreenTest, McpConfigStoreTest)." >> "$GITHUB_STEP_SUMMARY"

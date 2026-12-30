@@ -160,7 +160,7 @@ async function main() {
     // interpreted as a fling even on an empty page and can consume the next tap.
     await touch('Start',300,610);
     for (const x of [276,248,210,180,150,127,115]) await touch('Move',x,610);
-    await frame();await touch('End');await settled();
+    await frame();await page.waitForTimeout(60);await touch('End');await settled();
     check(await evalPage(()=>!$('#app').inert && !history.state?.codexPanel && $('#inp').value==='留在本对话的草稿'),'向左滑过阈值收起会话记录并保留原草稿');
     await tap('#btnDrawer');await opened();
     check(await evalPage(()=>$('#drawer').getBoundingClientRect().left===0),'滑动后单次点击即可重新打开');

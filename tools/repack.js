@@ -348,7 +348,7 @@ const replace = new Map();
     return st.isFile();
   });
   const want = new Set(['index.html', 'app.js', 'app.css', 'acp-bridge.mjs',
-    'conversation.js', 'workspace.js', 'project.js', 'workbench.js', 'library.js', 'workbench.css', 'picker.js', 'picker.css', 'hive.js', 'hive.css', 'vscreen.js', 'vscreen.css', 'plugins.js', 'plugins.css', 'studio.svg', 'chat.svg']);
+    'conversation.js', 'workspace.js', 'project.js', 'workbench.js', 'library.js', 'workbench.css', 'picker.js', 'picker.css', 'hive.js', 'hive.css', 'vscreen.js', 'vscreen.css', 'mcp.js', 'mcp.css', 'plugins.js', 'plugins.css', 'studio.svg', 'chat.svg']);
   for (const f of want) if (!files.includes(f)) throw new Error('缺少网页资源 ' + f);
   for (const f of files) {
     if (!want.has(f)) continue;

@@ -12,7 +12,7 @@ if [[ -n "${ANDROID_JSON_JAR:-}" ]]; then
   json=()
 fi
 javac --release 8 -encoding UTF-8 -classpath "$cp" -d "$classes" \
-  src/CodexShellXX.java src/HiveCoordinator.java src/PrivilegeBroker.java src/VirtualScreenController.java src/MossVirtualScreenCore.java src/MobileChannel.java src/DirectChat.java src/ProjectTransfer.java src/ChatProtocol.java src/TurnAlerts.java src/AntigravityLogin.java src/CodexLogin.java src/QuotaQuery.java \
+  src/CodexShellXX.java src/HiveCoordinator.java src/PrivilegeBroker.java src/VirtualScreenController.java src/MossVirtualScreenCore.java src/MobileChannel.java src/DirectChat.java src/ProjectTransfer.java src/ChatProtocol.java src/TurnAlerts.java src/AntigravityLogin.java src/CodexLogin.java src/QuotaQuery.java src/McpConfigStore.java \
   tools/test-native/Log.java tools/test-native/RuntimeTest.java tools/test-native/TurnAlertsTest.java tools/test-native/AntigravityLoginTest.java tools/test-native/CodexLoginTest.java tools/test-native/QuotaQueryTest.java tools/test-native/ThemeTest.java tools/test-native/android/util/Base64.java "${json[@]}"
 java -cp "$classes:$cp" com.codexmobile.terminalapp.RuntimeTest
 java -cp "$classes:$cp" com.codexmobile.terminalapp.TurnAlertsTest
@@ -22,10 +22,11 @@ java -cp "$classes:$cp" com.codexmobile.terminalapp.CodexLoginTest
 java -cp "$classes:$cp" com.codexmobile.terminalapp.QuotaQueryTest
 if [[ -n "${ANDROID_JSON_JAR:-}" ]]; then
   # android.jar 中的 org.json 不实现解析，流式协议必须用真实解析器跑。
-  javac --release 8 -encoding UTF-8 -classpath "$classes:$cp" -d "$classes" tools/test-native/ProtocolTest.java tools/test-native/HiveCoordinatorTest.java tools/test-native/VirtualScreenTest.java
+  javac --release 8 -encoding UTF-8 -classpath "$classes:$cp" -d "$classes" tools/test-native/ProtocolTest.java tools/test-native/HiveCoordinatorTest.java tools/test-native/VirtualScreenTest.java tools/test-native/McpConfigStoreTest.java
   java -cp "$classes:$cp" com.codexmobile.terminalapp.ProtocolTest
   java -cp "$classes:$cp" com.codexmobile.terminalapp.HiveCoordinatorTest
   java -cp "$classes:$cp" com.codexmobile.terminalapp.VirtualScreenTest
+  java -cp "$classes:$cp" com.codexmobile.terminalapp.McpConfigStoreTest
 else
   echo 'SKIP ProtocolTest (set ANDROID_JSON_JAR to an executable Android org.json jar)'
 fi

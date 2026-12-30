@@ -1768,6 +1768,34 @@ public class CodexShellXX extends Activity {
         @JavascriptInterface
         public String vscreenApps() { return getVscreen().listLaunchableApps(); }
 
+        private File mcpRootDir() {
+            if (pathHasSymlink("/root")) return null;
+            return workspaceHostDir("/root");
+        }
+
+        @JavascriptInterface
+        public String mcpList() { return McpConfigStore.list(mcpRootDir()); }
+
+        @JavascriptInterface
+        public String mcpUpsert(String target, String name, String specJson) {
+            return McpConfigStore.upsert(mcpRootDir(), target, name, specJson);
+        }
+
+        @JavascriptInterface
+        public String mcpToggle(String target, String name, boolean enabled) {
+            return McpConfigStore.toggle(mcpRootDir(), target, name, enabled);
+        }
+
+        @JavascriptInterface
+        public String mcpDelete(String target, String name) {
+            return McpConfigStore.delete(mcpRootDir(), target, name);
+        }
+
+        @JavascriptInterface
+        public String mcpSync(String fromTarget, String toTarget, String name) {
+            return McpConfigStore.sync(mcpRootDir(), fromTarget, toTarget, name);
+        }
+
         /** 异步跑一条 shell：立即返回 id，输出分批回推 */
         @JavascriptInterface
         public String exec(String cmd) {
