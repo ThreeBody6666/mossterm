@@ -238,6 +238,49 @@ function demo() {
       return id;
     },
     kill:()=>{},
+    mcpList:()=>{
+      const mask=v=>!v?'':v.length<=6?'••••':v.slice(0,3)+'•••'+v.slice(-4);
+      const demoMcp=window.__demoMcp||(window.__demoMcp=[
+        {target:'codex',name:'context7',transport:'stdio',enabled:true,command:'npx',args:['-y','@upstash/context7-mcp'],url:'',env:{CONTEXT7_API_KEY:'demo-key-1234'},headers:{}},
+        {target:'antigravity',name:'filesystem',transport:'stdio',enabled:true,command:'npx',args:['-y','@modelcontextprotocol/server-filesystem','/root'],url:'',env:{},headers:{}},
+      ]);
+      const toView=s=>({target:s.target,name:s.name,transport:s.transport,enabled:s.enabled!==false,command:s.command||'',args:s.args||[],url:s.url||'',
+        envKeys:Object.entries(s.env||{}).map(([key,v])=>({key,masked:mask(v),hasValue:!!v})),
+        headerKeys:Object.entries(s.headers||{}).map(([key,v])=>({key,masked:mask(v),hasValue:!!v}))});
+      return JSON.stringify({ok:true,codexPath:'/root/.codex/config.toml',antigravityPath:'/root/.gemini/antigravity/mcp_config.json',servers:demoMcp.map(toView)});
+    },
+    mcpUpsert:(target,name,specJson)=>{
+      const demoMcp=window.__demoMcp||(window.__demoMcp=[]);
+      const spec=JSON.parse(specJson||'{}');
+      const idx=demoMcp.findIndex(x=>x.target===target && x.name===name);
+      const prev=idx>=0?demoMcp[idx]:null;
+      const keep=(m,ks,old)=>{const o={};(ks||[]).forEach(k=>{if(old&&old[k])o[k]=old[k];});Object.assign(o,m||{});return o;};
+      const rec={target,name,transport:spec.transport==='http'?'http':'stdio',enabled:spec.enabled!==false,
+        command:spec.command||'',args:spec.args||[],url:spec.url||'',
+        env:keep(spec.env,spec.keepEnvKeys,prev?.env),headers:keep(spec.headers,spec.keepHeaderKeys,prev?.headers)};
+      if (idx>=0) demoMcp[idx]=rec; else demoMcp.push(rec);
+      return JSON.stringify({ok:true});
+    },
+    mcpToggle:(target,name,enabled)=>{
+      const item=(window.__demoMcp||[]).find(x=>x.target===target && x.name===name);
+      if (!item) return JSON.stringify({ok:false,error:'未找到该 MCP 服务器'});
+      item.enabled=!!enabled; return JSON.stringify({ok:true});
+    },
+    mcpDelete:(target,name)=>{
+      const list=window.__demoMcp||[];
+      const idx=list.findIndex(x=>x.target===target && x.name===name);
+      if (idx<0) return JSON.stringify({ok:false,error:'未找到该 MCP 服务器'});
+      list.splice(idx,1); return JSON.stringify({ok:true});
+    },
+    mcpSync:(from,to,name)=>{
+      const list=window.__demoMcp||[];
+      const src=list.find(x=>x.target===from && x.name===name);
+      if (!src) return JSON.stringify({ok:false,error:'源引擎中不存在该 MCP 服务器'});
+      const copy=JSON.parse(JSON.stringify(src)); copy.target=to;
+      const idx=list.findIndex(x=>x.target===to && x.name===name);
+      if (idx>=0) list[idx]=copy; else list.push(copy);
+      return JSON.stringify({ok:true});
+    },
   };
 }
 const base=path.resolve(process.env.WEB_ASSETS || path.join(__dirname,'../src/www'));
@@ -252,6 +295,7 @@ const html = read('index.html')
   .replace('<link rel="stylesheet" href="picker.css">',()=>'<style>'+read('picker.css')+'</style>')
   .replace('<link rel="stylesheet" href="hive.css">',()=>'<style>'+read('hive.css')+'</style>')
   .replace('<link rel="stylesheet" href="vscreen.css">',()=>'<style>'+read('vscreen.css')+'</style>')
+  .replace('<link rel="stylesheet" href="mcp.css">',()=>'<style>'+read('mcp.css')+'</style>')
   .replace('<link rel="stylesheet" href="plugins.css">',()=>'<style>'+read('plugins.css')+'</style>')
   .replace('<link rel="stylesheet" href="workbench.css">',()=>`<style>${read('workbench.css')}
     .demo-tag{flex:none;font-size:11px}
@@ -264,7 +308,7 @@ const html = read('index.html')
   .replace('src="studio.svg"', 'src="data:image/svg+xml;base64,' + Buffer.from(read('studio.svg')).toString('base64') + '"')
   .replace('src="chat.svg"', 'src="data:image/svg+xml;base64,' + Buffer.from(read('chat.svg')).toString('base64') + '"')
   .replace('<script src="conversation.js"></script>',()=>`<script>(${demo.toString()})();</script><script>${read('conversation.js')}</script>`)
-  .replace(/<script src="(workspace|project|workbench|library|plugins|picker|hive|vscreen|app)\.js"><\/script>/g,(_,f)=>`<script>${read(f+'.js')}</script>`);
+  .replace(/<script src="(workspace|project|workbench|library|plugins|mcp|picker|hive|vscreen|app)\.js"><\/script>/g,(_,f)=>`<script>${read(f+'.js')}</script>`);
 const output = process.argv[2] || path.resolve(__dirname,'../out/Codex-Mobile-demo.html');
 fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,html);
 console.log(output);

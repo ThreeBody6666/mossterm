@@ -1,6 +1,6 @@
 # MossTerm 交接状态（给 Gemini 网页端 / GitHub MCP / 手机端 / 本机开发）
 
-> 更新时间：2026-12-28（v0.9.4 已发布：补「完全权限」并参考 dsh-Go 重做运行权限页、思考过程与工具调用过程行）  
+> 更新时间：2026-12-30（已新增可视化 MCP 服务器管理、思考过程翻译插件与 GitHub Actions CI 工作流，待打包发版 `v0.9.5`）  
 > 仓库：`https://github.com/ThreeBody6666/mossterm`（分支：`main`，已切换为 Public 公开开源）  
 > 协议：MIT（核心原创，详见 `LICENSE` 与 `NOTICE`）  
 > 最近已发布 Release：**[`v0.9.4`](https://github.com/ThreeBody6666/mossterm/releases/tag/v0.9.4)**（`versionCode 108`，1,744 项断言全通，已含 4.32 MB Lite 升级包）
@@ -64,12 +64,14 @@
 ## 3. 还没做的 / 下一步计划
 
 1. ✅ 第 5 节原生 Java 桥接已完成（`src/CodexShellXX.java`）。
-2. ✅ v0.9.3（vc107）已完成打包、签名、校验与发布（`MossTerm-0.9.3.apk` / `MossTerm-0.9.3-lite.apk` / `MossTerm-0.9.3-demo.html`）。
-3. **第一梯队剩余 2 项（需改原生 Java 层）**：
-   - 可视化 MCP 服务器管理（兼容 Codex `~/.codex/config.toml` 与 Antigravity 配置）；
+2. ✅ v0.9.3（vc107）与 v0.9.4（vc108）已完成打包、签名、校验与发布。
+3. ✅ **第一梯队 #1：可视化 MCP 服务器管理已完成**（`src/McpConfigStore.java` + `CodexShellXX` 桥接 + `src/www/mcp.js` / `mcp.css` + `tools/test-native/McpConfigStoreTest.java` 26 项 + `tools/test-mcp.js` 10 项）：兼容 Codex `/root/.codex/config.toml`（非破坏性保序编辑）与 Antigravity `/root/.gemini/antigravity/mcp_config.json`，支持 STDIO / HTTPS 预设与表单、环境变量/请求头脱敏保原值与原生层跨引擎一键同步。
+4. ✅ **第二梯队最后 1 项：思考过程翻译插件已完成**（`thoughtTranslate`，默认关闭零侵入，英文思考展开区支持「译为中文」与「原文 / 译文 / 双语」视图切换，纯内存缓存且零自动外网请求）。
+5. ✅ **GitHub Actions CI 工作流已落地**（`.github/workflows/ci.yml`，覆盖 14 组前端/Playwright 回归、`WEB_DEMO` 离线演示产物与完整 `tools/test-native.sh` JVM 单测）。
+6. **第一梯队剩余 1 项（需改原生 Java 层）**：
    - SSH 远程主机模式（手机遥控电脑/云服务器，密钥安全存储）。
-4. **第二梯队剩余 1 项**：思考过程翻译插件。
-5. **明确不做**：酒馆（SillyTavern）、伙伴小屋、桌宠、内置论坛/社区。
+7. **待发版打包**：在有 Android SDK (`android.jar` / `d8` / `apksigner`) 与底包/签名密钥的环境中打包验证并发布 `v0.9.5`。
+8. **明确不做**：酒馆（SillyTavern）、伙伴小屋、桌宠、内置论坛/社区。
 
 ---
 

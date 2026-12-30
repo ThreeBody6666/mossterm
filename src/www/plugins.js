@@ -50,6 +50,13 @@ const Plugins = (() => {
       defaultOn: false,
       desc: '在设置页增加定时任务入口，支持周期触发常用指令（前台运行时自动执行）或随时一键手动触发；关闭立即停表零开销。',
     },
+    {
+      id: 'thoughtTranslate',
+      name: '思考过程翻译',
+      scope: '效率插件',
+      defaultOn: false,
+      desc: '在英文思考过程展开区提供「翻译」与「原文 / 译文 / 双语」视图切换，仅手动触发、内存缓存且零自动外网请求；关闭零侵入。',
+    },
   ];
 
   const TIER_ORDER = ['minimal', 'none', 'low', 'medium', 'auto', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
@@ -82,6 +89,8 @@ const Plugins = (() => {
 
   // Live streaming thought & tool tracking (memory-only, never persisted to storage)
   const thoughtState = { active: false, text: '', startedAt: 0, elapsedMs: 0, open: true, userToggled: false, node: null, timer: 0 };
+  const thoughtTrCache = new Map();
+  const thoughtCardMeta = new WeakMap();
 
   function loadFlags() {
     const out = {};
@@ -128,6 +137,7 @@ const Plugins = (() => {
     }
     if (id === 'sandboxPreview') syncSandboxObserver();
     if (id === 'schedules') syncScheduleTimer();
+    if (id === 'thoughtTranslate') syncAllThoughtTranslateBars();
     refreshAll();
   }
 
@@ -749,6 +759,143 @@ const Plugins = (() => {
       if (active && !open) ticker.scrollTop = ticker.scrollHeight;
     }
     if (full) full.textContent = open ? thoughtState.text : '';
+    syncThoughtTranslateCard(card, thoughtState.text, open, active);
+  }
+
+  function needsThoughtTranslation(text) {
+    const s = String(text || '').trim();
+    if (s.length < 16) return false;
+    const latin = (s.match(/[A-Za-z]/g) || []).length;
+    const cjk = (s.match(/[\u4e00-\u9fff]/g) || []).length;
+    return latin >= 16 && (cjk === 0 || latin > cjk * 3);
+  }
+
+  function getThoughtMeta(card) {
+    let m = thoughtCardMeta.get(card);
+    if (!m) {
+      m = { source: '', translated: '', mode: 'orig', busy: false, error: '' };
+      thoughtCardMeta.set(card, m);
+    }
+    return m;
+  }
+
+  async function translateThoughtText(text) {
+    const src = String(text || '').trim();
+    if (!src) return '';
+    if (thoughtTrCache.has(src)) return thoughtTrCache.get(src);
+    let translated = '';
+    if (typeof window.__mossThoughtTranslate === 'function') {
+      translated = String(await window.__mossThoughtTranslate(src) || '').trim();
+    } else {
+      throw new Error('请先在自定义翻译器或已解锁的模型渠道中配置翻译服务');
+    }
+    if (!translated) throw new Error('翻译结果为空');
+    if (thoughtTrCache.size >= 32) thoughtTrCache.delete(thoughtTrCache.keys().next().value);
+    thoughtTrCache.set(src, translated);
+    return translated;
+  }
+
+  function syncThoughtTranslateCard(card, sourceText, open, active) {
+    if (!card || !card.isConnected) return;
+    const body = card.querySelector('.moss-thought-body');
+    const full = card.querySelector('.moss-thought-full');
+    if (!body || !full) return;
+
+    const meta = getThoughtMeta(card);
+    if (typeof sourceText === 'string') {
+      if (meta.source !== sourceText) {
+        meta.source = sourceText;
+        if (!thoughtTrCache.has(sourceText.trim())) {
+          meta.translated = '';
+          meta.error = '';
+          if (meta.mode !== 'orig') meta.mode = 'orig';
+        }
+      }
+    }
+
+    const enabled = isEnabled('thoughtTranslate');
+    if (!enabled) {
+      body.querySelector('.moss-tr-bar')?.remove();
+      body.querySelector('.moss-thought-tr')?.remove();
+      full.hidden = false;
+      return;
+    }
+
+    const showBar = open && !active && needsThoughtTranslation(meta.source);
+    let bar = body.querySelector('.moss-tr-bar');
+    let trBox = body.querySelector('.moss-thought-tr');
+    if (!showBar) {
+      if (bar) bar.hidden = true;
+      if (trBox) trBox.hidden = true;
+      full.hidden = false;
+      return;
+    }
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'moss-tr-bar';
+      body.insertBefore(bar, full);
+    }
+    if (!trBox) {
+      trBox = document.createElement('div');
+      trBox.className = 'moss-thought-tr';
+      body.appendChild(trBox);
+    }
+    bar.hidden = false;
+
+    const hasTr = !!meta.translated;
+    bar.innerHTML = `<button type="button" class="moss-tr-act" ${meta.busy ? 'disabled' : ''}>${meta.busy ? '翻译中…' : hasTr ? '重译' : '译为中文'}</button>` +
+      (hasTr ? `<div class="moss-tr-modes" role="group" aria-label="思考翻译视图">
+        <button type="button" data-tr-mode="orig" aria-pressed="${meta.mode === 'orig'}">原文</button>
+        <button type="button" data-tr-mode="zh" aria-pressed="${meta.mode === 'zh'}">译文</button>
+        <button type="button" data-tr-mode="both" aria-pressed="${meta.mode === 'both'}">双语</button>
+      </div>` : '') +
+      (meta.error ? `<span class="moss-tr-err">${esc(meta.error)}</span>` : '');
+
+    bar.onclick = async e => {
+      const modeBtn = e.target.closest('[data-tr-mode]');
+      if (modeBtn) {
+        meta.mode = modeBtn.dataset.trMode;
+        syncThoughtTranslateCard(card, meta.source, card.dataset.open === 'true', card.dataset.live === 'true');
+        return;
+      }
+      if (e.target.closest('.moss-tr-act')) {
+        if (meta.busy) return;
+        meta.busy = true;
+        meta.error = '';
+        syncThoughtTranslateCard(card, meta.source, card.dataset.open === 'true', card.dataset.live === 'true');
+        try {
+          meta.translated = await translateThoughtText(meta.source);
+          if (meta.mode === 'orig') meta.mode = 'zh';
+        } catch (err) {
+          meta.error = String(err?.message || err || '翻译失败').slice(0, 80);
+        } finally {
+          meta.busy = false;
+          syncThoughtTranslateCard(card, meta.source, card.dataset.open === 'true', card.dataset.live === 'true');
+        }
+      }
+    };
+
+    if (hasTr && meta.mode === 'zh') {
+      full.hidden = true;
+      trBox.hidden = false;
+      trBox.textContent = meta.translated;
+    } else if (hasTr && meta.mode === 'both') {
+      full.hidden = false;
+      trBox.hidden = false;
+      trBox.textContent = meta.translated;
+    } else {
+      full.hidden = false;
+      trBox.hidden = true;
+      trBox.textContent = '';
+    }
+  }
+
+  function syncAllThoughtTranslateBars() {
+    $$('.moss-thought').forEach(card => {
+      const meta = getThoughtMeta(card);
+      const src = meta.source || card.querySelector('.moss-thought-full')?.textContent || card.querySelector('.moss-thought-ticker')?.textContent || '';
+      syncThoughtTranslateCard(card, src, card.dataset.open === 'true', card.dataset.live === 'true');
+    });
   }
 
   function handleThoughtChunk(u) {
@@ -1704,6 +1851,7 @@ const Plugins = (() => {
     compareSemver, checkUpdates, openUpdater, renderUpdateSheet,
     scanSandboxBlocks, openSandbox, buildSandboxSrcdoc,
     addSchedule, runScheduleTask, openSchedules, renderSchedulesSheet,
+    needsThoughtTranslation, syncAllThoughtTranslateBars,
     refreshAll, bind,
   };
 })();

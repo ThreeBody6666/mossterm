@@ -190,7 +190,7 @@ async function main() {
     await tap('#btnMode');
     await page.waitForSelector('#workBody [data-go=write]');
     await tap('#workBody [data-go=write]');
-    await page.waitForFunction(() => window.pluginLab.fullAccess === false && !state.restricted);
+    await page.waitForFunction(() => window.pluginLab.fullAccess === false && !state.restricted && ACP.phase === 'ready');
 
     // 2b. Official ACP Mode Pill & Sheet (hidden when engine sends no modes, shown when provided, danger mode requires confirmation)
     check(await page.evaluate(() => document.querySelector('#btnMode').hidden),
@@ -453,6 +453,53 @@ async function main() {
       !document.querySelector('#testSvgCodeBlock .sandbox-open-btn') &&
       document.querySelector('#btnSchedules').hidden),
       '关闭沙盒预览与定时任务插件后立即清理按钮与入口');
+
+    // 6b. Opt-in Tier-2 Plugin: Thought Process Translation
+    await page.evaluate(() => {
+      const conn = ACP.connectionId;
+      onNative('acp', 'acp_update', JSON.stringify({
+        sessionId: 's-tr',
+        update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Inspecting repository architecture and planning the minimal safe patch.' } },
+      }), conn);
+      onNative('acp', 'acp_done', JSON.stringify({ stopReason: 'end_turn' }), conn);
+    });
+    check(await page.evaluate(() => !document.querySelector('.moss-tr-bar')),
+      '思考过程翻译插件默认关闭时对思考卡片零侵入');
+    await tap('#btnState');
+    await tap('#btnPlugins');
+    await page.locator('[data-toggle-plugin="thoughtTranslate"]').tap();
+    await tap('#workClose');
+    await page.evaluate(() => {
+      let calls = 0;
+      window.__mossThoughtTranslate = async src => {
+        calls++;
+        window.__trCalls = calls;
+        return '正在检查仓库架构并规划最小安全补丁。';
+      };
+      const cards = Array.from(document.querySelectorAll('.moss-thought'));
+      const last = cards[cards.length - 1];
+      last.closest('.step-group')?.setAttribute('open', '');
+      last.querySelector('.moss-thought-head')?.click();
+    });
+    await page.waitForSelector('.moss-tr-bar .moss-tr-act');
+    await tap('.moss-tr-bar .moss-tr-act');
+    await page.waitForFunction(() => (document.querySelector('.moss-thought-tr')?.textContent || '').includes('最小安全补丁'));
+    check(await page.evaluate(() =>
+      document.querySelector('.moss-thought-tr')?.textContent.includes('最小安全补丁') &&
+      document.querySelector('.moss-thought-full')?.hidden === true &&
+      window.__trCalls === 1),
+      '开启思考翻译后可手动译为中文并切换到译文视图');
+    await page.locator('.moss-tr-modes button[data-tr-mode="both"]').tap();
+    check(await page.evaluate(() =>
+      document.querySelector('.moss-thought-full')?.hidden === false &&
+      document.querySelector('.moss-thought-tr')?.hidden === false),
+      '思考翻译支持双语对照视图切换');
+    await tap('#btnState');
+    await tap('#btnPlugins');
+    await page.locator('[data-toggle-plugin="thoughtTranslate"]').tap();
+    await tap('#workClose');
+    check(await page.evaluate(() => !document.querySelector('.moss-tr-bar') && !document.querySelector('.moss-thought-tr')),
+      '关闭思考过程翻译插件后立即清理翻译条与译文节点');
 
     // 7. Narrow viewport 320x568 with Prism theme + Quota Vial + Effort Pill
     await page.setViewportSize({ width: 320, height: 568 });

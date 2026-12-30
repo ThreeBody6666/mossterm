@@ -649,6 +649,7 @@ function renderSettings() {
   $('#modelLabel').title=modelValue('model');
   $('#btnModel').setAttribute('aria-label',(state.channel?'选择渠道模型，':'模型与推理强度，')+displayModel);
   $('#btnChannels').hidden=Picker.anti() || !(hasBridge && typeof Codex.channelList==='function');
+  if (typeof McpManager !== 'undefined') McpManager.refreshSummary();
   $('#btnRuntime').hidden=!(hasBridge && typeof Codex.acpStopIdle==='function');
   $('#btnScope').hidden=Picker.direct() || !hasBridge;
   $('#runtimeSummary').textContent=$('#engineStatus').textContent;
@@ -1899,6 +1900,7 @@ function bindUI() {
     ACP.phase === 'auth' ? Picker.signIn() : appInfo.runtimeIssue ? LocalEngine.open() : reconnect();
   $('#btnScope').onclick=()=>LocalEngine.permissions(openSettings);
   $('#btnRuntime').onclick=()=>LocalEngine.open(openSettings);
+  if ($('#btnMcp')) $('#btnMcp').onclick=()=>typeof McpManager!=='undefined' && McpManager.open(openSettings);
   $('#btnDrawer').onclick = openDrawer;
   bindDrawerDrag();
   bindSheetDrag();
