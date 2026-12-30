@@ -811,12 +811,13 @@ function formatDuration(ms) {
 }
 function toolLiveTail(text) {
   if (!text) return '';
+  const out = [];
   const lines = String(text).split(/\r?\n/);
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const l = lines[i].trim();
-    if (l) return l.slice(0, 140);
+  for (let i = lines.length - 1; i >= 0 && out.length < 3; i--) {
+    const l = lines[i].trimEnd();
+    if (l.trim()) out.unshift(l.length > 140 ? l.slice(0, 140) + '…' : l);
   }
-  return '';
+  return out.join('\n');
 }
 function toolHTML(t) {
   const label = { run:'运行中', ok:'完成', bad:'失败', stopped:'已停止' }[t.status] || '已结束';
@@ -867,12 +868,47 @@ function msgBodyHTML(m) {
   let content = user ? Workbench.messageExtras(m) + esc(m.text) : md(m.text);
   if (m.error) content += `<div class="failure">${esc(m.error)}${m.auth ? '<button data-action="login">'+(state.channel?'查看渠道':'去登录')+'</button>' : ''}</div>`;
   if (m.stopped || m.interrupted) content += `<p class="interrupted">${esc(m.stopped || '上次连接中断，本地回复可能不完整')}</p>`;
-  if (m.pending) content += `<div class="mstat">${esc(m.status || '正在思考…')}</div>`;
+  if (m.pending && !m._hasTurnHead) content += `<div class="mstat">${esc(m.status || '正在思考…')}</div>`;
   return content;
+}
+function turnHeadHTML(m, liveText) {
+  const live = !!(m.pending || m.streaming);
+  const status = live
+    ? `<span class="turn-status live mstat"><i class="turn-dot" aria-hidden="true"></i><span>${esc(liveText || m.status || '思考中…')}</span></span>`
+    : (m.turnDurationMs > 0 ? `<span class="turn-status done">${esc(formatDuration(m.turnDurationMs))}</span>` : '');
+  const mark = icon(Picker.direct() ? 'chat' : Picker.anti() ? 'orbit' : 'run');
+  return `<div class="mhead"><span class="mark">${mark}</span><span class="turn-agent">${Picker.label()}</span><span class="stamp">${esc(m.model || '')}</span>${status}</div>`;
+}
+const turnHeads = new WeakMap();
+function ensureTurnHead(m, beforeNode) {
+  if (!m || m.tool || m.role === 'user') return null;
+  const feed = $('#feed');
+  if (!feed) return null;
+  let head = turnHeads.get(m);
+  if (!head || !head.isConnected) {
+    head = document.createElement('div');
+    head.className = 'agent-turn-head';
+    turnHeads.set(m, head);
+    const anchor = beforeNode && beforeNode.parentElement === feed ? beforeNode : messageNodes.get(m);
+    if (anchor && anchor.parentElement === feed) feed.insertBefore(head, anchor);
+    else feed.appendChild(head);
+  }
+  m._hasTurnHead = true;
+  head.dataset.live = String(!!(m.pending || m.streaming));
+  head.innerHTML = turnHeadHTML(m, m._liveLabel || m.status);
+  return head;
+}
+function syncTurnHead(m, liveLabel) {
+  if (!m || m.tool || m.role === 'user') return;
+  if (typeof liveLabel === 'string') m._liveLabel = liveLabel;
+  const head = turnHeads.get(m);
+  if (!head || !head.isConnected) return;
+  head.dataset.live = String(!!(m.pending || m.streaming));
+  head.innerHTML = turnHeadHTML(m, m._liveLabel || m.status);
 }
 function messageHTML(m) {
   const user = m.role === 'user';
-  const head = m.tool || user ? '' : `<div class="mhead"><span class="mark">${icon(Picker.direct()?'chat':Picker.anti()?'orbit':'run')}</span>${Picker.label()}<span class="stamp">${esc(m.model || '')}</span></div>`;
+  const head = m.tool || user || m._hasTurnHead ? '' : `<div class="mhead"><span class="mark">${icon(Picker.direct()?'chat':Picker.anti()?'orbit':'run')}</span>${Picker.label()}<span class="stamp">${esc(m.model || '')}</span></div>`;
   let actions = '';
   if (!m.tool && !m.pending && !m.streaming) {
     if (m.text) actions += `<button data-action="copy" aria-label="复制消息">${icon('copy')}</button>`;
@@ -920,9 +956,24 @@ function messageNode(m) {
 function render() {
   const feed = $('#feed');
   $('#hero').hidden = !!state.messages.length;
+  $$('.agent-turn-head',feed).forEach(el => el.remove());
   $$('.step-group',feed).forEach(el => el.remove());
   $$('.msg',feed).forEach(el => el.remove());
-  for (const m of state.messages) feed.appendChild(messageNode(m));
+  let firstToolNode = null;
+  for (const m of state.messages) {
+    if (!m.tool && m.role === 'assistant') {
+      m._hasTurnHead = !!firstToolNode;
+      const node = messageNode(m);
+      feed.appendChild(node);
+      if (firstToolNode) ensureTurnHead(m, firstToolNode);
+      firstToolNode = null;
+    } else {
+      const node = messageNode(m);
+      feed.appendChild(node);
+      if (m.tool && !firstToolNode) firstToolNode = node;
+      else if (m.role === 'user') firstToolNode = null;
+    }
+  }
   Workbench.foldSteps();
   if (state.messages.length) scrollBottom(true);
   else feed.scrollTop = 0;
@@ -955,6 +1006,10 @@ function patchMsg(m, follow = true) {
     const scrollers='.table-scroll,.code pre';
     const offsets=m.tool?[]:$$(scrollers,node).map(el=>el.scrollLeft);
     node.innerHTML = messageHTML(m);
+    if (m._hasTurnHead) {
+      node.classList.toggle('empty-turn', !m.text && !m.error && !m.stopped && !m.interrupted);
+      syncTurnHead(m);
+    }
     renderedAt.set(m,Date.now());
     if (offsets.some(Boolean)) $$(scrollers,node).forEach((el,i)=>{if(offsets[i])el.scrollLeft=offsets[i];});
     if (pos) { const next = $('.tool-b',node); if (next) next.scrollTop = pos; }
@@ -1023,16 +1078,18 @@ function send(text, queued = null) {
     state.refs = []; state.images = []; renderRef();
     $('#inp').value = ''; autosize();
   }
-  const ph = { role:'assistant', engine:state.engine, text:'', pending:true, streaming:true, status:'', model:modelValue('model') };
+  const ph = { role:'assistant', engine:state.engine, text:'', pending:true, streaming:true, status:'', model:modelValue('model'), startedAt:Date.now(), _hasTurnHead:true };
   if (connectionId && typeof Codex.acpPromptFor === 'function') ph.turnId = localId();
   state.acpMsg = ph; state.acpTools = Object.create(null); state.busy = true;
   state.messages.push(user,ph);
   $('#hero').hidden = true;
-  for (const m of [user,ph]) {
-    const node = messageNode(m);
-    node.classList.add('msg-enter');
-    $('#feed').appendChild(node);
-  }
+  const userNode = messageNode(user);
+  userNode.classList.add('msg-enter');
+  $('#feed').appendChild(userNode);
+  const phNode = messageNode(ph);
+  phNode.classList.add('msg-enter', 'empty-turn');
+  $('#feed').appendChild(phNode);
+  ensureTurnHead(ph, phNode);
   scrollBottom(true); updateSendState(); renderSettings(); saveCurrent();
   if (!hasBridge) {
     setTimeout(() => {
@@ -1082,10 +1139,12 @@ function finishTurn(result = {}) {
       activity.tool.status = cancelled || m.error ? 'stopped' : 'ended'; patchMsg(activity);
     }
   }
-  Object.assign(m,{ pending:false, streaming:false, status:'' });
+  if (m.startedAt && !m.turnDurationMs) m.turnDurationMs = Math.max(0, Date.now() - m.startedAt);
+  Object.assign(m,{ pending:false, streaming:false, status:'', _liveLabel:'' });
   Object.assign(state,{ busy:false, stopping:false, job:null, acpMsg:null, acpTools:Object.create(null) });
   ACP.queuedPrompt = null;
   Workbench.foldSteps();
+  syncTurnHead(m);
   patchMsg(m); updateSendState(); renderSettings(); saveCurrent(); scrollBottom();
   if (panel === 'drawer') renderSessions();
   Workbench.afterTurn(m,result,stopping);
@@ -1241,6 +1300,7 @@ function appendChunk(text) {
   const firstDirectChunk = !m.text && m.engine === 'direct';
   if (m.boundary && m.text) m.text += '\n\n';
   m.boundary = false; m.pending = false; m.status = ''; m.text += text;
+  syncTurnHead(m, '正在回复…');
   patchMsg(m);
   // Preserve the first visible words even if Android reclaims the process before
   // the first periodic checkpoint. Later deltas share the existing write timer.
@@ -1321,6 +1381,13 @@ function upsertAcpTool(u) {
   const duration = u.rawOutput?.durationMs ?? u.rawInput?.durationMs;
   if (typeof duration === 'number' && Number.isFinite(duration)) t.durationMs = duration;
   else if (prevStatus === 'run' && t.status !== 'run' && t.startedAt && t.durationMs == null) t.durationMs = Math.max(0, Date.now() - t.startedAt);
+  if (t.status === 'bad' && prevStatus !== 'bad') t.open = true;
+  if (state.acpMsg) {
+    const label = t.status === 'run'
+      ? `正在${t.verb || '执行'} ${(t.summary || t.name || '').slice(0, 36)}`
+      : t.status === 'bad' ? `${t.verb || '工具'}失败 · ${(t.summary || t.name || '').slice(0, 30)}` : '继续处理中…';
+    syncTurnHead(state.acpMsg, label);
+  }
   patchMsg(m); checkpoint();
 }
 function toolChangeList(u) {
@@ -2174,14 +2241,15 @@ function showApproval() {
     }
   }
   $('#btnApprove').disabled = true;
+  if (state.acpMsg) syncTurnHead(state.acpMsg, '等待你的授权…');
   try { dialog.showModal(); syncChrome(); } catch (_) { return answerApproval(false); }
-  // Avoid a tap intended for the previous control or the preceding request.
+  // Brief guard against ghost double-tap from the preceding control without feeling frozen.
   approvalTimer = setTimeout(() => {
     if (pendingApproval === id && Date.now() < req.deadline) {
       $('#btnApprove').disabled = false;
       if (optionChoices) for (const button of $$('button', optionChoices)) button.disabled = false;
     }
-  },450);
+  },180);
 }
 function answerApproval(allow) {
   const id = pendingApproval;

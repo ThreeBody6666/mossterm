@@ -2745,7 +2745,7 @@ public class CodexShellXX extends Activity {
             }
             params.put("cwd", sessionCwd);
             params.put("mcpServers", new JSONArray());
-            if (!restricted && fullAccessEnabled()) {
+            if (!isAntigravity() && !restricted && fullAccessEnabled()) {
                 JSONObject codex = new JSONObject();
                 codex.put("sandbox", "danger-full-access");
                 codex.put("approvalPolicy", "never");
@@ -2966,10 +2966,9 @@ public class CodexShellXX extends Activity {
                 if (sshCmd == null) throw new IllegalStateException("找不到指定的 SSH 远程主机配置");
                 return sshCmd;
             }
-            if (isAntigravity()) return "exec /root/.codex-mobile/bin/antigravity acp --stdio --disable-telemetry" +
-                    (fullAccessEnabled() && !restricted ? " --dangerously-skip-permissions" : "");
+            if (isAntigravity()) return "exec /root/.codex-mobile/bin/antigravity acp --stdio --disable-telemetry";
             if (restricted) return "exec /root/.codex-mobile/bin/codex-acp --message-streaming --sandbox=read-only --mcp-approval-policy=deny";
-            if (fullAccessEnabled()) return "exec /root/.codex-mobile/bin/codex-acp --message-streaming --mcp-approval-policy=allow";
+            if (fullAccessEnabled()) return "exec /root/.codex-mobile/bin/codex-acp --message-streaming --sandbox=danger-full-access --mcp-approval-policy=allow --codex-args=-c '--codex-args=approval_policy=\"never\"'";
             // Do not pin --sandbox on normal sessions: the official ACP mode list must include all modes.
             return "exec /root/.codex-mobile/bin/codex-acp --message-streaming";
         }

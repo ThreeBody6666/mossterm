@@ -282,17 +282,21 @@
 
 /* ===== 4. Live Streaming Thought Card & Tool Output Enhancements ===== */
 .moss-thought {
-  width:min(100%,722px); margin:8px auto 0;
+  width:min(calc(100% - 10px), 712px);
+  margin:2px 0 2px max(10px, calc((100% - 722px) / 2 + 10px));
+  padding-left:14px;
+  border-left:1.5px solid var(--line);
 }
+.step-group .moss-thought { width:100%; margin:2px 0; padding-left:0; border-left:0 }
 .moss-thought-head {
-  display:flex; align-items:center; gap:8px; width:100%;
-  min-height:32px; padding:4px 8px; text-align:left;
-  font-size:13px; color:var(--hint); border-radius:10px;
+  display:flex; align-items:center; gap:7px; width:100%;
+  min-height:30px; padding:3px 6px 3px 2px; text-align:left;
+  font-size:13px; color:var(--hint); border-radius:8px;
 }
 .moss-thought-head:active { background:var(--wash) }
 .moss-thought-glyph {
-  width:22px; height:22px; border-radius:7px; flex:none;
-  display:grid; place-items:center; background:var(--wash); color:var(--green);
+  width:18px; height:18px; border-radius:5px; flex:none;
+  display:grid; place-items:center; background:transparent; color:var(--green);
 }
 .moss-thought-glyph svg { width:14px; height:14px }
 .moss-thought[data-live=true] .moss-thought-glyph { animation:pulse-dot 1.2s ease-in-out infinite }

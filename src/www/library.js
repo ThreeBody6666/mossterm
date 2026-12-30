@@ -267,21 +267,38 @@ const LocalEngine=(()=>{
       storage.setItem(fullKey,on?'1':'');
     } catch(_){}
   }
-  function permissionValue(){ return state.restricted?'read-only':fullAccess()?'full-access':'write'; }
-  function permissionLabel(){ return state.restricted?'只读分析':fullAccess()?'完全权限':'工作区可写'; }
+  function permissionValue(){ return state.restricted?'read-only':(!Picker.anti() && fullAccess())?'full-access':'write'; }
+  function permissionLabel(){
+    if (typeof Plugins !== 'undefined' && typeof Plugins.officialModeLabel === 'function') {
+      const live = Plugins.officialModeLabel();
+      if (live) return live;
+    }
+    return state.restricted?'只读分析':(!Picker.anti() && fullAccess())?'完全权限':'工作区可写';
+  }
   function permissions(previous=Workbench.features){
     if (Picker.direct()) return toast('纯聊天不运行项目工具');
+    if (typeof Plugins !== 'undefined' && typeof Plugins.hasOfficialModes === 'function' && Plugins.hasOfficialModes()) {
+      return Plugins.openModeSheet();
+    }
     const anti=state.engine==='antigravity', current=permissionValue();
+    if (anti) {
+      Workbench.page('运行权限',{
+        head:Workbench.note('Antigravity 的审查与权限完全由官方 ACP 协议在会话内动态下发与控制，不注入非官方启动参数。'),
+        body:'<div class="help-entry"><h3>当前状态</h3><p>会话就绪后，若官方 CLI 下发了可选审查模式，输入栏与本入口会自动切换为官方实时模式面板（原地切换、不清空对话）；涉及命令或文件修改时，将直接展示官方授权选项。</p></div>'+
+          '<div class="help-entry"><h3>安全边界</h3><p>虚拟屏安全红线独立生效。若需只读隔离或完全权限，可切至 Codex 引擎或等待官方下发模式。</p></div>',
+        back:previous
+      });
+      return;
+    }
     const rows=[
-      !anti?['read','只读分析','search','以 read-only 启动引擎，拒绝额外授权，适合阅读代码和检查改动。']:null,
-      ['write','工作区可写','new','允许修改工作区；引擎另行请求权限时按官方策略逐次询问。'],
-      ['full','完全权限','run','官方 danger-full-access + 不询问：可修改任意文件并执行任意命令，跳过确认。'],
-    ].filter(Boolean);
+      ['read','只读分析（read-only）','search','以官方 --sandbox=read-only 启动 Codex，拒绝额外授权，适合阅读代码与审查改动。'],
+      ['write','工作区可写（默认）','new','允许修改当前工作区；超出范围时按官方策略弹出逐次授权。'],
+      ['full','完全权限（danger-full-access）','run','官方 --sandbox=danger-full-access + approval_policy=never：跳过确认执行命令与修改文件。'],
+    ];
     Workbench.page('运行权限',{
-      head:Workbench.note('每个对话固定一种运行权限。切换时会新建空白对话，原有记录和待发消息留在原对话。'),
+      head:Workbench.note('当官方 ACP 下发实时模式时，将直接在当前对话内原地切换；未下发时可在此按官方启动参数新建会话。'),
       body:rows.map(([id,name,sym,desc])=>Workbench.row(current===id?'check':sym,name+(current===id?' · 当前':''),id,desc)).join('')+
-        '<div class="help-entry"><h3>适用范围</h3><p>此设置用于模型调用的工具。你主动执行的终端命令、导入文件和编辑器保存仍能修改项目。虚拟屏安全红线独立生效，不受完全权限影响。</p></div>'+
-        Workbench.note(anti?'Antigravity 使用官方 --dangerously-skip-permissions 开启完全权限。':'完全权限使用官方 Codex danger-full-access 与 approvalPolicy=never 预设；只读分析仍固定 read-only 并拒绝额外授权。'),
+        '<div class="help-entry"><h3>适用范围</h3><p>此设置仅作用于 Agent 工具调用。虚拟屏安全红线独立生效，不受完全权限影响。</p></div>',
       back:previous
     });
     $('#workBody').onclick=e=>{
@@ -289,7 +306,7 @@ const LocalEngine=(()=>{
       if(key===current)return closePanel();
       if (!canSwitch()) return;
       if(key==='full'){
-        Workbench.actions('开启完全权限？',Workbench.note('完全权限会跳过工具确认，并允许模型修改任意文件、执行任意命令（'+(anti?'Antigravity 官方 --dangerously-skip-permissions':'Codex 官方 danger-full-access + never')+'）。仅在信任当前项目时使用。')+
+        Workbench.actions('开启完全权限？',Workbench.note('完全权限将使用官方 Codex --sandbox=danger-full-access 与 approval_policy=never，跳过工具确认并允许修改任意文件。仅在信任当前项目时开启。')+
           Workbench.note('虚拟屏安全红线独立生效，不受此开关影响。')+
           '<div class="choices"><button data-go="back">取消</button><button data-go="confirm" class="action">开启完全权限</button></div>',id=>{
             if(id==='back')return permissions(previous);

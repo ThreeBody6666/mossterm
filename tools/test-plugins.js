@@ -209,8 +209,14 @@ async function main() {
     await tap('#modeConfirmOk');
     await page.waitForFunction(() => !ACP.configPending && modelValue('mode') === 'full-access');
     check(await page.evaluate(() => document.querySelector('#btnMode').dataset.risk === 'danger' &&
-      document.querySelector('#modePillLabel').textContent === '全自动'),
-      '确认开启官方高权限模式后常驻警示胶囊并可随时点按切回');
+      document.querySelector('#modePillLabel').textContent === '全自动' &&
+      LocalEngine.permissionLabel() === '全自动'),
+      '确认开启官方高权限模式后常驻警示胶囊且与运行权限入口统一文案');
+    await page.evaluate(() => LocalEngine.permissions());
+    await page.waitForSelector('#modeSheet:not([hidden])');
+    check(await page.evaluate(() => !document.querySelector('#modeSheet').hidden),
+      '存在官方 ACP 模式时，点击「运行权限」直达官方实时模式面板，原地切换不清空对话');
+    await tap('#modeSheetClose');
 
     // 2c. Live thinking (dsh-Go style process row) & tool rows
     await page.fill('#inp', '测试流式思考与命令');

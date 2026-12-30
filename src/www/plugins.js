@@ -258,6 +258,15 @@ const Plugins = (() => {
     return null;
   }
 
+  function hasOfficialModes() {
+    const info = resolveOfficialModes();
+    return !!(info && info.items.length >= 2);
+  }
+  function officialModeLabel() {
+    const info = resolveOfficialModes();
+    return (info && info.current?.name) ? info.current.name : '';
+  }
+
   function appPermission() {
     if (typeof LocalEngine === 'undefined' || typeof LocalEngine.permissionValue !== 'function') return null;
     return { value: LocalEngine.permissionValue(), label: LocalEngine.permissionLabel ? LocalEngine.permissionLabel() : '' };
@@ -949,6 +958,7 @@ const Plugins = (() => {
     thoughtState.text = (thoughtState.text + piece).slice(-12000);
     ensureThoughtCard();
     updateThoughtDom();
+    if (typeof syncTurnHead === 'function' && state?.acpMsg) syncTurnHead(state.acpMsg, '思考中…');
   }
 
   function finishThought(collapse = true) {
@@ -1898,7 +1908,7 @@ const Plugins = (() => {
     CATALOG, isEnabled, setEnabled, syncToneFromPrefs, countEnabled,
     open, renderCatalogHtml, groupAntigravityModels, resolveEffort,
     buildSliderHtml, syncSliderDom, wireSlider, renderEffortPill, openEffortSheet, renderEffortSheet,
-    resolveOfficialModes, renderModePill, openModeSheet, renderModeSheet,
+    resolveOfficialModes, hasOfficialModes, officialModeLabel, renderModePill, openModeSheet, renderModeSheet,
     renderQuotaPill, openQuotaSheet, renderQuotaSheet, matchModelQuota,
     collectOverview, openOverview, renderOverviewSheet,
     compareSemver, checkUpdates, openUpdater, renderUpdateSheet,

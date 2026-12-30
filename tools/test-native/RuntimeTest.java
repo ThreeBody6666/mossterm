@@ -623,13 +623,17 @@ public final class RuntimeTest {
         check(codexMeta != null && "danger-full-access".equals(codexMeta.optString("sandbox"))
                 && "never".equals(codexMeta.optString("approvalPolicy")),
                 "完全权限通过官方 session/new _meta.codex 下发 danger-full-access + never");
-        check(full.commandLine().contains("--mcp-approval-policy=allow"), "完全权限 Codex 启动允许 MCP 授权");
+        check(full.commandLine().contains("--sandbox=danger-full-access")
+                && full.commandLine().contains("--mcp-approval-policy=allow")
+                && full.commandLine().contains("approval_policy=\"never\""),
+                "完全权限 Codex 启动透传官方 danger-full-access、approval_policy=never 与 MCP 授权");
         full.restricted = true;
         check(!full.newSessionParams().has("_meta") && full.commandLine().contains("--sandbox=read-only"),
                 "只读分析覆盖完全权限");
         full.restricted = false;
         full.engine = "antigravity";
-        check(full.commandLine().contains("--dangerously-skip-permissions"), "Antigravity 完全权限使用官方 --dangerously-skip-permissions");
+        check(!full.commandLine().contains("--dangerously-skip-permissions") && !full.newSessionParams().has("_meta"),
+                "Antigravity 启动不注入非官方 --dangerously-skip-permissions 或 codex _meta");
         full.closeQuietly();
     }
 }

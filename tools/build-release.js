@@ -47,7 +47,11 @@ function sha256File(filePath) {
 
 function run(cmd, args, opts = {}) {
   console.log('+', cmd, args.join(' '));
-  execFileSync(cmd, args, { stdio: 'inherit', cwd: REPO, ...opts });
+  if (process.platform === 'win32' && /\.(bat|cmd)$/i.test(cmd)) {
+    execFileSync('cmd.exe', ['/d', '/c', cmd, ...args], { stdio: 'inherit', cwd: REPO, ...opts });
+  } else {
+    execFileSync(cmd, args, { stdio: 'inherit', cwd: REPO, ...opts });
+  }
 }
 
 function main() {

@@ -266,12 +266,11 @@ public final class SshHostStore {
 
             String agentCmd;
             if ("antigravity".equals(eng)) {
-                agentCmd = "exec antigravity acp --stdio --disable-telemetry"
-                        + (fullAccess && !restricted ? " --dangerously-skip-permissions" : "");
+                agentCmd = "exec antigravity acp --stdio --disable-telemetry";
             } else if (restricted) {
                 agentCmd = "exec codex-acp --message-streaming --sandbox=read-only --mcp-approval-policy=deny";
             } else if (fullAccess) {
-                agentCmd = "exec codex-acp --message-streaming --mcp-approval-policy=allow";
+                agentCmd = "exec codex-acp --message-streaming --sandbox=danger-full-access --mcp-approval-policy=allow --codex-args=-c '--codex-args=approval_policy=\"never\"'";
             } else {
                 agentCmd = "exec codex-acp --message-streaming";
             }

@@ -214,8 +214,13 @@ async function main() {
         !document.querySelector('.tool-live-line');
     }), '工具链正确识别 MCP、剥离 bash -lc 壳层、统计 Diff +2/-1、结束后收起尾行并在过程组保留「1 项失败」');
 
-    await page.locator('.tool[data-status="bad"] .tool-h').tap();
     await page.waitForSelector('.tool[data-status="bad"] .tool-fix');
+    check(await page.evaluate(() => {
+      const head = document.querySelector('.agent-turn-head');
+      const group = document.querySelector('.step-group');
+      const tb = document.querySelector('.tool[data-status="bad"] .tool-b');
+      return !!head && !!group && (head.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && tb && !tb.hidden;
+    }), 'Agent 身份头位于工具过程组上方且失败工具自动展开报错');
     await tap('.tool[data-status="bad"] .tool-fix');
     check(await page.evaluate(() => {
       const v = document.querySelector('#inp')?.value || '';

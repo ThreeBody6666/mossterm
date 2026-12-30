@@ -95,12 +95,14 @@ public final class SshHostStoreTest {
                     && acpCodexRo.contains("cd '\\''/Users/alice/work'\\'' && exec codex-acp"),
                     "SSH ACP 只读模式优先覆盖完全权限并禁用 PTY (-T)");
             String acpCodexFull = SshHostStore.buildAcpCommand(root, id, "codex", false, true);
-            check(acpCodexFull != null && acpCodexFull.contains("--mcp-approval-policy=allow")
+            check(acpCodexFull != null && acpCodexFull.contains("--sandbox=danger-full-access")
+                    && acpCodexFull.contains("--mcp-approval-policy=allow")
                     && !acpCodexFull.contains("--sandbox=read-only"),
-                    "SSH ACP Codex 完全权限透传 --mcp-approval-policy=allow");
+                    "SSH ACP Codex 完全权限透传官方 danger-full-access 与 --mcp-approval-policy=allow");
             String acpAnti = SshHostStore.buildAcpCommand(root, id, "antigravity", false, true);
-            check(acpAnti != null && acpAnti.contains("exec antigravity acp --stdio --disable-telemetry --dangerously-skip-permissions"),
-                    "SSH ACP Antigravity 完全权限透传官方参数");
+            check(acpAnti != null && acpAnti.contains("exec antigravity acp --stdio --disable-telemetry")
+                    && !acpAnti.contains("--dangerously-skip-permissions"),
+                    "SSH ACP Antigravity 启动使用官方参数且不注入非法 --dangerously-skip-permissions");
             check(SshHostStore.buildAcpCommand(root, "nonexistent", "codex", false, false) == null,
                     "未知主机 ID 构造 SSH ACP 命令返回 null");
 
