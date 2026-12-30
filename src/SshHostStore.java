@@ -234,6 +234,77 @@ public final class SshHostStore {
     }
 
     /**
+     * 查找已保存的主机记录（只读，供原生桥构造远程 ACP 会话使用）。
+     */
+    static HostRecord findHost(File rootfsRoot, String rawId) {
+        try {
+            if (rootfsRoot == null) return null;
+            String id = normalizeId(rawId);
+            if (id == null) return null;
+            return findById(readHosts(rootfsRoot), id);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * 构造通过 SSH stdio 隧道直连远端电脑/服务器 Agent（codex-acp / antigravity acp）的命令。
+     *
+     * 特性：
+     * - 使用 `ssh -T -o BatchMode=yes` 关闭伪终端避免 PTY 污染 ACP JSON-RPC 行协议；
+     * - 注入远端常见 PATH（含 Homebrew / ~/.local/bin / ~/.codex-mobile/bin），解决非登录 shell 找不到 CLI；
+     * - 严格单引号转义工作目录与远端命令，沿用 0600 私钥与安全选项。
+     */
+    public static String buildAcpCommand(File rootfsRoot, String rawId, String engineOverride,
+                                         boolean restricted, boolean fullAccess) {
+        try {
+            HostRecord h = findHost(rootfsRoot, rawId);
+            if (h == null) return null;
+            String eng = (engineOverride != null && ("codex".equals(engineOverride) || "antigravity".equals(engineOverride)))
+                    ? engineOverride
+                    : ("antigravity".equals(h.remoteAgent) ? "antigravity" : "codex");
+
+            String agentCmd;
+            if ("antigravity".equals(eng)) {
+                agentCmd = "exec antigravity acp --stdio --disable-telemetry"
+                        + (fullAccess && !restricted ? " --dangerously-skip-permissions" : "");
+            } else if (restricted) {
+                agentCmd = "exec codex-acp --message-streaming --sandbox=read-only --mcp-approval-policy=deny";
+            } else if (fullAccess) {
+                agentCmd = "exec codex-acp --message-streaming --mcp-approval-policy=allow";
+            } else {
+                agentCmd = "exec codex-acp --message-streaming";
+            }
+
+            StringBuilder remote = new StringBuilder();
+            remote.append("export PATH=\"$HOME/.local/bin:$HOME/.codex-mobile/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; ");
+            if (h.remoteWorkdir != null && !h.remoteWorkdir.isEmpty() && !"~".equals(h.remoteWorkdir)) {
+                if (h.remoteWorkdir.startsWith("~/")) {
+                    String sub = h.remoteWorkdir.substring(2);
+                    remote.append("cd \"$HOME\"/").append(shQuote(sub)).append(" && ");
+                } else {
+                    remote.append("cd ").append(shQuote(h.remoteWorkdir)).append(" && ");
+                }
+            }
+            remote.append(agentCmd);
+
+            StringBuilder sb = new StringBuilder();
+            sb.append("exec ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3");
+            sb.append(" -o StrictHostKeyChecking=accept-new");
+            sb.append(" -p ").append(h.port);
+            File kf = keyFile(rootfsRoot, h.id);
+            if ("key".equals(h.authType) && kf.isFile()) {
+                sb.append(" -o IdentitiesOnly=yes -i ").append(shQuote("/root/.ssh/mossterm_" + h.id + ".key"));
+            }
+            sb.append(' ').append(shQuote(h.user + "@" + h.host));
+            sb.append(' ').append(shQuote(remote.toString()));
+            return sb.toString();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /**
      * 构造连通性与远端 Agent 探测命令（安全只读，输出 OS 与可用 CLI）。
      */
     public static String buildProbeCommand(File rootfsRoot, String rawId) {

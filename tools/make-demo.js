@@ -324,6 +324,17 @@ function demo() {
       },120);
       return job;
     },
+    openSshSession:(hostId,eng)=>{
+      const host=(window.__demoSsh||[]).find(x=>x.id===hostId);
+      if (!host) return 'invalid';
+      reset(); engine=eng==='antigravity'?'antigravity':'codex'; channel=''; channelModel=''; cwd='/root';
+      connectionId='demo-ssh-conn-'+(++n); sessionId='demo-ssh-sid-'+n; ready=false;
+      setTimeout(()=>{
+        ready=true;
+        event('acp_ready',{engine,sshHostId:host.id,sshHostLabel:host.name,sshRemoteWorkdir:host.remoteWorkdir||'~',configOptions:catalogs[engine]||catalogs.codex});
+      },80);
+      return 'starting';
+    },
   };
 }
 const base=path.resolve(process.env.WEB_ASSETS || path.join(__dirname,'../src/www'));

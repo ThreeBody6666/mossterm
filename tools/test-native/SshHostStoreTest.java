@@ -86,6 +86,24 @@ public final class SshHostStoreTest {
             check(probe != null && probe.contains("MOSSTERM_SSH_OK") && probe.contains("command -v codex"),
                     "连通性探测命令包含标记与 Agent 检测");
 
+            // 4b. SSH ACP tunnel command construction (Codex normal/read-only/full-access & Antigravity)
+            String acpCodexRo = SshHostStore.buildAcpCommand(root, id, "codex", true, true);
+            check(acpCodexRo != null
+                    && acpCodexRo.startsWith("exec ssh -T -o BatchMode=yes")
+                    && acpCodexRo.contains("-i '/root/.ssh/mossterm_dev-mac.key'")
+                    && acpCodexRo.contains("codex-acp --message-streaming --sandbox=read-only --mcp-approval-policy=deny")
+                    && acpCodexRo.contains("cd '\\''/Users/alice/work'\\'' && exec codex-acp"),
+                    "SSH ACP 只读模式优先覆盖完全权限并禁用 PTY (-T)");
+            String acpCodexFull = SshHostStore.buildAcpCommand(root, id, "codex", false, true);
+            check(acpCodexFull != null && acpCodexFull.contains("--mcp-approval-policy=allow")
+                    && !acpCodexFull.contains("--sandbox=read-only"),
+                    "SSH ACP Codex 完全权限透传 --mcp-approval-policy=allow");
+            String acpAnti = SshHostStore.buildAcpCommand(root, id, "antigravity", false, true);
+            check(acpAnti != null && acpAnti.contains("exec antigravity acp --stdio --disable-telemetry --dangerously-skip-permissions"),
+                    "SSH ACP Antigravity 完全权限透传官方参数");
+            check(SshHostStore.buildAcpCommand(root, "nonexistent", "codex", false, false) == null,
+                    "未知主机 ID 构造 SSH ACP 命令返回 null");
+
             // 5. Security validations
             check(!parse(SshHostStore.upsert(root, new JSONObject().put("host", "-oProxyCommand=evil").put("user", "a").toString())).optBoolean("ok"),
                     "拒绝前导短横线 SSH 选项注入 host");

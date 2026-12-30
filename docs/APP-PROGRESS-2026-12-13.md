@@ -437,7 +437,7 @@ Android 15 x86_64 专用模拟器的初版独立包 `uicheck94` 上，浅色和�
 - **SSH 远程主机模式（第一梯队 #2）**：
   - 新增原生 `src/SshHostStore.java`（MIT 原创、Java 8 兼容）：主机档案存 `/root/.codex-mobile/ssh-hosts.json`，私钥原子写入 `/root/.ssh/mossterm_<id>.key` 并强制 `0600` 权限，仅写不回显（前端只见 SHA-256 指纹），删除同步销毁私钥；严格校验 `host` / `user` / `port` / `remoteWorkdir` 防 SSH 选项与命令注入，非交互安全构造 `ssh` 探测与执行命令。
   - `src/CodexShellXX.java` 新增 `sshList` / `sshUpsert` / `sshDelete` / `sshProbe` / `sshExec`；前端新增 `src/www/ssh.js` / `ssh.css`（主机卡片、写后不回显私钥表单、一键连通性与远端 Agent 探测、远程命令控制台），并同步接入离线演示、`repack.js`、`test-integration.js` 与 CI。
-- **验证**：JDK 21 `--release 8 -parameters` 跑通 `SshHostStoreTest` **15/15 PASS**；本地 Playwright 跑通 `test-ssh.js`（9）、`test-mcp.js`（10）、`test-plugins.js`（42）、`test-motion.js`（45）、`test-ui.js` 含 `WEB_DEMO`（106）等 12 组全通，并基于真机视口截图完成改前/改后视觉复核。
+- **验证**：JDK 21 `--release 8 -parameters` 跑通 `SshHostStoreTest` **19/19 PASS**；本地 Playwright 跑通 `test-ssh.js`（11）、`test-mcp.js`（10）、`test-plugins.js`（42）、`test-motion.js`（45）、`test-ui.js` 含 `WEB_DEMO`（106）等 12 组全通，并基于真机视口完成浅色、深色与黑曜棱镜多主题截图复核（含 SSH 远程直连 Agent 会话、蜂巢群聊、虚拟屏、抽屉与终端面板精修）。
 
 ## 7. 测试
 

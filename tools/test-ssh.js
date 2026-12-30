@@ -65,6 +65,28 @@ const sshFixture = `
     }, 20);
     return jobId;
   };
+  Codex.openSshSession = (id, eng, restricted) => {
+    const h = lab.hosts.find(x => x.id === id);
+    if (!h) return 'invalid';
+    lab.openedSsh = { id, eng, restricted };
+    const conn = 'ssh-conn-' + (++lab.seq);
+    window.lab.info.connectionId = conn;
+    window.lab.info.engine = eng;
+    window.lab.info.channel = '';
+    window.lab.info.restricted = !!restricted;
+    window.lab.info.ready = false;
+    setTimeout(() => {
+      window.lab.info.ready = true;
+      onNative('acp', 'acp_ready', JSON.stringify({
+        engine: eng,
+        sshHostId: h.id,
+        sshHostLabel: h.name,
+        sshRemoteWorkdir: h.remoteWorkdir,
+        configOptions: window.lab.options,
+      }), conn);
+    }, 25);
+    return 'starting';
+  };
 })();
 `;
 
@@ -131,6 +153,23 @@ async function main() {
     check(await page.evaluate(() => document.querySelector('#sshConsoleOut').textContent.includes('[exit 0]')),
       '远程命令面板可一键执行并回显远端输出与退出码');
     await tap('#workBack');
+    await page.waitForSelector('.ssh-card');
+
+    // 4b. Start direct remote SSH ACP session & switch back to local
+    await page.locator('[data-ssh-act="chat"]').tap();
+    await page.waitForFunction(() => ACP.phase === 'ready' && state.sshHost?.id === sshLab.openedSsh?.id);
+    check(await page.evaluate(() => {
+      const bar = document.querySelector('#threadBar');
+      return bar && !bar.hidden && bar.textContent.includes('SSH · Dev Box') && bar.textContent.includes('/srv/project');
+    }), '一键启动 SSH 远程 Agent 会话并在线程条展示远端主机与工作目录');
+    await tap('#threadBar [data-go="sshLeave"]');
+    await page.waitForFunction(() => !state.sshHost && ACP.phase === 'ready');
+    check(await page.evaluate(() => !document.querySelector('#threadBar [data-go="sshLeave"]')),
+      '点击线程条可一键切回本机环境');
+
+    // Re-open SSH panel to test double-confirm delete
+    await tap('#btnState');
+    await tap('#btnSsh');
     await page.waitForSelector('.ssh-card');
 
     // 5. Double-confirm delete removes host

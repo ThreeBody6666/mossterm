@@ -63,12 +63,15 @@ const SshManager = (() => {
   function renderHostCard(h) {
     const st = probeStatus.get(h.id);
     const confirming = confirmDeleteId === h.id;
+    const isCurrent = typeof state !== 'undefined' && state.sshHost && state.sshHost.id === h.id;
+    const canChat = typeof Codex !== 'undefined' && typeof Codex.openSshSession === 'function';
     const statusChip = st
       ? `<span class="ssh-chip ${st.state === 'ok' ? 'ok' : st.state === 'bad' ? 'bad' : ''}">${esc(st.detail)}</span>`
       : '';
-    return `<article class="ssh-card" data-ssh-id="${esc(h.id)}">
+    return `<article class="ssh-card${isCurrent ? ' active' : ''}" data-ssh-id="${esc(h.id)}">
       <div class="ssh-card-top">
         <span class="ssh-card-name">${esc(h.name || h.host)}</span>
+        ${isCurrent ? '<span class="ssh-badge">当前会话</span>' : ''}
         <span class="ssh-badge">${esc(agentLabel(h.remoteAgent))}</span>
         <span class="ssh-badge muted">:${esc(String(h.port || 22))}</span>
       </div>
@@ -78,7 +81,8 @@ const SshManager = (() => {
         ${statusChip}
       </div>
       <div class="ssh-actions">
-        <button type="button" class="primary" data-ssh-act="console">远程命令</button>
+        ${canChat ? `<button type="button" class="primary" data-ssh-act="chat">${isCurrent ? '重新连接会话' : '启动远程会话'}</button>` : ''}
+        <button type="button" ${canChat ? '' : 'class="primary" '}data-ssh-act="console">远程命令</button>
         <button type="button" data-ssh-act="probe" ${st?.state === 'running' ? 'disabled' : ''}>${st?.state === 'running' ? '测试中…' : '测试连接'}</button>
         <button type="button" data-ssh-act="edit">编辑</button>
         <button type="button" class="danger" data-ssh-act="delete">${confirming ? '确认删除？' : '删除'}</button>
@@ -140,6 +144,7 @@ const SshManager = (() => {
       const host = cache.hosts.find(h => h.id === id);
       if (!host) return;
       const act = btn.dataset.sshAct;
+      if (act === 'chat') return typeof openSshChat === 'function' && openSshChat(host);
       if (act === 'console') return openConsole(host, back);
       if (act === 'probe') return runProbe(host, back);
       if (act === 'edit') return openEditor(host, back);

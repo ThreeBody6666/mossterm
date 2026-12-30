@@ -1,8 +1,12 @@
 /* MossTerm SSH Remote Host Manager — GPU-light, theme-token aligned */
 .ssh-list { display:flex; flex-direction:column; gap:10px }
 .ssh-card {
-  border:1px solid var(--line); border-radius:15px; background:var(--surface);
-  padding:12px 13px; display:flex; flex-direction:column; gap:8px;
+  border:1px solid var(--line); border-radius:16px; background:var(--surface);
+  padding:13px 14px; display:flex; flex-direction:column; gap:8px;
+}
+.ssh-card.active {
+  border-color:color-mix(in srgb,var(--green) 50%,var(--line));
+  background:color-mix(in srgb,var(--wash) 34%,var(--surface));
 }
 .ssh-card-top { display:flex; align-items:center; gap:8px; min-width:0 }
 .ssh-card-name {

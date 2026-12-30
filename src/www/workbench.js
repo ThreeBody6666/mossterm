@@ -668,7 +668,10 @@ const Workbench = (() => {
     const bar=$('#threadBar');
     const chip=(id,symbol,label)=>`<button data-go="${id}">${icon(symbol)}<span>${esc(label)}</span></button>`;
     const context=contextSummary();
-    const html=(state.channel ? chip('channels','model',profile()?.name || '渠道已移除') : '')+
+    const sshLabel = state.sshHost
+      ? `SSH · ${state.sshHost.name}${state.sshHost.workdir && state.sshHost.workdir !== '~' ? ' · ' + state.sshHost.workdir : ''} · 切回本机` : '';
+    const html=(sshLabel ? chip('sshLeave','ssh',sshLabel) : '')+
+      (state.channel ? chip('channels','model',profile()?.name || '渠道已移除') : '')+
       (context?chip('context','clock',context):'')+
       (state.restricted ? chip('permission','gear','只读分析'):'')+
       (speaking?chip('silence','stop','停止朗读'):'')+
@@ -1503,6 +1506,7 @@ const Workbench = (() => {
       case 'plugins': return openPlugins();
       case 'mcp': return typeof McpManager !== 'undefined' && McpManager.open(features);
       case 'ssh': return typeof SshManager !== 'undefined' && SshManager.open(features);
+      case 'sshLeave': return typeof disconnectSshSession === 'function' && disconnectSshSession();
       case 'settings': return openSettings();
       case 'help': return help();
       case 'origin': return switchChat(state.origin);
@@ -1605,7 +1609,7 @@ const Workbench = (() => {
     });
     document.addEventListener('visibilitychange',()=>{ if (document.hidden && state.queue.length) pauseQueue(); });
   }
-  return {bind,reset,refresh,back,canLeave,hidden,submit,afterTurn,pauseQueue,enterSends:()=>prefs.enter!==false,
+  return {bind,reset,refresh,renderThread,back,canLeave,hidden,submit,afterTurn,pauseQueue,enterSends:()=>prefs.enter!==false,
     attach,renderRefs,native,share,messageAction,messageExtras,messageActions,foldSteps,foldEnabled:()=>prefs.fold!==false,locate,suggest,dismissCommands,commandKey,previewImage,
     page,actions,go,features,inputText,exportFile,search,note,empty,row,profile,channelDetail,channelModels,pinModel,alertSummary,setTone,openPlugins};
 })();

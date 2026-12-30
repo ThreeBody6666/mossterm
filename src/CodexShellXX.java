@@ -1819,6 +1819,37 @@ public class CodexShellXX extends Activity {
             return execIn(cmd, guestRoot());
         }
 
+        /** 通过 SSH 隧道直连远端主机的 codex-acp / antigravity acp 会话。 */
+        @JavascriptInterface
+        public String openSshSession(String hostId, String engine, boolean restricted) {
+            if (sUi != CodexShellXX.this) return "invalid";
+            if (!runtimeIssue.isEmpty() || mLaunch == null || runtime == null) return "unsupported";
+            File rootDir = mcpRootDir();
+            SshHostStore.HostRecord host = SshHostStore.findHost(rootDir, hostId);
+            if (host == null) return "invalid";
+            String eng = "antigravity".equals(engine) ? "antigravity"
+                    : "codex".equals(engine) ? "codex"
+                    : ("antigravity".equals(host.remoteAgent) ? "antigravity" : "codex");
+            boolean effRestricted = restricted && !"antigravity".equals(eng);
+            synchronized (ACP_LOCK) {
+                AcpSession previous = sAcp;
+                if (previous != null && previous.hasTurn()) return "busy";
+                acpStop();
+                AcpSession s = ensureAcp();
+                s.cwd = "/root";
+                s.engine = eng;
+                s.channel = null;
+                s.restricted = effRestricted;
+                s.resumeId = "";
+                s.sshHostId = host.id;
+                s.sshHostLabel = host.name;
+                s.sshRemoteWorkdir = host.remoteWorkdir;
+                s.sshRootDir = rootDir;
+                s.start();
+                return "starting";
+            }
+        }
+
         /** 异步跑一条 shell：立即返回 id，输出分批回推 */
         @JavascriptInterface
         public String exec(String cmd) {
@@ -2157,6 +2188,9 @@ public class CodexShellXX extends Activity {
                 o.put("cwd", s == null ? "/root" : s.cwd);
                 o.put("engine", s == null ? "codex" : s.engine);
                 o.put("channel", s == null || s.channel == null ? "" : s.channel.id);
+                o.put("sshHostId", s == null || s.sshHostId == null ? "" : s.sshHostId);
+                o.put("sshHostLabel", s == null || s.sshHostLabel == null ? "" : s.sshHostLabel);
+                o.put("sshRemoteWorkdir", s == null || s.sshRemoteWorkdir == null ? "" : s.sshRemoteWorkdir);
                 o.put("channelModel", s == null || s.channel == null ? "" : s.channel.model);
                 o.put("restricted",s!=null && s.restricted);
                 o.put("serviceActive",s!=null && s.runtimeServiceAcquired);
@@ -2388,6 +2422,10 @@ public class CodexShellXX extends Activity {
         volatile boolean starting = false;
         volatile boolean ready = false;
         volatile boolean closed = false;
+        volatile String sshHostId = "";
+        volatile String sshHostLabel = "";
+        volatile String sshRemoteWorkdir = "";
+        volatile File sshRootDir = null;
         final String connectionId = UUID.randomUUID().toString();
         String localId = "";  // UI conversation, assigned on the first accepted prompt
         String turnId = "";
@@ -2598,6 +2636,11 @@ public class CodexShellXX extends Activity {
         void attachSessionInfo(JSONObject init, JSONObject created) throws Exception {
             init.put("configOptions", readOptions(created));
             init.put("engine", engine);
+            if (sshHostId != null && !sshHostId.isEmpty()) {
+                init.put("sshHostId", sshHostId);
+                init.put("sshHostLabel", sshHostLabel == null ? sshHostId : sshHostLabel);
+                init.put("sshRemoteWorkdir", sshRemoteWorkdir == null ? "~" : sshRemoteWorkdir);
+            }
             JSONObject modes = created.optJSONObject("modes");
             if (modes != null) init.put("modes", modes);
             if (channel != null) init.put("mobileChannel", channel.descriptor());
@@ -2634,7 +2677,11 @@ public class CodexShellXX extends Activity {
 
         JSONObject newSessionParams() throws Exception {
             JSONObject params = new JSONObject();
-            params.put("cwd", cwd);
+            String sessionCwd = cwd;
+            if (sshHostId != null && !sshHostId.isEmpty()) {
+                sessionCwd = (sshRemoteWorkdir != null && sshRemoteWorkdir.startsWith("/")) ? sshRemoteWorkdir : ".";
+            }
+            params.put("cwd", sessionCwd);
             params.put("mcpServers", new JSONArray());
             if (!restricted && fullAccessEnabled()) {
                 JSONObject codex = new JSONObject();
@@ -2852,6 +2899,11 @@ public class CodexShellXX extends Activity {
         String commandLine() {
             // A user can change agy's routing file in the terminal. A stored conversation must never follow it.
             if (isDirect() || !validEngine(engine,channel==null?"":channel.id,restricted)) throw new IllegalStateException("引擎、渠道和权限不匹配");
+            if (sshHostId != null && !sshHostId.isEmpty()) {
+                String sshCmd = SshHostStore.buildAcpCommand(sshRootDir, sshHostId, engine, restricted, fullAccessEnabled());
+                if (sshCmd == null) throw new IllegalStateException("找不到指定的 SSH 远程主机配置");
+                return sshCmd;
+            }
             if (isAntigravity()) return "exec /root/.codex-mobile/bin/antigravity acp --stdio --disable-telemetry" +
                     (fullAccessEnabled() && !restricted ? " --dangerously-skip-permissions" : "");
             if (restricted) return "exec /root/.codex-mobile/bin/codex-acp --message-streaming --sandbox=read-only --mcp-approval-policy=deny";

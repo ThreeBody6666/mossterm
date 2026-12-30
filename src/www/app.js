@@ -228,12 +228,56 @@ function newSession(cwd = state.cwd, channel = state.channel, restricted=state.r
     }
   }
   resetChat();
+  state.sshHost = null;
   state.engine=engine; state.channel=channel;state.channelModel=channelModel;
   state.restricted=restricted;
   selectProject(cwd);
   closePanel(); render(); autosize(); warmUp({reset:true,prepared}); updateSendState();
   if (keptDraft) toast('已新建对话，原草稿保留在原会话中');
   return true;
+}
+function openSshChat(host, engineOverride) {
+  if (!host || !host.id) return false;
+  if (!hasBridge || typeof Codex.openSshSession !== 'function') {
+    toast('当前环境不支持 SSH 远程会话'); return false;
+  }
+  if (!canSwitch() || state.resuming) return false;
+  const eng = (engineOverride === 'antigravity' || engineOverride === 'codex')
+    ? engineOverride
+    : (host.remoteAgent === 'antigravity' ? 'antigravity' : 'codex');
+  const effRestricted = eng === 'codex' && state.restricted;
+  if (!saveCurrent() || !store.activate('', appInfo.root, '', effRestricted, eng, '')) {
+    toast('未能保存当前对话，已取消连接'); return false;
+  }
+  let res = '';
+  try { res = Codex.openSshSession(host.id, eng, effRestricted); } catch (_) { res = 'error'; }
+  if (res !== 'starting' && res !== 'ready') {
+    store.activate(state.id, state.cwd, state.channel, state.restricted, state.engine, state.channelModel);
+    toast(res === 'busy' ? '当前任务尚未结束' : res === 'unsupported' ? '本机运行时未就绪，无法启动 SSH' : '无法建立 SSH 远程会话');
+    return false;
+  }
+  resetChat();
+  state.engine = eng;
+  state.channel = '';
+  state.channelModel = '';
+  state.restricted = effRestricted;
+  state.sshHost = { id: host.id, name: host.name || host.host, workdir: host.remoteWorkdir || '~' };
+  selectProject(appInfo.root);
+  ACP.mode = 'native';
+  ACP.connectionId = nativeState().connectionId || '';
+  closePanel(); render(); autosize();
+  engineStatus('starting', `正在通过 SSH 连接 ${state.sshHost.name}…`, []);
+  Workbench.renderThread(); renderSettings(); updateSendState();
+  toast(`正在连接远程主机 ${state.sshHost.name}`);
+  return true;
+}
+function disconnectSshSession() {
+  if (!state.sshHost) return;
+  if (!canSwitch() || state.resuming) return;
+  state.sshHost = null;
+  if (newSession(state.cwd, '', state.restricted, state.engine, '', true)) {
+    toast('已切回本机环境');
+  }
 }
 function canSwitch() {
   if (ACP.configPending) { toast('请等待本次设置完成'); return false; }
@@ -1114,8 +1158,16 @@ function handleAcpEvent(kind, text) {
     ACP.queuedPrompt = null;
     if (info.auth && info.auth !== 'unknown') ACP.auth = info.auth;
     historyNotice();
+    if (capabilities.sshHostId || info.sshHostId) {
+      state.sshHost = {
+        id: capabilities.sshHostId || info.sshHostId,
+        name: capabilities.sshHostLabel || info.sshHostLabel || capabilities.sshHostId || info.sshHostId,
+        workdir: capabilities.sshRemoteWorkdir || info.sshRemoteWorkdir || '~',
+      };
+    }
     ACP.images = capabilities.agentCapabilities?.promptCapabilities?.image === true;
     engineStatus('ready', '', capabilities.configOptions);
+    Workbench.renderThread();
     if (m?.pending && !state.stopping) { m.status = '正在思考…'; m.model = modelValue('model'); patchMsg(m); }
     if (state.messages.length) saveCurrent();
   } else if (kind === 'acp_options') {

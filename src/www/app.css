@@ -261,14 +261,15 @@ h1 { text-align:center; font-size:clamp(25px,7vw,32px); font-weight:680; letter-
 .row > span + svg:last-child { margin-left:0 }
 #sessionList,#fileList,#fileText { flex:1; overflow:auto; min-height:0; overscroll-behavior:contain }
 #sessionList { margin-top:7px; padding:8px 0; border-top:1px solid var(--line) }
-.drawer-footer { display:flex; border-top:1px solid var(--line); padding-top:6px; flex:none }
-.drawer-footer button { justify-content:center }
-.ditem { display:flex; align-items:center; border-radius:13px; margin-bottom:4px }
+.drawer-footer { display:flex; gap:6px; border-top:1px solid var(--line); padding-top:8px; flex:none }
+.drawer-footer button { justify-content:center; background:var(--surface); border:1px solid var(--line); border-radius:13px; min-height:44px; font-size:14px; font-weight:560 }
+.drawer-footer button:active { background:var(--wash); color:var(--green); border-color:transparent }
+.ditem { display:flex; align-items:center; border-radius:14px; margin-bottom:4px; border:1px solid transparent; transition:background-color 140ms ease-out, border-color 140ms ease-out }
 .ditem .row { flex:1; gap:10px }
 .ditem .icon svg { color:var(--hint); width:18px }
 .ditem .dtxt,.file-entry .filename { flex:1; margin:0; color:inherit; max-width:none; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .ditem small { display:block; font-size:12px; color:var(--hint); margin-top:3px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
-.ditem.active { background:var(--wash); color:var(--green) }
+.ditem.active { background:var(--wash); color:var(--green); border-color:color-mix(in srgb,var(--green) 24%,transparent) }
 .ditem.active .row svg,.file-entry .dir { color:var(--green) }
 .dempty { color:var(--hint); text-align:center; padding:44px 6px; font-size:14px; line-height:1.9 }
 .dempty button { margin-top:15px }
@@ -358,19 +359,23 @@ h1 { text-align:center; font-size:clamp(25px,7vw,32px); font-weight:680; letter-
 #approvalOptionChoices button { flex:1 1 42%; min-width:0 }
 #btnDeny { background:var(--muted) }
 /* Local shell is deliberately distinct from the chat input. */
-.termwrap { color-scheme:dark; --hint:#a6b6ad; --paper:#101b17; --ink:#eaf7ef; --green:#8ee7bd; --muted:#23372e; --line:#30433a; color:var(--ink); background:var(--paper); padding:5px 12px 6px }
-.termwrap .heading { margin:0; border-bottom:1px solid var(--line); padding:0 0 5px 5px }
-.termwrap .heading h2 { font-size:17px }
-.termwrap .heading button + button { margin-left:-9px }
-.termIntro { font-size:12px; color:var(--hint); padding:12px 5px 6px; overflow:auto; max-height:15vh; overflow-wrap:anywhere; flex:none }
-.tout { flex:1; min-height:0; padding:10px 5px 20px; overflow:auto; word-break:break-all; white-space:pre-wrap; font:13px/1.7 var(--mono) }
-.tout .tc,.tin span { color:var(--green) }
-.tout .te { color:#ffb79c }
+.termwrap { color-scheme:dark; --hint:#90a99d; --paper:#101b17; --surface:#172520; --ink:#e9f7ef; --green:#7de6b8; --muted:#1d3028; --line:#283d34; color:var(--ink); background:var(--paper); padding:6px 12px 8px }
+:root[data-tone=prism] .termwrap { --paper:#090c16; --surface:#111629; --muted:#171e36; --line:#263052; --green:#7de2ff; --hint:#93a0c7 }
+.termwrap .heading { margin:0; border-bottom:1px solid var(--line); padding:2px 0 8px 6px }
+.termwrap .heading h2 { font-size:17px; font-weight:660 }
+.termwrap .heading button + button { margin-left:-6px }
+.termIntro { font-size:12px; color:var(--hint); padding:10px 6px 6px; overflow:auto; max-height:15vh; overflow-wrap:anywhere; flex:none }
+.termIntro code { background:var(--muted); color:var(--green); padding:1px 6px; border-radius:6px; font-family:var(--mono) }
+.tout { flex:1; min-height:0; padding:10px 6px 20px; overflow:auto; word-break:break-all; white-space:pre-wrap; font:13px/1.7 var(--mono) }
+.tout .tc,.tin span { color:var(--green); font-weight:640 }
+.tout .te { color:#ffb4a2 }
 .tout .tx { color:var(--hint); margin-bottom:10px; word-break:normal; overflow-wrap:anywhere }
-.term-actions { display:flex; flex-wrap:wrap; gap:7px; padding:4px 0 9px; flex:none }
-.term-actions button { flex:none; color:#d7e7df; background:var(--muted); border-radius:11px; padding:0 12px; font-size:12.5px; white-space:nowrap; min-height:39px }
-.term-actions button:disabled { opacity:.45 }
-.tin { display:flex; align-items:center; flex:none; gap:10px; padding:2px 3px 2px 13px; border-radius:16px; border:1px solid var(--line); background:#192b24; font:15px var(--mono) }
+.term-actions { display:flex; flex-wrap:wrap; gap:6px; padding:4px 0 10px; flex:none }
+.term-actions button { flex:none; color:#d7e9e0; background:var(--surface); border:1px solid var(--line); border-radius:99px; padding:0 12px; font-size:12px; font-weight:560; white-space:nowrap; min-height:36px }
+.term-actions button:active { background:var(--muted); color:var(--green); border-color:color-mix(in srgb,var(--green) 40%,var(--line)) }
+.term-actions button:disabled { opacity:.42 }
+.tin { display:flex; align-items:center; flex:none; gap:10px; padding:3px 4px 3px 14px; border-radius:18px; border:1px solid var(--line); background:var(--surface); font:15px var(--mono); transition:border-color 150ms ease-out }
+.tin:focus-within { border-color:color-mix(in srgb,var(--green) 48%,var(--line)) }
 .tin input { flex:1; height:40px }
 .tin svg { width:20px; color:var(--green) }
 #toast { position:fixed; left:50%; top:calc(var(--edge-top) + 52px); bottom:auto; z-index:10; pointer-events:none; transform:translate3d(-50%,-8px,0) scale(.95); background:var(--ink); color:var(--paper); padding:7px 14px; border-radius:99px; max-width:85vw; width:max-content; font-size:12.5px; font-weight:520; text-align:center; box-shadow:0 4px 14px var(--shadow); opacity:0; will-change:transform,opacity; transition:opacity 180ms var(--ease-out), transform 240ms var(--ease-spring) }
