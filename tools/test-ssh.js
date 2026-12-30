@@ -181,14 +181,23 @@ async function main() {
       '二次确认后删除主机并刷新列表');
     await tap('#workClose');
 
-    // 6. Verify upgraded toolchain logic (shell unwrap, MCP recognition, diff stats, step-group bad badge)
+    // 6. Verify upgraded toolchain logic (live tail line, shell unwrap, MCP recognition, diff stats, step-group bad badge, AI fix CTA)
     await page.fill('#inp', '测试工具链升级');
     await tap('#btnSend');
     await page.evaluate(() => {
       const { turnId, sessionId } = window.lab.info;
+      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'tool_call', toolCallId: 'm2', title: 'shell', kind: 'execute', status: 'in_progress', rawInput: { command: '/bin/bash -lc "npm test"' }, rawOutput: { stdout: 'running tests...\nPASS 12/13\n' } } });
+    });
+    await page.waitForSelector('.tool-live-line');
+    check(await page.evaluate(() =>
+      document.querySelector('.tool-live-line')?.textContent.includes('PASS 12/13')),
+      '运行中工具行在折叠态下展示单行实时输出尾行');
+
+    await page.evaluate(() => {
+      const { turnId, sessionId } = window.lab.info;
       window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Checking MCP docs and running tests.' } } });
       window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'tool_call', toolCallId: 'm1', title: 'mcp__context7__query-docs', status: 'completed', rawOutput: { output: 'ok' } } });
-      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'tool_call', toolCallId: 'm2', title: 'shell', kind: 'execute', status: 'failed', exitCode: 1, rawInput: { command: '/bin/bash -lc "npm test"' }, rawOutput: { stdout: 'FAIL' } } });
+      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'tool_call_update', toolCallId: 'm2', status: 'failed', exitCode: 1, rawOutput: { stdout: 'running tests...\nFAIL test/app.test.js' } } });
       window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'tool_call', toolCallId: 'm3', title: 'file change', kind: 'edit', status: 'completed', rawInput: { changes: [{ path: '/root/src/app.js', diff: '@@ -1,2 +1,3 @@\n-old\n+new1\n+new2' }] } } });
       window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '处理完成。' } } });
       window.lab.emit('acp_done', { mobileTurn: turnId, stopReason: 'end_turn' });
@@ -201,8 +210,17 @@ async function main() {
       return sum.includes('1 项失败') &&
         txt.includes('MCP') && txt.includes('context7 · query-docs') &&
         execSum === 'npm test' &&
-        txt.includes('+2') && txt.includes('-1');
-    }), '工具链正确识别 MCP、剥离 bash -lc 壳层、统计 Diff +2/-1 并在过程组保留「1 项失败」');
+        txt.includes('+2') && txt.includes('-1') &&
+        !document.querySelector('.tool-live-line');
+    }), '工具链正确识别 MCP、剥离 bash -lc 壳层、统计 Diff +2/-1、结束后收起尾行并在过程组保留「1 项失败」');
+
+    await page.locator('.tool[data-status="bad"] .tool-h').tap();
+    await page.waitForSelector('.tool[data-status="bad"] .tool-fix');
+    await tap('.tool[data-status="bad"] .tool-fix');
+    check(await page.evaluate(() => {
+      const v = document.querySelector('#inp')?.value || '';
+      return v.includes('npm test') && v.includes('exit 1') && v.includes('FAIL test/app.test.js');
+    }), '失败工具点击「让 AI 修复」自动把命令、退出码与尾部报错填入输入框');
 
     // 7. Narrow 320px viewport overflow check
     await page.setViewportSize({ width: 320, height: 568 });

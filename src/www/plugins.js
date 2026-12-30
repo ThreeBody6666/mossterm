@@ -91,6 +91,8 @@ const Plugins = (() => {
   const thoughtState = { active: false, text: '', startedAt: 0, elapsedMs: 0, open: true, userToggled: false, node: null, timer: 0 };
   const thoughtTrCache = new Map();
   const thoughtCardMeta = new WeakMap();
+  const thoughtTrPending = new Map();
+  let thoughtTrSeq = 0;
 
   function loadFlags() {
     const out = {};
@@ -800,8 +802,30 @@ const Plugins = (() => {
     let translated = '';
     if (typeof window.__mossThoughtTranslate === 'function') {
       translated = String(await window.__mossThoughtTranslate(src) || '').trim();
+    } else if (hasBridge && typeof Codex !== 'undefined' && typeof Codex.translateThought === 'function') {
+      const reqId = 'tr-' + (++thoughtTrSeq) + '-' + Date.now();
+      translated = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          thoughtTrPending.delete(reqId);
+          reject(new Error('翻译请求超时'));
+        }, 22000);
+        thoughtTrPending.set(reqId, {
+          resolve: val => { clearTimeout(timer); resolve(val); },
+          reject: err => { clearTimeout(timer); reject(err); },
+        });
+        let status = '';
+        try { status = Codex.translateThought(reqId, state?.channel || '', src); }
+        catch (_) { status = 'error'; }
+        if (status !== 'started') {
+          clearTimeout(timer);
+          thoughtTrPending.delete(reqId);
+          reject(new Error(status === 'no_channel'
+            ? '请先在「模型渠道」解锁任意自定义 HTTPS 渠道'
+            : '当前环境暂不支持原生翻译'));
+        }
+      });
     } else {
-      throw new Error('请先在自定义翻译器或已解锁的模型渠道中配置翻译服务');
+      throw new Error('请先在「模型渠道」解锁任意自定义 HTTPS 渠道');
     }
     if (!translated) throw new Error('翻译结果为空');
     if (thoughtTrCache.size >= 32) thoughtTrCache.delete(thoughtTrCache.keys().next().value);
@@ -970,6 +994,16 @@ const Plugins = (() => {
     nativeWrapped = true;
     const orig = window.onNative;
     window.onNative = function (id, kind, text, connectionId, turnId) {
+      if (id === 'translate' && kind === 'result') {
+        const data = json(text);
+        const pending = data?.requestId ? thoughtTrPending.get(data.requestId) : null;
+        if (pending) {
+          thoughtTrPending.delete(data.requestId);
+          if (data.ok && data.text) pending.resolve(String(data.text).trim());
+          else pending.reject(new Error(data.error || '翻译失败'));
+        }
+        return;
+      }
       if (id === 'acp') {
         const connOk = !connectionId || !ACP.connectionId || connectionId === ACP.connectionId;
         if (connOk && (kind === 'acp_ready' || kind === 'acp_config' || kind === 'acp_options')) {

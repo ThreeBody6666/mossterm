@@ -290,8 +290,14 @@ async function main() {
       const b = document.querySelector('#approvalOptionChoices button[data-approval-option="allow-always"]');
       return b && !b.disabled;
     });
-    check(await page.evaluate(() => document.querySelectorAll('#approvalOptionChoices button').length === 3
-      && document.querySelector('#approvalChoices').hidden), '权限弹窗按官方 options 渲染按钮（允许一次/始终允许/拒绝）');
+    check(await page.evaluate(() => {
+      const btns = [...document.querySelectorAll('#approvalOptionChoices button')];
+      const byId = id => btns.find(b => b.dataset.approvalOption === id);
+      return btns.length === 3 && document.querySelector('#approvalChoices').hidden
+        && byId('allow-once')?.classList.contains('action')
+        && byId('allow-always')?.classList.contains('action-soft')
+        && byId('reject-once')?.classList.contains('deny-opt');
+    }), '权限弹窗按官方 options 渲染三级视觉层级按钮（允许一次/始终允许/拒绝）');
     await page.locator('#approvalOptionChoices button[data-approval-option="allow-always"]').tap();
     await page.waitForFunction(() => !document.querySelector('#permission').open);
     check(await page.evaluate(() => JSON.stringify(window.pluginLab.permissionCalls) === JSON.stringify([['perm-opt', 'allow-always']])),
@@ -494,6 +500,41 @@ async function main() {
       document.querySelector('.moss-thought-full')?.hidden === false &&
       document.querySelector('.moss-thought-tr')?.hidden === false),
       '思考翻译支持双语对照视图切换');
+
+    // Verify native Codex.translateThought bridge path (when __mossThoughtTranslate is absent)
+    await page.evaluate(() => {
+      delete window.__mossThoughtTranslate;
+      window.__nativeTrCalls = [];
+      Codex.translateThought = (reqId, chId, text) => {
+        window.__nativeTrCalls.push([reqId, chId, text]);
+        setTimeout(() => onNative('translate', 'result', JSON.stringify({
+          requestId: reqId, ok: true, text: '原生渠道译文：正在核验安全补丁。',
+        })), 15);
+        return 'started';
+      };
+      const conn = ACP.connectionId;
+      onNative('acp', 'acp_update', JSON.stringify({
+        sessionId: 's-tr-native',
+        update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Verifying native translation bridge callback.' } },
+      }), conn);
+      onNative('acp', 'acp_done', JSON.stringify({ stopReason: 'end_turn' }), conn);
+      const cards = Array.from(document.querySelectorAll('.moss-thought'));
+      const last = cards[cards.length - 1];
+      last.closest('.step-group')?.setAttribute('open', '');
+      last.querySelector('.moss-thought-head')?.click();
+    });
+    await page.waitForFunction(() => {
+      const cards = Array.from(document.querySelectorAll('.moss-thought'));
+      return !!cards[cards.length - 1]?.querySelector('.moss-tr-bar .moss-tr-act');
+    });
+    await page.locator('.moss-thought').last().locator('.moss-tr-bar .moss-tr-act').tap();
+    await page.waitForFunction(() => {
+      const cards = Array.from(document.querySelectorAll('.moss-thought'));
+      return (cards[cards.length - 1]?.querySelector('.moss-thought-tr')?.textContent || '').includes('原生渠道译文');
+    });
+    check(await page.evaluate(() => window.__nativeTrCalls.length === 1),
+      '思考翻译支持走原生 Codex.translateThought 桥接并接收 translate/result 回传');
+
     await tap('#btnState');
     await tap('#btnPlugins');
     await page.locator('[data-toggle-plugin="thoughtTranslate"]').tap();

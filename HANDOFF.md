@@ -69,9 +69,10 @@
 4. ✅ **第二梯队最后 1 项：思考过程翻译插件已完成**（`thoughtTranslate`，默认关闭零侵入，英文思考展开区支持「译为中文」与「原文 / 译文 / 双语」视图切换，纯内存缓存且零自动外网请求）。
 5. ✅ **GitHub Actions CI 工作流已落地**（`.github/workflows/ci.yml`，覆盖 15 组前端/Playwright 回归、`WEB_DEMO` 离线演示产物与完整 `tools/test-native.sh` JVM 单测）。
 6. ✅ **第一梯队 #2：SSH 远程主机模式已完成**（`src/SshHostStore.java` + `CodexShellXX` 桥接 + `src/www/ssh.js` / `ssh.css` + `tools/test-native/SshHostStoreTest.java` 19 项 + `tools/test-ssh.js` 11 项）：支持主机档案管理、`0600` 私钥仅写不回显 + SHA-256 指纹脱敏、防参数/命令注入、一键测试连通性与远端 Agent 探测、移动端远程命令控制台，以及 **SSH stdio 隧道直连远端 `codex-acp` / `antigravity acp` 会话**（`openSshSession` + 线程条状态与一键切回本机）。
-7. ✅ **工具链逻辑与全界面视觉精修已完成**：修复过程组丢失失败计数与历史思考卡展开错位；工具链新增 `bash -lc` 壳层剥离、MCP 工具名解析、路径精简、Diff `+N/-M` 增删统计、工具耗时、失败红态与过程组垂直时间轴导轨；设置页重做为 4 组圆角分区卡片并补齐专属不重复 SVG 图标；统一首页、输入栏、蜂巢群聊、虚拟屏、会话抽屉与终端面板在浅色、深色与黑曜棱镜三种主题下的视觉层次。
-8. **待发版打包**：在有 Android SDK (`android.jar` / `d8` / `apksigner`) 与底包/签名密钥的环境中打包验证并发布 `v0.9.5`。
-9. **明确不做**：酒馆（SillyTavern）、伙伴小屋、桌宠、内置论坛/社区。
+7. ✅ **工具链逻辑与全界面视觉精修已完成**：修复过程组丢失失败计数与历史思考卡展开错位；工具链新增 `bash -lc` 壳层剥离、MCP 工具名解析、路径精简、Diff `+N/-M` 增删统计、工具耗时、运行中单行实时尾行预览（`.tool-live-line`）、失败工具一键「让 AI 修复」快捷按钮（`.tool-fix`）、失败红态与过程组垂直时间轴导轨；修复官方权限弹窗按钮三级视觉层级（主操作 / 柔和始终允许 / 红描边拒绝）、引擎选择器蜂巢图标与 `+` 菜单权限图标/文案；思考翻译补齐原生 `CodexShellXX.translateThought` 桥接（复用用户已解锁的 HTTPS 渠道）；设置页重做为 4 组圆角分区卡片并补齐专属不重复 SVG 图标；统一首页、输入栏、蜂巢群聊、虚拟屏、会话抽屉与终端面板在浅色、深色与黑曜棱镜三种主题下的视觉层次。
+8. ✅ **跨平台一键发版脚本与云端 DEX 校验门禁已落地**：新增 `tools/build-release.js`（串联 `javac --release 8 -parameters` → `d8` → `repack.js` Full/Lite → `zipalign` → `apksigner` → `test-apk.py` → `make-demo.js` 与 SHA-256 汇总，支持 `--unsigned`）；GitHub Actions CI 升级至 Actions v5 并新增真实 `d8` `classes.dex` 字节码编译校验。
+9. **待发版打包**：在有 Android SDK (`android.jar` / `d8` / `apksigner`) 与底包/签名密钥的环境中运行 `node tools/build-release.js` 打包验证并发布 `v0.9.5`。
+10. **明确不做**：酒馆（SillyTavern）、伙伴小屋、桌宠、内置论坛/社区。
 
 ---
 

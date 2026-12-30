@@ -439,6 +439,21 @@ Android 15 x86_64 专用模拟器的初版独立包 `uicheck94` 上，浅色和�
   - `src/CodexShellXX.java` 新增 `sshList` / `sshUpsert` / `sshDelete` / `sshProbe` / `sshExec`；前端新增 `src/www/ssh.js` / `ssh.css`（主机卡片、写后不回显私钥表单、一键连通性与远端 Agent 探测、远程命令控制台），并同步接入离线演示、`repack.js`、`test-integration.js` 与 CI。
 - **验证**：JDK 21 `--release 8 -parameters` 跑通 `SshHostStoreTest` **19/19 PASS**；本地 Playwright 跑通 `test-ssh.js`（11）、`test-mcp.js`（10）、`test-plugins.js`（42）、`test-motion.js`（45）、`test-ui.js` 含 `WEB_DEMO`（106）等 12 组全通，并基于真机视口完成浅色、深色与黑曜棱镜多主题截图复核（含 SSH 远程直连 Agent 会话、蜂巢群聊、虚拟屏、抽屉与终端面板精修）。
 
+### 6.28 MossTerm v0.9.5 收尾精修：工具实时尾行、一键让 AI 修复、原生思考翻译与一键发版脚本（2026-12-30）
+
+- **弹窗与菜单视觉细节修复**：
+  - `src/www/app.js` / `app.css`：官方权限弹窗 `#approvalOptionChoices` 按 `allow_once`（实心主色 `.action`）、`allow_always`（柔和次级 `.action-soft`）、`reject_*`（明确红描边 `.deny-opt`）区分三级按钮层级，解决原先「拒绝」无底色无边框及两枚主色按钮撞色问题。
+  - `src/www/index.html`：`#engineHive` 引擎切换项改用专属 `#i-hive` 蜂巢图标。
+  - `src/www/workbench.js`：`+` 添加菜单「运行权限」改用 `shield` 盾牌图标并正确调用 `LocalEngine.permissionLabel()`（同时对 Antigravity 展示）。
+- **工具链实时体验升级（`src/www/app.js` / `app.css`）**：
+  - 运行中的折叠工具行下方新增单行实时尾行预览（`.tool-live-line`），无需点开即可看到最新命令输出，完成后自动消失。
+  - 失败工具行内新增「让 AI 修复」快捷按钮（`.tool-fix`，`data-action="fixTool"`），一键将失败命令、退出码与尾部错误日志填入输入框。
+- **原生思考翻译桥接（`src/CodexShellXX.java` / `src/www/plugins.js` / `tools/make-demo.js`）**：
+  - 新增 `@JavascriptInterface translateThought(requestId, channelId, text)`，复用用户已解锁的自定义 HTTPS `MobileChannel` + `DirectChat.streamText`（20 秒超时、用毕立即 `close()` 防线程池泄漏），通过 `emit("translate", "result", json)` 回传译文；`plugins.js` 自动衔接，未解锁渠道时给出清晰引导，零自动外网请求。
+- **跨平台一键发版构建器与 CI DEX 门禁**：
+  - 新增 `tools/build-release.js`（串联 `javac --release 8 -parameters` → `d8` → `repack.js` Full/Lite → `zipalign` → `apksigner` → `test-apk.py` → `make-demo.js` 与 SHA-256 输出，支持 `--unsigned`）。
+  - `.github/workflows/ci.yml` 与 `tools/ci-workflow-template.yml` 升级至 Actions v5，并在 `native-jvm` 作业新增真实 Android `d8` `classes.dex` 字节码编译校验。
+
 ## 7. 测试
 
 ### 7.1 vc90 离线回归

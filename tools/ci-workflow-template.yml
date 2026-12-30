@@ -17,12 +17,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Setup Node.js 20
-        uses: actions/setup-node@v4
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Syntax check frontend scripts
         run: |
@@ -96,28 +96,45 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Setup JDK 17 (compiles --release 8)
-        uses: actions/setup-java@v4
+      - name: Setup JDK 21 (compiles --release 8 -parameters + d8 DEX check)
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
-      - name: Locate android.jar & fetch org.json for full native suite
+      - name: Locate android.jar, d8 & fetch org.json for full native suite
         run: |
-          ANDROID_JAR=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/platforms" -name android.jar 2>/dev/null | sort -V | tail -n 1)
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          ANDROID_JAR=$(find "$SDK/platforms" -name android.jar 2>/dev/null | sort -V | tail -n 1)
           if [ -z "$ANDROID_JAR" ]; then
             echo "ERROR: android.jar not found on runner"
             exit 1
           fi
+          D8_BIN=$(find "$SDK/build-tools" -name d8 2>/dev/null | sort -V | tail -n 1)
           echo "ANDROID_JAR=$ANDROID_JAR" >> "$GITHUB_ENV"
+          echo "D8_BIN=$D8_BIN" >> "$GITHUB_ENV"
           curl -fsSL "https://repo1.maven.org/maven2/org/json/json/20231013/json-20231013.jar" -o /tmp/org-json.jar
           echo "ANDROID_JSON_JAR=/tmp/org-json.jar" >> "$GITHUB_ENV"
-          echo "Using ANDROID_JAR=$ANDROID_JAR"
+          echo "Using ANDROID_JAR=$ANDROID_JAR D8_BIN=$D8_BIN"
 
       - name: Run tools/test-native.sh
         run: |
           bash tools/test-native.sh
           echo "### Native JVM Tests" >> "$GITHUB_STEP_SUMMARY"
           echo "All suites in \`tools/test-native.sh\` passed (including ProtocolTest, HiveCoordinatorTest, VirtualScreenTest, McpConfigStoreTest, SshHostStoreTest)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify Android DEX compilation (javac --release 8 -parameters + d8)
+        run: |
+          TMP_DEX=$(mktemp -d)
+          mkdir -p "$TMP_DEX/classes" "$TMP_DEX/dex"
+          javac --release 8 -parameters -encoding UTF-8 -classpath "$ANDROID_JAR" -d "$TMP_DEX/classes" src/*.java
+          if [ -n "$D8_BIN" ] && [ -x "$D8_BIN" ]; then
+            "$D8_BIN" --lib "$ANDROID_JAR" --min-api 26 --output "$TMP_DEX/dex" "$TMP_DEX"/classes/com/codexmobile/terminalapp/*.class
+            ls -lh "$TMP_DEX/dex/classes.dex"
+            echo "Android DEX compilation verified (\`classes.dex\`)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "d8 not present on runner; javac --release 8 -parameters succeeded."
+          fi
+          rm -rf "$TMP_DEX"

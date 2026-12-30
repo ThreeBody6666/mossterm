@@ -335,6 +335,15 @@ function demo() {
       },80);
       return 'starting';
     },
+    translateThought:(reqId,channelId,text)=>{
+      setTimeout(()=>{
+        window.onNative('translate','result',JSON.stringify({
+          requestId:reqId, ok:true,
+          text:'[离线演示译文] 正在分析当前代码结构与边界条件，准备制定最小改动方案。'
+        }));
+      },120);
+      return 'started';
+    },
   };
 }
 const base=path.resolve(process.env.WEB_ASSETS || path.join(__dirname,'../src/www'));

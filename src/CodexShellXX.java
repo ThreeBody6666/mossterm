@@ -1551,6 +1551,68 @@ public class CodexShellXX extends Activity {
             return CodexShellXX.this.startQuotaQuery(engine);
         }
 
+        /** 使用用户已解锁的自定义 HTTPS 渠道轻量翻译单段英文思考过程；结果通过 emit('translate','result',json) 返回。 */
+        @JavascriptInterface
+        public String translateThought(String requestId, String channelId, String text) {
+            if (sUi != CodexShellXX.this) return "unsupported";
+            if (requestId == null || requestId.trim().isEmpty() || text == null || text.trim().isEmpty()) return "invalid";
+            String clipped = text.trim();
+            if (clipped.length() > 6000) clipped = clipped.substring(0, 6000);
+            MobileChannel picked = (channelId != null && !channelId.isEmpty()) ? channel(channelId, true) : null;
+            if (picked != null && (picked.model == null || picked.model.trim().isEmpty())) {
+                picked.close();
+                picked = null;
+            }
+            if (picked == null) {
+                for (String cid : channelKeys.keySet()) {
+                    MobileChannel cand = channel(cid, true);
+                    if (cand == null) continue;
+                    if (cand.model != null && !cand.model.trim().isEmpty()) { picked = cand; break; }
+                    cand.close();
+                }
+            }
+            if (picked == null) return "no_channel";
+            final MobileChannel target = picked;
+            final String reqId = requestId.trim();
+            final String prompt = "请将以下 AI 思考过程精准翻译为简洁自然的简体中文，保留代码标识符、文件名与命令，仅输出译文：\n\n" + clipped;
+            execPool().execute(() -> {
+                final DirectChat.Call call = new DirectChat.Call();
+                final StringBuilder buf = new StringBuilder();
+                Thread timer = new Thread(() -> {
+                    try { Thread.sleep(20000L); call.cancel(); } catch (InterruptedException ignored) {}
+                }, "cm-tr-timeout");
+                timer.setDaemon(true);
+                timer.start();
+                String err = "";
+                try {
+                    target.streamText(prompt, new JSONArray(), call, chunk -> {
+                        if (chunk != null && buf.length() < 16000) buf.append(chunk);
+                    });
+                } catch (ChatProtocol.Problem known) {
+                    err = known.getMessage();
+                } catch (Throwable ignored) {
+                    err = "翻译请求超时或连接失败";
+                } finally {
+                    timer.interrupt();
+                    target.close();
+                }
+                try {
+                    JSONObject res = new JSONObject();
+                    res.put("requestId", reqId);
+                    String out = buf.toString().trim();
+                    if (err.isEmpty() && !out.isEmpty()) {
+                        res.put("ok", true);
+                        res.put("text", out);
+                    } else {
+                        res.put("ok", false);
+                        res.put("error", err.isEmpty() ? "翻译结果为空" : err);
+                    }
+                    if (sUi == CodexShellXX.this) emit("translate", "result", res.toString());
+                } catch (Throwable ignored) {}
+            });
+            return "started";
+        }
+
         @JavascriptInterface
         public String alertState() {
             if (sUi != CodexShellXX.this || alerts == null)

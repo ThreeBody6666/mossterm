@@ -809,6 +809,15 @@ function formatDuration(ms) {
   const min = Math.floor(sec / 60), rem = Math.round(sec % 60);
   return `${min}m ${rem}s`;
 }
+function toolLiveTail(text) {
+  if (!text) return '';
+  const lines = String(text).split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i].trim();
+    if (l) return l.slice(0, 140);
+  }
+  return '';
+}
 function toolHTML(t) {
   const label = { run:'运行中', ok:'完成', bad:'失败', stopped:'已停止' }[t.status] || '已结束';
   const verb = t.verb || '工具', summary = t.summary || t.name || '';
@@ -819,17 +828,21 @@ function toolHTML(t) {
     ? `<span class="tool-dur">${esc(formatDuration(t.durationMs))}</span>` : '';
   const exit = Number.isFinite(t.exitCode)
     ? `<span class="tool-exit${t.exitCode === 0 ? '' : ' bad'}">exit ${t.exitCode}</span>` : '';
+  const liveTail = (t.status === 'run' && !t.open) ? toolLiveTail(t.output) : '';
+  const liveHtml = liveTail ? `<div class="tool-live-line">${esc(liveTail)}</div>` : '';
   const showOut = !!t.output || (!t.diff && t.status === 'run') || (!t.diff && !t.cmd);
   const copyable = !!(t.output || t.diff || t.cmd);
+  const fixBtn = t.status === 'bad' && !t.archived
+    ? '<button type="button" class="tool-fix" data-action="fixTool">让 AI 修复</button>' : '';
   const detail = t.archived ? '<p class="note">本地记录只保留工具的执行状态。</p>' : (
     (t.cmd ? `<div class="tool-cmd"><span class="tool-prompt">$</span>${esc(t.cmd)}</div>` : '') +
     (t.diff ? `<pre class="tool-diff">${diffHTML(t.diff)}</pre>` : '') +
     (showOut ? `<pre class="tool-out">${esc(t.output || (t.status === 'run' ? '等待输出…' : '无输出'))}</pre>` : '') +
-    `<div class="tool-foot"><div class="tool-meta-left">${exit}${durHtml}</div>${copyable ? '<button type="button" class="tool-copy" data-action="copyTool">复制内容</button>' : ''}</div>`);
+    `<div class="tool-foot"><div class="tool-meta-left">${exit}${durHtml}</div><div class="tool-meta-right">${fixBtn}${copyable ? '<button type="button" class="tool-copy" data-action="copyTool">复制内容</button>' : ''}</div></div>`);
   return `<div class="tool" data-status="${esc(t.status || '')}" data-kind="${esc(t.kind || '')}">
     <button class="tool-h" data-action="tool" aria-expanded="${!!t.open}">
     <span class="tool-ic" aria-hidden="true">${icon(toolIcon(t))}</span><span class="tool-nm"><b class="tool-verb">${esc(verb)}</b><span class="tool-sep">·</span><span class="tool-sum">${esc(summary)}</span></span>${statHtml}${durHtml}<span class="tool-st ${esc(t.status)}">${label}</span>${icon('down')}
-    </button><div class="tool-b"${t.open ? '' : ' hidden'}>${detail}</div></div>`;
+    </button>${liveHtml}<div class="tool-b"${t.open ? '' : ' hidden'}>${detail}</div></div>`;
 }
 function toolIcon(t) {
   if (t.isMcp) return 'code';
@@ -887,6 +900,16 @@ function messageNode(m) {
       }
       case 'tool': m.tool.open = !m.tool.open; patchMsg(m, false); break;
       case 'copyTool': copyText(m.tool.output || m.tool.diff || m.tool.cmd || ''); break;
+      case 'fixTool': {
+        const t = m.tool;
+        const head = t.cmd ? `命令 \`${stripShellWrapper(t.cmd)}\`` : `工具「${t.summary || t.name}」`;
+        const codeTxt = Number.isFinite(t.exitCode) ? `（exit ${t.exitCode}）` : '';
+        const tail = String(t.output || t.diff || '').trim().slice(-800);
+        const prompt = `${head} 执行失败${codeTxt}，请结合报错定位原因并修复：` + (tail ? `\n\`\`\`\n${tail}\n\`\`\`` : '');
+        Workbench.inputText(prompt);
+        toast('已将报错摘要填入输入框');
+        break;
+      }
       case 'login': state.channel ? Workbench.channelDetail(state.channel) : Picker.signIn(); break;
       default: Workbench.messageAction(button.dataset.action,m,button);
     }
@@ -2141,8 +2164,9 @@ function showApproval() {
     if (official.length) {
       optionChoices.innerHTML = official.map((o, i) => {
         const label = show(o.name || approvalKindLabel(o.kind));
-        const allow = String(o.kind || '').startsWith('allow');
-        return `<button type="button" data-approval-option="${esc(o.optionId)}" class="${allow ? 'action' : ''}"${i === 0 ? ' autofocus' : ''}>${esc(label)}</button>`;
+        const kind = String(o.kind || '');
+        const cls = kind === 'allow_once' ? 'action' : kind.startsWith('allow') ? 'action-soft' : 'deny-opt';
+        return `<button type="button" data-approval-option="${esc(o.optionId)}" class="${cls}"${i === 0 ? ' autofocus' : ''}>${esc(label)}</button>`;
       }).join('');
       for (const button of $$('button', optionChoices)) button.disabled = true;
     } else {

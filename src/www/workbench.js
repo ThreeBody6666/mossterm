@@ -1443,7 +1443,7 @@ const Workbench = (() => {
         supports('importFiles') ? note('文件将复制到 '+state.cwd+'/imports。一次最多 9 项，共 64 MiB。') : '')+
       row('goal','对话目标','goal',state.goal || '附上本次对话的要求')+
       (!Picker.direct()?row('plan',state.plan?'取消计划提示':'先给计划','plan','提示模型等你确认后再修改'):'')+
-      (!Picker.direct() && !Picker.anti() && supports('acpScoped')?row('gear','运行权限','permission',state.restricted?'只读分析':'工作区可写 · 额外权限逐次确认'):'')+
+      (!Picker.direct() && hasBridge?row('shield','运行权限','permission',typeof LocalEngine!=='undefined' && typeof LocalEngine.permissionLabel==='function'?LocalEngine.permissionLabel():(state.restricted?'只读分析':'工作区可写')): '')+
       row('grid','全部功能','features','也可以在输入框中键入 / 或 @'));
   }
   function help() {
