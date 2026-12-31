@@ -487,8 +487,8 @@ public final class RuntimeTest {
         check(ps.answerPermissionOption(pendingId, "persistent") && psw4.toString().contains("\"optionId\":\"persistent\""),
                 "acpPermissionOption 按官方 optionId 回答（本会话始终允许）");
         check(ps.perms.isEmpty(), "选择后移除待授权请求");
-        // Verify fallback when official options only offer allow_always / reject_always and bash -lc JSONArray command
-        JSONObject pmAlways = new JSONObject()
+        // Verify clean bash -lc JSONArray command unwrapping and reject_always fallback (while still requiring allow_once)
+        JSONObject pmUnwrap = new JSONObject()
                 .put("id", 99)
                 .put("method", "session/request_permission")
                 .put("params", new JSONObject()
@@ -498,15 +498,15 @@ public final class RuntimeTest {
                                 .put("rawInput", new JSONObject()
                                         .put("command", new org.json.JSONArray().put("/bin/bash").put("-lc").put("npm test"))))
                         .put("options", new org.json.JSONArray()
-                                .put(new JSONObject().put("optionId", "only-always").put("name", "Always allow").put("kind", "allow_always"))
+                                .put(new JSONObject().put("optionId", "once-ok").put("name", "Allow once").put("kind", "allow_once"))
                                 .put(new JSONObject().put("optionId", "only-reject").put("name", "Always deny").put("kind", "reject_always"))));
         ps.request = null;
-        ps.handleAgentRequest(pmAlways);
+        ps.handleAgentRequest(pmUnwrap);
         check(ps.perms.size() == 1 && ps.request != null && ps.request.contains("\"command\":\"npm test\""),
-                "官方仅返回 allow_always 且 command 为 bash -lc 数组时仍弹出授权并精简命令");
-        String alwaysId = ps.perms.keySet().iterator().next();
-        check(ps.answerPermission(alwaysId, false) && psw4.toString().contains("\"optionId\":\"only-reject\""),
-                "拒绝回退到 reject_always optionId");
+                "permission 请求将 bash -lc JSONArray 命令精简为可读命令");
+        String unwrapId = ps.perms.keySet().iterator().next();
+        check(ps.answerPermission(unwrapId, false) && psw4.toString().contains("\"optionId\":\"only-reject\""),
+                "无 reject_once 时安全回退到 reject_always optionId");
         ps.perms.put("expired",pq);
         pq.expires = System.nanoTime() - 1;
         check(!ps.answerPermission("expired",true) && !psw3.toString().contains("a1"), "过期操作不能授权");

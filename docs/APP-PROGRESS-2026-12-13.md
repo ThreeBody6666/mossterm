@@ -462,7 +462,7 @@ Android 15 x86_64 专用模拟器的初版独立包 `uicheck94` 上，浅色和�
 - **v0.9.7（本次打磨）**：
   - **多段思考与阶段说明严格按时间序交错**：新增 `turnThoughtNodes` 全量追踪当轮所有思考卡，`acp_done` 前记录真实 DOM `preOrder` 后统一折叠进 `.step-group`（修复早期思考卡遗留框外与计数偏差）；工具或思考打断阶段正文时自动 `splitInterimCommentary()` 并在时间轴内按序呈现；工具开始或正文输出时自动收起已完成的思考框。
   - **细节一致性与视觉净化**：Agent 身份头显示人类可读模型名（如 `GPT-6.3-Astra` 而非 `index-5`）；展开命令剥离 `bash -lc` / `/bin/sh -c` 壳层；隐藏 `<50ms` 工具耗时与 `<100ms` 回合耗时噪音并去除页脚重复耗时；Diff 文件头单独高亮为 `.diff-file`；暗色实时尾流改用 `--term-bg` / `--term-line` 变量与黑曜棱镜主题完全融合；弱化用户消息下方操作栏视觉干扰；修正 `.msg.commentary` 字号优先级。
-  - **原生权限健壮性**：`CodexShellXX.deferPermissionRequest()` 支持 `allow_always` / `reject_always` 兜底（不静默丢弃合法官方授权请求），自动把 `JSONArray` bash 命令格式化为干净字符串并回退读取 `path`/`file_path`；补齐 `RuntimeTest` 与 `test-plugins.js` 回归断言。
+  - **原生权限健壮性**：`CodexShellXX.deferPermissionRequest()` 严格保留仅 `allow_always` 时自动拒绝的安全红线，支持 `reject_always` 安全兜底，自动把 `JSONArray` bash 命令格式化为干净字符串并回退读取 `path`/`file_path`；补齐 `RuntimeTest` 与 `test-plugins.js` 回归断言。
   - **CI 零警告**：`.github/workflows/ci.yml` 与 `tools/ci-workflow-template.yml` 升级 `actions/upload-artifact@v7` 消除 Node.js 20 弃用提示。
 
 ## 7. 测试

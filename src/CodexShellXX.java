@@ -3068,7 +3068,7 @@ public class CodexShellXX extends Activity {
                 JSONArray options = params.optJSONArray("options");
                 JSONArray optionList = new JSONArray();
                 java.util.Set<String> optionIds = new java.util.HashSet<String>();
-                String allowOption = null, allowFallback = null, rejectOption = null, rejectFallback = null;
+                String allowOption = null, rejectOption = null, rejectFallback = null;
                 if (options != null) {
                     for (int i = 0; i < options.length(); i++) {
                         JSONObject o = options.optJSONObject(i);
@@ -3080,12 +3080,10 @@ public class CodexShellXX extends Activity {
                         optionList.put(new JSONObject().put("optionId", oid)
                                 .put("name", o.optString("name", oid)).put("kind", kind));
                         if ("allow_once".equals(kind) && allowOption == null) allowOption = oid;
-                        else if (kind.startsWith("allow") && allowFallback == null) allowFallback = oid;
                         else if ("reject_once".equals(kind) && rejectOption == null) rejectOption = oid;
                         else if (kind.startsWith("reject") && rejectFallback == null) rejectFallback = oid;
                     }
                 }
-                if (allowOption == null) allowOption = allowFallback;
                 if (rejectOption == null) rejectOption = rejectFallback;
                 if (restricted || allowOption == null || !permissionUiAvailable() || !busy || discardUpdates) {
                     sendPermissionOutcome(rpcId, null); return;
