@@ -1,16 +1,66 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 288 164" fill="none">
   <defs>
-    <linearGradient id="cbg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#153a30"/>
-      <stop offset="1" stop-color="#0b221c"/>
+    <linearGradient id="front" x1="0" y1="0" x2=".35" y2="1">
+      <stop stop-color="#f2fff6"/><stop offset="1" stop-color="#aee5cf"/>
     </linearGradient>
-    <linearGradient id="crim" x1="10" y1="8" x2="54" y2="56" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#357d68" stop-opacity=".72"/>
-      <stop offset="1" stop-color="#1a473b" stop-opacity=".28"/>
+    <linearGradient id="backShell" x1="0" y1="0" x2=".5" y2="1">
+      <stop stop-color="#d4f7e4"/><stop offset="1" stop-color="#8cd9bc"/>
     </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#17463e"/><stop offset="1" stop-color="#072f2a"/>
+    </linearGradient>
+    <linearGradient id="note" x1="0" y1="0" x2=".4" y2="1">
+      <stop stop-color="#f4fff8"/><stop offset="1" stop-color="#c7f6df"/>
+    </linearGradient>
+    <linearGradient id="extrude" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#70c7a8"/><stop offset="1" stop-color="#388473"/>
+    </linearGradient>
+    <pattern id="dots" width="9" height="9" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".86" fill="#679587"/></pattern>
+    <radialGradient id="fade"><stop offset=".4" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+    <mask id="blur"><ellipse cx="144" cy="86" rx="144" ry="76" fill="url(#fade)"/></mask>
   </defs>
-  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#cbg)"/>
-  <rect x="4.75" y="4.75" width="54.5" height="54.5" rx="15.25" stroke="url(#crim)" stroke-width="1.5"/>
-  <path d="M18 22.5a4.5 4.5 0 0 1 4.5-4.5h19a4.5 4.5 0 0 1 4.5 4.5v13a4.5 4.5 0 0 1-4.5 4.5H27l-7.2 5.2c-.9.65-1.8-.02-1.8-1.1V22.5Z" stroke="#88f0c4" stroke-width="2.7" stroke-linejoin="round"/>
-  <path d="M25 27h14M25 32.5h9" stroke="#88f0c4" stroke-width="2.7" stroke-linecap="round"/>
+  <!-- Soft dot matrix background -->
+  <path fill="url(#dots)" opacity=".62" mask="url(#blur)" d="M0 0h288v164H0z"/>
+  <!-- Soft ground shadows -->
+  <ellipse cx="111" cy="138" rx="55" ry="8.5" fill="#4d917d" opacity=".17"/>
+  <ellipse cx="218" cy="137" rx="25" ry="5.5" fill="#4d917d" opacity=".15"/>
+  <g stroke="#144b42" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Dashed flight trail from note toward paper airplane -->
+    <path d="M227 96 C243 85 245 71 239 62" stroke="#42977e" stroke-width="1.85" stroke-dasharray="3.5 5.2"/>
+    <!-- Back-right reply bubble: 3D extrusion, mint shell, deep screen & text bars -->
+    <path transform="translate(5 5)" d="M124 25 H180 Q196 25 196 41 V67 Q196 83 180 83 H177 Q179 90 183 94 Q172 93 164 83 H124 Q108 83 108 67 V41 Q108 25 124 25 Z" fill="#66bd9e"/>
+    <path d="M124 25 H180 Q196 25 196 41 V67 Q196 83 180 83 H177 Q179 90 183 94 Q172 93 164 83 H124 Q108 83 108 67 V41 Q108 25 124 25 Z" fill="url(#backShell)"/>
+    <rect x="118" y="35" width="68" height="38" rx="10" fill="url(#screen)" stroke-width="1.8"/>
+    <path d="M130 49 H172" stroke="#a5ffce" stroke-width="3.6"/>
+    <path d="M130 60 H157" stroke="#a5ffce" stroke-width="3.6"/>
+    <circle cx="170" cy="60" r="2.6" fill="#ffc364" stroke="none"/>
+    <!-- Front-left main bubble: 3D extrusion, glossy mint face & typing dots -->
+    <path transform="translate(5 5)" d="M76 59 H136 Q153 59 153 76 V100 Q153 117 136 117 H88 Q79 128 66 131 Q71 122 71 115 Q59 111 59 100 V76 Q59 59 76 59 Z" fill="url(#extrude)"/>
+    <path d="M76 59 H136 Q153 59 153 76 V100 Q153 117 136 117 H88 Q79 128 66 131 Q71 122 71 115 Q59 111 59 100 V76 Q59 59 76 59 Z" fill="url(#front)"/>
+    <path d="M78 67 H133" stroke="#ffffff" stroke-width="2.6" opacity=".75"/>
+    <g fill="#144b42" stroke="none">
+      <circle cx="89" cy="89" r="5.1"/>
+      <circle cx="106" cy="89" r="5.1"/>
+      <circle cx="123" cy="89" r="5.1"/>
+    </g>
+    <!-- Tilted mini letter / note at bottom-right -->
+    <g transform="rotate(-7 217 117)">
+      <rect x="199" y="106" width="44" height="30" rx="6" fill="#66bd9e"/>
+      <rect x="195" y="102" width="44" height="30" rx="6" fill="url(#note)"/>
+      <path d="M197 104.5 L217 120 L237 104.5" fill="#a9e3ce"/>
+      <circle cx="217" cy="119.5" r="4.1" fill="#ffc364" stroke-width="1.6"/>
+    </g>
+    <!-- Folded paper airplane soaring top-right -->
+    <g stroke-width="1.9" transform="translate(2 -1)">
+      <path d="M260 25 L214 40 L235 47 Z" fill="#f2fff6"/>
+      <path d="M260 25 L235 47 L238 60 Z" fill="#388473"/>
+      <path d="M238 60 L245 51 L235 47 Z" fill="#66bd9e"/>
+      <path d="M260 25 L235 47 L251 56 Z" fill="#b4ebd4"/>
+    </g>
+    <!-- Golden four-point stars and quiet mint sparkles -->
+    <path d="M57 24 q2 11.5 12.5 13 -10.5 1.8 -12.5 12.5 -2 -10.7 -12.5 -12.5 10.5 -1.5 12.5 -13 Z" fill="#ffc364" stroke-width="1.6"/>
+    <path d="M212 10 q1.2 6.5 7.2 7.6 -6 1.2 -7.2 7.6 -1.2 -6.4 -7.2 -7.6 6 -1.1 7.2 -7.6 Z" fill="#ffc364" stroke-width="1.45"/>
+    <path d="M36 96 h9 m-4.5 -4.5 v9 m212 18 h8 m-4 -4 v8" stroke="#65ac93" stroke-width="1.8"/>
+    <path d="M80 21 h5 m-2.5 -2.5 v5" stroke="#65ac93" stroke-width="1.5" opacity=".8"/>
+  </g>
 </svg>
