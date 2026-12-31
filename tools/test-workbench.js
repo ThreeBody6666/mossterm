@@ -575,9 +575,9 @@ async function main(){
     await tap('#selectZip');await page.evaluate(()=>onNative('file','project_import',JSON.stringify({ok:true,path:'/root/示例项目',files:8,bytes:30000,skipped:1})));
     check((await txt('#workTitle'))==='项目已导入' && await page.evaluate(()=>state.cwd==='/root/新项目' && fixture.zip==='示例项目'),'项目导入完成不擅自切换目录或提交问题');
     await tap('#workClose');
-    await feature('permission');await tap('#workBody [data-go=read]');await ready();
+    await feature('permission');await tap('#modeSheetBody [data-mode-val="read-only"]');await ready();
     check(await page.evaluate(()=>fixture.scope.restricted && state.restricted && !state.messages.length && !state.queue.length) &&
-      (await txt('#threadBar')).includes('只读分析'),'切换到只读启动独立会话，固定标明引擎权限');
+      (await txt('#btnMode')).includes('只读'),'切换到只读启动独立会话，固定标明引擎权限');
     await ask('只读检查');await page.evaluate(()=>fixture.emit('acp_permission',{requestId:'deny-always',title:'额外操作'}));
     check(!await el('#permission').isVisible() && await page.evaluate(()=>fixture.grants.at(-1)[1]===false),'只读会话拒绝额外工具授权');
     await feature('engine');check(await el('#runtimeStop').isDisabled(),'本机引擎页禁止停止运行中的连接');
@@ -589,9 +589,9 @@ async function main(){
     await tap('#btnRetry');await ready();
     check(await page.evaluate(()=>state.sid===fixture.scope.sid && fixture.scope.restricted && !fixture.prompts.length) && await input()==='未发送草稿',
       '手动启动恢复原会话的只读参数，不提交草稿');
-    await tap('#threadBar [data-go=permission]');await tap('#workBody [data-go=write]');await tap('#actionBody [data-go=back]');
+    await tap('#btnMode');await tap('#modeSheetBody [data-mode-val="write"]');await tap('#modeConfirmCancel');
     check(await page.evaluate(()=>state.restricted && state.messages.length===2),'从只读切换可写前可取消并保留原会话');
-    await tap('#workBody [data-go=write]');await tap('#actionBody [data-go=confirm]');await ready();
+    await tap('#modeSheetBody [data-mode-val="write"]');await tap('#modeConfirmOk');await ready();
     check(await page.evaluate(()=>!fixture.info.restricted && !state.restricted && !state.messages.length),'确认可写权限仅生效于新对话');
     await fill('留在项目中的草稿');
     check(await page.evaluate(()=>{

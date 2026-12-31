@@ -673,7 +673,6 @@ const Workbench = (() => {
     const html=(sshLabel ? chip('sshLeave','ssh',sshLabel) : '')+
       (state.channel ? chip('channels','model',profile()?.name || '渠道已移除') : '')+
       (context?chip('context','clock',context):'')+
-      (state.restricted ? chip('permission','gear','只读分析'):'')+
       (speaking?chip('silence','stop','停止朗读'):'')+
       (state.origin && store.items.some(m=>m.id===state.origin)?chip('origin','branch','返回原对话'):'')+
       (state.plan?chip('plan','plan','先给计划 ×'):'')+(state.goal?chip('goal','goal',state.goal):'');
@@ -1003,7 +1002,7 @@ const Workbench = (() => {
       pauseQueue();
       state.readOnly=true;
       state.resuming=false;
-      Object.assign(ACP,{connectionId:'',queuedPrompt:null,images:false,options:[]});
+      Object.assign(ACP,{connectionId:'',queuedPrompt:null,images:false,options:[],modes:null});
       engineStatus('error','密钥已更新。请重新连接当前会话，待发消息会保持暂停。');
     }
     loadChannels(); renderSettings(); renderThread();
@@ -1391,7 +1390,7 @@ const Workbench = (() => {
       ['对话','engines','orbit','切换引擎',Picker.hasDirect()?'Codex、Antigravity 与纯聊天':'Codex 与 Antigravity',supports('acpEngine') || Picker.hasDirect()],
       ['对话','model','model','选择模型','查看模型与推理强度'],
       ['对话','channels','model','模型渠道','添加模型商、拉取模型、测试连接和纯聊天',supports('channelList')],
-      ['对话','permission','gear','运行权限',state.restricted?'只读分析，拒绝额外授权':'工作区可写，按次确认额外权限',!Picker.direct() && !Picker.anti() && supports('acpScoped')],
+      ['对话','permission','shield','运行权限',LocalEngine.permissionLabel(),!Picker.direct() && hasBridge],
       ['对话','goal','goal','对话目标','为之后的每条消息附加目标'],
       ['对话','plan','plan',state.plan?'取消计划提示':'先给计划','提示模型先分析，等待确认再改动'],
       ['对话','prompts','code','常用提示','收藏、编辑和复用提示词'],

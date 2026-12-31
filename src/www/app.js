@@ -6,7 +6,7 @@ function json(s) { try { return JSON.parse(s) || {}; } catch (_) { return {}; } 
 function nativeState() { try { return json(Codex.acpState()); } catch (_) { return {}; } }
 function localId() { return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2,12); }
 const appInfo = { root:'/root' };
-const ACP = { mode:'native', phase:'idle', status:'', queuedPrompt:null, options:[], auth:'unknown', configPending:false };
+const ACP = { mode:'native', phase:'idle', status:'', queuedPrompt:null, options:[], modes:null, auth:'unknown', configPending:false };
 const state = {
   messages:[], sessions:[], id:'', sid:'', title:'', cwd:'/root', clipped:false,
   refs:[], images:[], queue:[], goal:'', plan:false, origin:'', engine:'codex', channel:'', channelModel:'',folder:'',
@@ -167,7 +167,7 @@ function resetChat() {
   clearTimeout(cancelT); clearTimeout(configT); clearTimeout(checkpointT); clearTimeout(draftT);
   checkpointT = null;
   stopHttpBridge();
-  Object.assign(ACP, { mode:'native', status:'', queuedPrompt:null, options:[], configPending:false, images:false, auth:'unknown', connectionId:'' });
+  Object.assign(ACP, { mode:'native', status:'', queuedPrompt:null, options:[], modes:null, configPending:false, images:false, auth:'unknown', connectionId:'' });
   Object.assign(state, { messages:[], id:'', sid:'', title:'', folder:'', refs:[], images:[], queue:[], goal:'', plan:false, origin:'', clipped:false, busy:false,
     stopping:false, job:null, acpMsg:null, acpTools:Object.create(null), resuming:false, readOnly:false, usage:null, historyLimit:12 });
   $('#historyNotice').hidden = true;
@@ -536,7 +536,7 @@ function warmUp({ reset=false, resume='', prepared, start=false } = {}) {
       const prior = nativeState();
       if (!matchesProject(prior) || ((Picker.anti() || state.channel || state.restricted) && prior.closed)) reset=true;
     }
-    if (reset || resume) { ACP.options=[]; ACP.images=false; }
+    if (reset || resume) { ACP.options=[]; ACP.modes=null; ACP.images=false; }
     engineStatus('starting', resume ? '正在恢复会话…' : '');
     const result=prepared || launchConnection(state,reset,resume);
     const info = nativeState();
@@ -691,7 +691,7 @@ function renderSettings() {
   const displayModel=Picker.title('model') || '模型';
   $('#modelLabel').textContent = displayModel;
   $('#modelLabel').title=modelValue('model');
-  $('#btnModel').setAttribute('aria-label',(state.channel?'选择渠道模型，':'模型与推理强度，')+displayModel);
+  $('#btnModel').setAttribute('aria-label',(state.channel?'选择渠道模型，':'模型与思考强度，')+displayModel);
   $('#btnChannels').hidden=Picker.anti() || !(hasBridge && typeof Codex.channelList==='function');
   if (typeof McpManager !== 'undefined') McpManager.refreshSummary();
   if (typeof SshManager !== 'undefined') SshManager.refreshSummary();
@@ -745,7 +745,7 @@ function finishConfig(error, options) {
   renderSettings(); updateSendState();
   Picker.complete(error);
   if (error) { $('#configHint').textContent = error; if(panel!=='modelPicker')toast('未能应用设置'); }
-  else if(panel!=='modelPicker' && panel!=='effortSheet') toast('已更新会话设置');
+  else if(panel!=='modelPicker') toast('已更新会话设置');
 }
 function openSettings() {
   Workbench.alertSummary();
@@ -1271,15 +1271,20 @@ function handleAcpEvent(kind, text) {
       };
     }
     ACP.images = capabilities.agentCapabilities?.promptCapabilities?.image === true;
+    ACP.modes = capabilities.modes || null;
     engineStatus('ready', '', capabilities.configOptions);
     Workbench.renderThread();
     if (m?.pending && !state.stopping) { m.status = '正在思考…'; m.model = modelValue('model'); patchMsg(m); }
     if (state.messages.length) saveCurrent();
   } else if (kind === 'acp_options') {
     const update=json(text);
-    if (Array.isArray(update.configOptions)) {ACP.options=update.configOptions;renderSettings();}
+    if (update.modes) ACP.modes=update.modes;
+    if (Array.isArray(update.configOptions)) ACP.options=update.configOptions;
+    renderSettings();
   } else if (kind === 'acp_config') {
-    finishConfig('',json(text).configOptions);
+    const update=json(text);
+    if (update.modes) ACP.modes=update.modes;
+    finishConfig('',update.configOptions);
   } else if (kind === 'acp_config_error') {
     finishConfig(text || '未能更改配置');
   } else if (['acp_auth','acp_error','acp_start_error','acp_runtime_error'].includes(kind)) {
@@ -1293,7 +1298,7 @@ function handleAcpEvent(kind, text) {
       finishWithError(text,/未授权|401|403/.test(text));
       return;
     }
-    if (auth || info.closed) { ACP.options=[]; ACP.images=false; }
+    if (auth || info.closed) { ACP.options=[]; ACP.modes=null; ACP.images=false; }
     if (auth) state.readOnly=true;
     if (state.resuming) {
       state.resuming = false; historyNotice('恢复失败，已保留本地记录。');
@@ -1312,8 +1317,8 @@ function handleAcpEvent(kind, text) {
       if (ACP.phase !== 'ready') engineStatus('ready');
     }
     finishTurn(result);
-  } else if (m && kind === 'acp_update' && !state.stopping) {
-    ACP.queuedPrompt = null;
+  } else if (kind === 'acp_update' && !state.stopping) {
+    if (m) ACP.queuedPrompt = null;
     handleAcpUpdate(text);
   }
 }
@@ -1333,12 +1338,24 @@ function appendChunk(text) {
 function handleAcpUpdate(raw) {
   const payload = json(raw);
   if (payload.sessionId && state.sid && payload.sessionId !== state.sid) return;
-  if (payload.mobileTurn && payload.mobileTurn !== state.acpMsg.turnId) return;
+  if (payload.mobileTurn && payload.mobileTurn !== state.acpMsg?.turnId) return;
+  // Mode changes can arrive while idle. Apply only after the connection and session checks.
+  const u = payload.update || {};
+  if (u.sessionUpdate === 'current_mode_update') {
+    const value = u.currentModeId || u.modeId;
+    if (value) {
+      if (ACP.modes) ACP.modes.currentModeId = value;
+      const option = Picker.option('mode');
+      if (option) option.currentValue = value;
+      renderSettings();
+    }
+    return;
+  }
+  if (!state.acpMsg) return;
   if (payload.mobileTurn && Number.isInteger(payload.mobileSequence)) {
     if (payload.mobileSequence <= (state.acpMsg.sequence || 0)) return;
     state.acpMsg.sequence = payload.mobileSequence;
   }
-  const u = payload.update || {};
   switch (u.sessionUpdate) {
     case 'agent_message_chunk':
       if (u.content?.type === 'text') appendChunk(u.content.text);

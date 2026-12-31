@@ -268,71 +268,55 @@ const LocalEngine=(()=>{
     } catch(_){}
   }
   function permissionValue(){ return state.restricted?'read-only':(!Picker.anti() && fullAccess())?'full-access':'write'; }
+  const presets = [
+    {value:'read-only', name:'只读分析', risk:'safe', desc:'查看文件和分析代码，不修改项目。'},
+    {value:'write', name:'工作区可写', risk:'normal', desc:'允许修改当前项目，超出工作区时询问。'},
+    {value:'full-access', name:'完全权限', risk:'danger', desc:'可跨目录修改文件和执行命令，无需逐次确认。'},
+  ];
+  function startupModes(){
+    // These switches start a local Codex session. Never use them to replace a remote session.
+    if (!hasBridge || state.engine!=='codex' || state.sshHost || ACP.mode!=='native') return null;
+    const value = permissionValue();
+    const items = presets.filter(item => item.value===value || item.value==='write' ||
+      (item.value==='read-only' ? typeof Codex.acpScoped==='function' :
+        typeof Codex.setPermissionFullAccess==='function' && typeof Codex.permissionFullAccess==='function'));
+    if (items.length < 2) return null;
+    return {source:'startup', items, current:items.find(item=>item.value===value)};
+  }
   function permissionLabel(){
-    if (typeof Plugins !== 'undefined' && typeof Plugins.officialModeLabel === 'function') {
-      const live = Plugins.officialModeLabel();
-      if (live) return live;
-    }
-    return state.restricted?'只读分析':(!Picker.anti() && fullAccess())?'完全权限':'工作区可写';
+    const live = typeof Plugins !== 'undefined' && Plugins.officialModeLabel();
+    if (live) return live;
+    if (Picker.anti() || state.sshHost) return '由引擎管理';
+    const current = permissionValue();
+    return presets.find(item=>item.value===current).name;
   }
   function permissions(previous=Workbench.features){
     if (Picker.direct()) return toast('纯聊天不运行项目工具');
-    if (typeof Plugins !== 'undefined' && typeof Plugins.hasOfficialModes === 'function' && Plugins.hasOfficialModes()) {
+    if (typeof Plugins !== 'undefined' && (Plugins.hasOfficialModes() || startupModes())) {
       return Plugins.openModeSheet();
     }
-    const anti=state.engine==='antigravity', current=permissionValue();
-    if (anti) {
-      Workbench.page('运行权限',{
-        head:Workbench.note('Antigravity 的审查与权限完全由官方 ACP 协议在会话内动态下发与控制，不注入非官方启动参数。'),
-        body:'<div class="help-entry"><h3>当前状态</h3><p>会话就绪后，若官方 CLI 下发了可选审查模式，输入栏与本入口会自动切换为官方实时模式面板（原地切换、不清空对话）；涉及命令或文件修改时，将直接展示官方授权选项。</p></div>'+
-          '<div class="help-entry"><h3>安全边界</h3><p>虚拟屏安全红线独立生效。若需只读隔离或完全权限，可切至 Codex 引擎或等待官方下发模式。</p></div>',
-        back:previous
-      });
-      return;
-    }
-    const rows=[
-      ['read','只读分析（read-only）','search','以官方 --sandbox=read-only 启动 Codex，拒绝额外授权，适合阅读代码与审查改动。'],
-      ['write','工作区可写（默认）','new','允许修改当前工作区；超出范围时按官方策略弹出逐次授权。'],
-      ['full','完全权限（danger-full-access）','run','官方 --sandbox=danger-full-access + approval_policy=never：跳过确认执行命令与修改文件。'],
-    ];
     Workbench.page('运行权限',{
-      head:Workbench.note('当官方 ACP 下发实时模式时，将直接在当前对话内原地切换；未下发时可在此按官方启动参数新建会话。'),
-      body:rows.map(([id,name,sym,desc])=>Workbench.row(current===id?'check':sym,name+(current===id?' · 当前':''),id,desc)).join('')+
-        '<div class="help-entry"><h3>适用范围</h3><p>此设置仅作用于 Agent 工具调用。虚拟屏安全红线独立生效，不受完全权限影响。</p></div>',
+      head:Workbench.note('当前连接未提供可切换的运行模式。引擎提供选项后，可在模型旁切换模式。'),
       back:previous
     });
-    $('#workBody').onclick=e=>{
-      const key=e.target.closest('[data-go]')?.dataset.go;if(!['read','write','full'].includes(key))return;
-      if(key===current)return closePanel();
-      if (!canSwitch()) return;
-      if(key==='full'){
-        Workbench.actions('开启完全权限？',Workbench.note('完全权限将使用官方 Codex --sandbox=danger-full-access 与 approval_policy=never，跳过工具确认并允许修改任意文件。仅在信任当前项目时开启。')+
-          Workbench.note('虚拟屏安全红线独立生效，不受此开关影响。')+
-          '<div class="choices"><button data-go="back">取消</button><button data-go="confirm" class="action">开启完全权限</button></div>',id=>{
-            if(id==='back')return permissions(previous);
-            if(id==='confirm' && canSwitch()){
-              setFullAccess(true);
-              newSession(state.cwd,state.channel,false,state.engine,undefined,true);
-            }
-          });return;
-      }
-      if(key==='write' && state.restricted){
-        Workbench.actions('新建可写对话',Workbench.note('模型可以在工作区内修改文件。请确认当前的项目目录。')+Workbench.note(state.cwd)+
-          '<div class="choices"><button data-go="back">取消</button><button data-go="confirm" class="action">新建可写对话</button></div>',id=>{
-            if(id==='back')return permissions(previous);
-            if(id==='confirm' && canSwitch()){
-              setFullAccess(false);
-              newSession(state.cwd,state.channel,false,state.engine,undefined,true);
-            }
-          });return;
-      }
-      setFullAccess(false);
-      newSession(state.cwd,state.channel,key==='read',state.engine,undefined,true);
-    };
+  }
+  function applyStartupMode(value){
+    const info = startupModes();
+    if (!info || !info.items.some(item=>item.value===value) || !canSwitch() || state.resuming) return;
+    const previous = fullAccess(), full = value==='full-access';
+    if (previous!==full) {
+      setFullAccess(full);
+      if (fullAccess()!==full) return toast('未能更改运行权限');
+    }
+    // The native launcher reads this preference during startup. Restore it on a refused switch.
+    if (!newSession(state.cwd,state.channel,value==='read-only',state.engine,undefined,true) && previous!==full) {
+      setFullAccess(previous);
+      renderSettings();
+    }
   }
   function stopped(){
     Workbench.pauseQueue();clearApprovals();
-    Object.assign(ACP,{mode:'native',connectionId:'',images:false,status:'',queuedPrompt:null,options:[]});
+    Object.assign(ACP,{mode:'native',connectionId:'',images:false,status:'',queuedPrompt:null,options:[],modes:null});
     state.resuming=false;state.readOnly=true;
     engineStatus('stopped',Picker.direct()?'已断开纯聊天，仍可查看本地记录。':'本机引擎未启动，仍可查看本地记录。');
   }
@@ -391,5 +375,5 @@ const LocalEngine=(()=>{
       stopped();open(previous);
     };
   }
-  return {autoStart,askBeforeInstall,record,permissions,stopped,open,fullAccess,setFullAccess,permissionValue,permissionLabel};
+  return {autoStart,askBeforeInstall,record,permissions,stopped,open,fullAccess,setFullAccess,permissionValue,permissionLabel,startupModes,applyStartupMode};
 })();

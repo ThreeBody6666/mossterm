@@ -13,7 +13,7 @@ const Plugins = (() => {
       name: 'Antigravity 思考强度滑条',
       scope: 'Antigravity 插件',
       defaultOn: true,
-      desc: '自动聚合 Antigravity 的 Low / Medium / High / XHigh / Ultra / Persistent 变体为单行，在模型列表与输入框提供触感刻度滑条；关闭后立即还原原生列表。',
+      desc: '自动聚合 Antigravity 的 Low / Medium / High / XHigh / Ultra / Persistent 变体为单行，在模型选择器内提供触感刻度滑条；关闭后立即还原原生列表。',
     },
     {
       id: 'quotaVial',
@@ -78,9 +78,7 @@ const Plugins = (() => {
 
   let flags = loadFlags();
   let optimisticVal = '';
-  let optimisticMode = '';
-  let pendingDangerMode = '';
-  let officialModes = null; // { currentModeId, availableModes:[{id,name,description}] }
+  let pendingMode = null;
   let nativeWrapped = false;
   const updateState = { checking: false, data: null, error: '', checkedAt: 0 };
   const sandboxState = { kind: 'html', code: '', dark: false, observer: null, raf: 0 };
@@ -217,188 +215,145 @@ const Plugins = (() => {
         description: String(m.description || '').trim(),
       }));
     if (!availableModes.length) return null;
-    const currentModeId = String(raw.currentModeId || raw.currentValue || availableModes[0].id).trim();
+    const currentModeId = String(raw.currentModeId || raw.currentValue || '').trim();
     return { currentModeId, availableModes };
   }
 
   function modeRisk(item) {
     const hay = (String(item?.value || item?.id || '') + ' ' + String(item?.name || '') + ' ' + String(item?.description || '')).toLowerCase();
-    if (/(full[-_\s]?access|danger|yolo|unrestricted|bypass|never[-_\s]?ask|skip[-_\s]?perm)/i.test(hay)) return 'danger';
+    if (/(full[-_\s]?access|danger|yolo|unrestricted|bypass|never[-_\s]?ask|skip[-_\s]?perm|完全权限|全权限)/i.test(hay)) return 'danger';
     if (/(read[-_\s]?only|plan|review[-_\s]?only|inspect|只读)/i.test(hay)) return 'safe';
     if (/(auto[-_\s]?edit|full[-_\s]?auto|auto[-_\s]?approve|workspace[-_\s]?write|自动)/i.test(hay)) return 'auto';
     return 'normal';
   }
 
+  function officialChoice(option) {
+    const value = option.value || option.id;
+    const raw = String(option.name || value).trim();
+    const desc = typeof option.description === 'string' ? option.description.trim() : '';
+    // Only translate known Codex options. Always send the original engine value.
+    const names = { 'Read Only':'只读分析', 'read-only':'只读分析', 'Workspace Write':'工作区可写',
+      'workspace-write':'工作区可写', 'Full Access':'完全权限', 'agent-full-access':'完全权限', 'full-access':'完全权限' };
+    const name = !Picker.anti() && Object.prototype.hasOwnProperty.call(names, raw) ? names[raw] : raw;
+    return { value, name, desc, risk:modeRisk(option) };
+  }
+
   function resolveOfficialModes() {
-    if (typeof Picker === 'undefined' || state.channel || Picker.direct()) return null;
-    const opt = typeof Picker.option === 'function' ? Picker.option('mode') : null;
-    if (opt && Array.isArray(Picker.choices('mode')) && Picker.choices('mode').length >= 2) {
-      const items = Picker.choices('mode').map(o => ({
-        value: o.value,
-        name: (o.name || o.value).trim(),
-        desc: typeof o.description === 'string' ? o.description.trim() : '',
-        risk: modeRisk(o),
-      }));
-      const rawCur = modelValue('mode') || opt.currentValue || items[0].value;
-      const want = (ACP.configPending && optimisticMode) ? optimisticMode : rawCur;
-      const current = items.find(i => i.value === want) || items.find(i => i.value === rawCur) || items[0];
-      const rawTitle = (opt.name || '').trim();
-      const title = (!rawTitle || /^modes?$/i.test(rawTitle)) ? '官方审查模式' : rawTitle;
-      return { source: 'config', optionId: opt.id, title, items, current };
+    if (state.channel || Picker.direct() || ACP.mode !== 'native') return null;
+    // A session launched with --sandbox=read-only must be replaced to become writable.
+    if (state.restricted && !state.sshHost) return null;
+    const choices = Picker.choices('mode');
+    const modes = normalizeModes(ACP.modes);
+    const viaConfig = choices.length >= 2;
+    if (!viaConfig && (!modes || modes.availableModes.length < 2)) return null;
+    const items = (viaConfig ? choices : modes.availableModes).map(officialChoice);
+    if (!Picker.anti() && items.length === 3 && items.some(i => i.value === 'read-only') && items.some(i => i.value === 'agent-full-access')) {
+      const standard = items.find(i => i.value === 'default' && i.name === 'Default');
+      if (standard) standard.name = '工作区可写';
     }
-    const rawModes = officialModes || normalizeModes(ACP?.modes);
-    if (rawModes && rawModes.availableModes.length >= 2) {
-      const items = rawModes.availableModes.map(m => ({
-        value: m.id,
-        name: m.name,
-        desc: m.description,
-        risk: modeRisk(m),
-      }));
-      const want = optimisticMode || rawModes.currentModeId;
-      const current = items.find(i => i.value === want) || items.find(i => i.value === rawModes.currentModeId) || items[0];
-      return { source: 'acp_modes', optionId: 'mode', title: '官方审查模式', items, current };
-    }
-    return null;
+    const value = viaConfig ? modelValue('mode') : modes.currentModeId;
+    const current = items.find(item => item.value === value);
+    return { source:viaConfig ? 'config' : 'acp_modes', items, current };
   }
 
-  function hasOfficialModes() {
-    const info = resolveOfficialModes();
-    return !!(info && info.items.length >= 2);
-  }
-  function officialModeLabel() {
-    const info = resolveOfficialModes();
-    return (info && info.current?.name) ? info.current.name : '';
+  function hasOfficialModes() { return !!resolveOfficialModes(); }
+  function officialModeLabel() { return resolveOfficialModes()?.current?.name || ''; }
+
+  function modeInfo() {
+    return resolveOfficialModes() || LocalEngine.startupModes();
   }
 
-  function appPermission() {
-    if (typeof LocalEngine === 'undefined' || typeof LocalEngine.permissionValue !== 'function') return null;
-    return { value: LocalEngine.permissionValue(), label: LocalEngine.permissionLabel ? LocalEngine.permissionLabel() : '' };
-  }
-
-  function applyOfficialMode(info, value) {
-    if (!info || !value) return;
-    if (value === info.current?.value && !ACP.configPending) return;
-    if (info.source === 'config') {
-      if (!Picker.canSet()) return;
-      optimisticMode = value;
-      setConfig('mode', value);
-    } else if (info.source === 'acp_modes') {
-      if (hasBridge && typeof Codex.acpSetMode === 'function') {
-        optimisticMode = value;
-        const r = Codex.acpSetMode(ACP.connectionId || '', value);
-        if (r === 'sent' || r === 'ok') {
-          if (officialModes) officialModes.currentModeId = value;
-        } else {
-          optimisticMode = '';
-          if (typeof toast === 'function') toast('未能切换官方模式');
-        }
-      } else if (typeof toast === 'function') {
-        toast('需更新原生桥以支持 session/set_mode');
-      }
-    }
-    renderModePill();
-    try { if (navigator.vibrate) navigator.vibrate(8); } catch (_) {}
+  function modeBlocked(info) {
+    if (state.busy || state.resuming || ACP.configPending) return true;
+    if (info.source === 'startup') return ACP.phase === 'starting';
+    if (info.source === 'config') return !Picker.canSet();
+    return state.readOnly || ACP.phase !== 'ready' || !hasBridge || typeof Codex.acpSetMode !== 'function';
   }
 
   function renderModePill() {
     const btn = $('#btnMode');
-    if (!btn) return;
-    const info = resolveOfficialModes();
-    const appPerm = !info ? appPermission() : null;
-    const show = (!!info && info.items.length >= 2) || !!(appPerm && appPerm.value === 'full-access');
-    btn.hidden = !show;
-    if (!show) return;
-    if (!info && appPerm) {
-      btn.dataset.risk = 'danger';
-      btn.disabled = false;
-      const lbl = $('#modePillLabel');
-      if (lbl) lbl.textContent = appPerm.label || '完全权限';
-      btn.setAttribute('aria-label', '运行权限：' + (appPerm.label || '完全权限'));
-      return;
-    }
-    const cur = info.current || info.items[0];
-    btn.dataset.risk = cur.risk || 'normal';
-    btn.disabled = info.source === 'config' ? !Picker.canSet() : (state.busy || state.readOnly || ACP.phase !== 'ready');
-    const lbl = $('#modePillLabel');
-    if (lbl) lbl.textContent = cur.name;
-    btn.setAttribute('aria-label', `${info.title}：${cur.name}`);
+    const info = modeInfo();
+    btn.hidden = !info;
+    if (!info) return;
+    const cur = info.current;
+    const name = cur?.name || '模式';
+    btn.dataset.risk = cur?.risk || 'normal';
+    btn.disabled = modeBlocked(info);
+    btn.setAttribute('aria-label', cur ? '运行模式，当前为' + name : '运行模式');
+    btn.title = cur ? '运行模式 · ' + name : '运行模式';
+    const short = name === '工作区可写' ? '可写' : name === '只读分析' ? '只读' : name === 'Default' ? '默认' : '';
+    btn.querySelector('.mode-prefix').hidden = !short;
+    $('#modePillLabel').textContent = short || name;
   }
 
   function openModeSheet() {
-    const info = resolveOfficialModes();
-    if (!info) {
-      const appPerm = appPermission();
-      if (appPerm && appPerm.value === 'full-access' && typeof LocalEngine !== 'undefined'
-          && typeof LocalEngine.permissions === 'function') LocalEngine.permissions();
-      return;
-    }
-    pendingDangerMode = '';
-    ensureAuxSheets();
+    if (!modeInfo()) return;
+    pendingMode = null;
     showPanel('modeSheet');
     renderModeSheet();
   }
 
   function renderModeSheet() {
     if (panel !== 'modeSheet') return;
-    const info = resolveOfficialModes();
-    const title = $('#modeSheetTitle');
+    const info = modeInfo();
+    if (!info) return closePanel();
     const body = $('#modeSheetBody');
     const foot = $('#modeSheetFoot');
-    if (!body) return;
-    if (!info) {
-      body.innerHTML = '<div class="note">当前引擎会话未提供可切换的官方模式选项。</div>';
-      if (foot) foot.textContent = '';
-      return;
+    const startup = info.source === 'startup';
+    const disabled = modeBlocked(info);
+    const target = pendingMode && pendingMode.source === info.source && pendingMode.connection === ACP.connectionId
+      && info.items.find(item => item.value === pendingMode.value);
+    if (!target) pendingMode = null;
+    $('#modeSheetTitle').textContent = target ? '切换到' + target.name + '？' : '运行模式';
+    if (target) {
+      const warning = target.risk === 'danger'
+        ? (startup ? '本机 Codex 将跳过逐次确认，可跨目录修改文件和执行命令。此设置会沿用到后续对话，直到你切回其他模式。'
+          : '允许跨目录修改文件和执行命令，可能跳过逐次确认。请只在信任当前项目时开启。')
+        : '新对话将允许修改工作区「' + state.cwd + '」中的文件。';
+      body.innerHTML = `<div class="mode-confirm-box" id="modeDangerConfirm" data-risk="${target.risk}">
+        <div>${esc(warning)}</div>
+        <div class="mode-confirm-actions">
+          <button type="button" id="modeConfirmCancel">取消</button>
+          <button type="button" id="modeConfirmOk"${disabled ? ' disabled' : ''}>确认开启</button>
+        </div>
+      </div>`;
+      $('#modeConfirmCancel').onclick = () => { pendingMode = null; renderModeSheet(); };
+      $('#modeConfirmOk').onclick = () => { pendingMode = null; apply(target); };
+      $('#modeConfirmCancel').focus({preventScroll:true});
+    } else {
+      body.innerHTML = '<div class="mode-list">' + info.items.map(item => {
+        const active = item.value === info.current?.value;
+        return `<button type="button" class="mode-card" data-mode-val="${esc(item.value)}" data-risk="${item.risk}" aria-pressed="${active}"${disabled ? ' disabled' : ''}>
+          <span class="mode-icon">${icon(item.risk === 'safe' ? 'search' : item.risk === 'danger' ? 'shield' : 'folder')}</span>
+          <span class="mode-text"><b>${esc(item.name)}</b>${item.desc ? `<small>${esc(item.desc)}</small>` : ''}</span>
+          ${active ? icon('check') : ''}
+        </button>`;
+      }).join('') + '</div>';
+      body.querySelector('.mode-list').onclick = e => {
+        const card = e.target.closest('[data-mode-val]');
+        if (!card || card.disabled) return;
+        const item = info.items.find(it => it.value === card.dataset.modeVal);
+        if (!item) return;
+        if (item === info.current) return closePanel();
+        if (item.risk === 'danger' || (startup && state.restricted && item.value === 'write')) {
+          pendingMode = { value:item.value, source:info.source, connection:ACP.connectionId };
+          return renderModeSheet();
+        }
+        apply(item);
+      };
     }
-    const engName = typeof Picker !== 'undefined' ? Picker.label() : '官方引擎';
-    if (title) title.textContent = `${engName} · ${info.title}`;
-    const disabled = info.source === 'config' ? !Picker.canSet() : (state.busy || state.readOnly || ACP.phase !== 'ready');
-    const listHtml = '<div class="effort-list">' + info.items.map(item => {
-      const active = item.value === info.current?.value;
-      return `<button class="effort-card" data-mode-val="${esc(item.value)}" data-risk="${esc(item.risk)}" aria-pressed="${active}"${disabled ? ' disabled' : ''}>
-        <span class="ec-dot"></span>
-        <span class="ec-text"><b>${esc(item.name)}</b>${item.desc ? `<small>${esc(item.desc)}</small>` : ''}</span>
-        ${active ? `<i class="selected-tick">${icon('check')}</i>` : ''}
-      </button>`;
-    }).join('') + '</div>';
-    const dangerTarget = pendingDangerMode ? info.items.find(i => i.value === pendingDangerMode) : null;
-    const confirmHtml = dangerTarget ? `<div class="mode-confirm-box" id="modeDangerConfirm">
-      <div>即将切换到官方高权限模式「${esc(dangerTarget.name)}」，该模式可能不经逐次确认直接执行命令或修改文件。虚拟屏安全红线仍独立生效不受影响。</div>
-      <div class="mode-confirm-actions">
-        <button type="button" id="modeConfirmCancel">取消</button>
-        <button type="button" class="danger-confirm" id="modeConfirmOk">确认开启</button>
-      </div>
-    </div>` : '';
-    body.innerHTML = listHtml + confirmHtml;
-    body.onclick = e => {
-      if (e.target.closest('#modeConfirmCancel')) {
-        pendingDangerMode = '';
-        renderModeSheet();
-        return;
-      }
-      if (e.target.closest('#modeConfirmOk')) {
-        const val = pendingDangerMode;
-        pendingDangerMode = '';
-        if (val) applyOfficialMode(info, val);
-        closePanel();
-        return;
-      }
-      const card = e.target.closest('[data-mode-val]');
-      if (!card || card.disabled) return;
-      const val = card.dataset.modeVal;
-      const picked = info.items.find(i => i.value === val);
-      if (!picked) return;
-      if (val === info.current?.value) return closePanel();
-      if (picked.risk === 'danger') {
-        pendingDangerMode = val;
-        renderModeSheet();
-        return;
-      }
-      pendingDangerMode = '';
-      applyOfficialMode(info, val);
+    foot.textContent = startup
+      ? '切换模式会新建对话，原对话和草稿会保留。'
+      : '由 ' + Picker.label() + ' 提供，在当前对话中切换。';
+
+    function apply(item) {
+      if (modeBlocked(info)) return;
+      if (startup) return LocalEngine.applyStartupMode(item.value);
       closePanel();
-    };
-    if (foot) foot.textContent = '选项由官方引擎 ACP 协议直接提供 · 虚拟屏安全红线独立保护';
+      if (info.source === 'config') return setConfig('mode', item.value);
+      const result = Codex.acpSetMode(ACP.connectionId || '', item.value);
+      if (result !== 'sent' && result !== 'ok') toast('未能切换运行模式');
+    }
   }
 
   /* ===== Antigravity Model Variant Grouping & Effort Slider Logic ===== */
@@ -531,7 +486,6 @@ const Plugins = (() => {
     optimisticVal = value;
     if (info.kind === 'variant') setConfig('model', value);
     else if (info.kind === 'config') setConfig('reasoning_effort', value);
-    renderEffortPill();
     try { if (navigator.vibrate) navigator.vibrate(8); } catch (_) {}
   }
 
@@ -637,74 +591,6 @@ const Plugins = (() => {
         if (val) applyStep(info, val);
       };
     });
-  }
-
-  /* ===== Composer Effort Pill & Effort Sheet ===== */
-  function renderEffortPill() {
-    const btn = $('#btnEffort');
-    if (!btn) return;
-    const info = resolveEffort();
-    const show = info.kind === 'config' || info.kind === 'variant';
-    btn.hidden = !show;
-    if (!show) return;
-    const cur = info.current || info.steps[0];
-    btn.dataset.tier = cur?.tier || 'medium';
-    btn.disabled = !Picker.canSet();
-    const labelEl = $('#effortPillLabel');
-    if (labelEl) labelEl.textContent = cur?.label || '均衡';
-    btn.setAttribute('aria-label', '思考强度：' + (cur?.label || ''));
-  }
-
-  function openEffortSheet() {
-    const info = resolveEffort();
-    if (info.kind === 'none') return Picker.models(true);
-    showPanel('effortSheet');
-    renderEffortSheet();
-  }
-
-  function renderEffortSheet() {
-    if (panel !== 'effortSheet') return;
-    const info = resolveEffort();
-    const title = $('#effortSheetTitle');
-    const body = $('#effortSheetBody');
-    const foot = $('#effortSheetFoot');
-    const headPl = $('#effortHeadPlugins');
-    if (!body) return;
-    const disabled = !Picker.canSet();
-    if (headPl) {
-      headPl.hidden = info.mode !== 'slider';
-      headPl.onclick = () => open();
-    }
-    if (info.mode === 'slider') {
-      title.textContent = 'Antigravity 思考强度';
-      if (!syncSliderDom(body, info, disabled)) {
-        body.innerHTML = buildSliderHtml(info, 'sheetEffort', disabled);
-      }
-      wireSlider(body, info);
-      if (foot) foot.textContent = '拖动滑条或点按档位即刻切换';
-      return;
-    }
-    title.textContent = Picker.anti() ? 'Antigravity 思考强度' : 'Codex 推理强度';
-    if (!info.steps.length) {
-      body.innerHTML = '<div class="note">当前模型暂无可调的推理强度档位。</div>';
-    } else {
-      body.innerHTML = '<div class="effort-list">' + info.steps.map(s => {
-        const active = s.value === info.current?.value;
-        return `<button class="effort-card" data-tier="${esc(s.tier)}" data-effort-val="${esc(s.value)}" aria-pressed="${active}"${disabled ? ' disabled' : ''}>
-          <span class="ec-dot"></span>
-          <span class="ec-text"><b>${esc(formatTierTitle(s))}</b>${s.desc ? `<small>${esc(s.desc)}</small>` : ''}</span>
-          ${active ? `<i class="selected-tick">${icon('check')}</i>` : ''}
-        </button>`;
-      }).join('') + '</div>';
-      body.onclick = e => {
-        const card = e.target.closest('[data-effort-val]');
-        if (!card || card.disabled) return;
-        const val = card.dataset.effortVal;
-        if (val !== info.current?.value) applyStep(info, val);
-        closePanel();
-      };
-    }
-    if (foot) foot.textContent = Picker.anti() ? '可在「扩展插件」开启滑条模式' : '即时生效于下一轮对话';
   }
 
   /* ===== Live Streaming Thinking (dsh-Go style process row) ===== */
@@ -1048,48 +934,12 @@ const Plugins = (() => {
       }
       if (id === 'acp') {
         const connOk = !connectionId || !ACP.connectionId || connectionId === ACP.connectionId;
-        if (connOk && (kind === 'acp_ready' || kind === 'acp_config' || kind === 'acp_options')) {
-          const data = json(text);
-          if (data && data.modes) {
-            const parsed = normalizeModes(data.modes);
-            if (parsed) officialModes = parsed;
-          } else if (kind === 'acp_ready') {
-            officialModes = null;
-            optimisticMode = '';
-          }
-          const res = orig.apply(this, arguments);
-          renderModePill();
-          if (panel === 'modeSheet') renderModeSheet();
-          return res;
-        }
-        if (connOk && kind === 'acp_config_error') {
-          optimisticVal = '';
-          optimisticMode = '';
-          const res = orig.apply(this, arguments);
-          renderEffortPill();
-          renderModePill();
-          if (panel === 'effortSheet') renderEffortSheet();
-          if (panel === 'modeSheet') renderModeSheet();
-          return res;
-        }
         if (connOk && kind === 'acp_update') {
           const turnOk = !turnId || !state.acpMsg?.turnId || turnId === state.acpMsg.turnId;
           if (turnOk) {
             const payload = json(text);
             const u = payload?.update || {};
             const type = u.sessionUpdate || '';
-            if (type === 'current_mode_update') {
-              const nextId = u.currentModeId || u.modeId || '';
-              if (nextId) {
-                if (officialModes) officialModes.currentModeId = nextId;
-                const opt = typeof Picker !== 'undefined' && typeof Picker.option === 'function' ? Picker.option('mode') : null;
-                if (opt) opt.currentValue = nextId;
-              }
-              optimisticMode = '';
-              renderModePill();
-              if (panel === 'modeSheet') renderModeSheet();
-              return;
-            }
             if (type === 'agent_thought_chunk' || type === 'thought_chunk' || type === 'reasoning_chunk') {
               handleThoughtChunk(u);
               return;
@@ -1754,25 +1604,6 @@ const Plugins = (() => {
   }
 
   function ensureAuxSheets() {
-    if (!$('#modeSheet')) {
-      const ms = document.createElement('section');
-      ms.id = 'modeSheet';
-      ms.className = 'sheet panel picker effort-sheet';
-      ms.setAttribute('role', 'dialog');
-      ms.setAttribute('aria-modal', 'true');
-      ms.setAttribute('aria-labelledby', 'modeSheetTitle');
-      ms.hidden = true;
-      ms.innerHTML = `
-        <div class="pick-head">
-          <h2 id="modeSheetTitle">官方审查模式</h2>
-          <button class="icon" id="modeSheetClose" aria-label="关闭审查模式">${icon('close')}</button>
-        </div>
-        <div id="modeSheetBody"></div>
-        <div class="effort-sheet-foot" id="modeSheetFoot"></div>
-      `;
-      document.body.appendChild(ms);
-      $('#modeSheetClose').onclick = closePanel;
-    }
     if (!$('#overviewSheet')) {
       const ov = document.createElement('section');
       ov.id = 'overviewSheet';
@@ -1862,29 +1693,6 @@ const Plugins = (() => {
   }
 
   function injectAuxControls() {
-    const comp = $('#composer');
-    const att = $('#attachment');
-    if (comp && !$('#btnMode')) {
-      let ctx = $('#composerCtx');
-      if (!ctx) {
-        ctx = document.createElement('div');
-        ctx.id = 'composerCtx';
-        ctx.className = 'composer-ctx';
-        if (att && att.parentElement === comp) comp.insertBefore(ctx, att);
-        else comp.prepend(ctx);
-      }
-      const mBtn = document.createElement('button');
-      mBtn.id = 'btnMode';
-      mBtn.type = 'button';
-      mBtn.className = 'mode-pill-btn';
-      mBtn.setAttribute('aria-label', '官方审查模式');
-      mBtn.setAttribute('aria-haspopup', 'dialog');
-      mBtn.setAttribute('aria-controls', 'modeSheet');
-      mBtn.hidden = true;
-      mBtn.innerHTML = `<svg class="mode-shield" aria-hidden="true"><use href="#i-shield"/></svg><i class="mode-dot" aria-hidden="true"></i><span class="mode-kicker">权限 ·</span><span id="modePillLabel">默认</span><svg class="mode-chev" aria-hidden="true"><use href="#i-down"/></svg>`;
-      mBtn.onclick = openModeSheet;
-      ctx.appendChild(mBtn);
-    }
     const qHead = $('#quotaSheet .pick-head');
     const qClose = $('#quotaSheetClose');
     if (qHead && qClose && !$('#quotaHeadPlugins')) {
@@ -1931,14 +1739,11 @@ const Plugins = (() => {
   function refreshAll(fromPicker = false) {
     if (!ACP.configPending) {
       optimisticVal = '';
-      optimisticMode = '';
     }
     renderSummary();
     renderQuotaPill();
-    renderEffortPill();
     renderModePill();
     if (panel === 'quotaSheet') renderQuotaSheet();
-    if (panel === 'effortSheet') renderEffortSheet();
     if (panel === 'modeSheet') renderModeSheet();
     if (panel === 'overviewSheet') renderOverviewSheet();
     if (panel === 'updateSheet') renderUpdateSheet();
@@ -1959,10 +1764,8 @@ const Plugins = (() => {
     if (qClose) qClose.onclick = closePanel;
     const qRef = $('#quotaSheetRefresh');
     if (qRef) qRef.onclick = () => { if (typeof queryOfficialQuota === 'function') queryOfficialQuota(); };
-    const eBtn = $('#btnEffort');
-    if (eBtn) eBtn.onclick = openEffortSheet;
-    const eClose = $('#effortSheetClose');
-    if (eClose) eClose.onclick = closePanel;
+    $('#btnMode').onclick = openModeSheet;
+    $('#modeSheetClose').onclick = closePanel;
     const plBtn = $('#btnPlugins');
     if (plBtn) plBtn.onclick = open;
     refreshAll();
@@ -1971,7 +1774,7 @@ const Plugins = (() => {
   return {
     CATALOG, isEnabled, setEnabled, syncToneFromPrefs, countEnabled,
     open, renderCatalogHtml, groupAntigravityModels, resolveEffort,
-    buildSliderHtml, syncSliderDom, wireSlider, renderEffortPill, openEffortSheet, renderEffortSheet,
+    buildSliderHtml, syncSliderDom, wireSlider,
     resolveOfficialModes, hasOfficialModes, officialModeLabel, renderModePill, openModeSheet, renderModeSheet,
     renderQuotaPill, openQuotaSheet, renderQuotaSheet, matchModelQuota,
     collectOverview, openOverview, renderOverviewSheet,

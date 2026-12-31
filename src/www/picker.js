@@ -2,7 +2,7 @@
 const Picker = (() => {
   const has = method => hasBridge && typeof Codex[method] === 'function';
   const names = {codex:'Codex',antigravity:'Antigravity',direct:'纯聊天'};
-  const reasonNames = {minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'超高',max:'最高',auto:'自动',none:'关闭'};
+  const reasonNames = {minimal:'极低',light:'轻量',low:'低',medium:'中',high:'高',xhigh:'超高',max:'最高',ultra:'极致',auto:'自动',none:'关闭'};
   const modeOptionIds = ['mode', 'approval_mode', 'approval_policy', 'permission_mode', 'review_mode', 'sandbox_mode'];
   let requested = '', switching = '', login = null, error = '', composing = false, pendingModel='', pinnedOnly=false;
   const label = () => names[state.engine] || names.codex;
@@ -63,6 +63,41 @@ const Picker = (() => {
     }
     return '<div class="pick-empty">'+icon('model')+'<b>'+safe(title)+'</b><p>'+safe(description)+'</p>'+
       (action?'<button class="action" data-fix>'+action+'</button>':'')+'</div>';
+  }
+  // Keep the native range mounted so a progress update cannot interrupt a drag.
+  function drawEffort(steps, strength) {
+    const bar=$('#reasonBar'), track=$('#effortTrack'), range=$('#effortRange'), level=$('#effortLevel');
+    const selected=steps.findIndex(o=>o.value===strength);
+    const enabled=state.engine==='codex' && steps.length>1 && selected>=0;
+    bar.classList.toggle('codex-effort',enabled);
+    level.hidden=track.hidden=!enabled;
+    if (!enabled) return;
+    const marks=$('#effortMarks');
+    if (marks.childElementCount!==steps.length) marks.innerHTML='<i></i>'.repeat(steps.length);
+    track.style.setProperty('--effort-steps',steps.length);
+    const pending=ACP.configPending;
+    const target=pending?.id==='reasoning_effort' ? steps.findIndex(o=>o.value===pending.value) : -1;
+    range.max=String(steps.length-1);
+    range.disabled=!canSet();
+    function preview(index) {
+      const step=steps[index];
+      if (!step) return;
+      range.value=String(index);
+      const label=reasonName(step);
+      level.textContent=label;
+      range.setAttribute('aria-valuetext',label);
+      track.style.setProperty('--progress',index/(steps.length-1));
+      $$('#reasonList button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
+      [...marks.children].forEach((mark,i)=>mark.classList.toggle('filled',i<index));
+    }
+    range.oninput=()=>preview(range.valueAsNumber);
+    range.onchange=()=>{
+      const step=steps[range.valueAsNumber];
+      if (step) set('reasoning_effort',step.value);
+    };
+    range.onpointercancel=()=>preview(selected);
+    if (range.disabled || !range.matches(':active')) preview(target<0?selected:target);
+    else preview(range.valueAsNumber);
   }
   function drawModels(reset=false) {
     if (panel!=='modelPicker') return;
@@ -131,11 +166,13 @@ const Picker = (() => {
     if (!q && selected>0) rows.unshift(rows.splice(selected,1)[0]);
     list.innerHTML=!models.length ? messageCard() : !count ? '<div class="pick-empty"><b>没有找到匹配的模型</b><button class="link" data-reset>清空搜索</button></div>' : rows.join('');
     list.scrollTop=prevY;
-    const effortInfo = typeof Plugins !== 'undefined' ? Plugins.resolveEffort() : { kind: 'none', steps: [] };
+    const effortInfo = sliderPlugin ? Plugins.resolveEffort() : null;
     if (sliderPlugin && (effortInfo.kind === 'variant' || effortInfo.kind === 'config' || effortInfo.kind === 'locked')) {
       $('#reasonBar').hidden = false;
       reason.classList.add('prism-slider-host');
-      reason.innerHTML = Plugins.buildSliderHtml(effortInfo, 'pickerEffort', !canSet());
+      if (!Plugins.syncSliderDom(reason, effortInfo, !canSet())) {
+        reason.innerHTML = Plugins.buildSliderHtml(effortInfo, 'pickerEffort', !canSet());
+      }
       Plugins.wireSlider(reason, effortInfo);
     } else {
       reason.classList.remove('prism-slider-host');
@@ -143,6 +180,7 @@ const Picker = (() => {
       reason.innerHTML=reasons.map(o=>'<button data-value="'+safe(o.value)+'" aria-pressed="'+(o.value===strength)+'" title="'+safe(o.description||o.name||o.value)+'"'+blocked+'>'+safe(reasonName(o))+'</button>').join('');
       reason.scrollLeft=prevX;
     }
+    drawEffort(reasons,strength);
     const key=focusGroup && ['value','pin','profileModel'].find(k=>focus.dataset[k]);
     if (key) {
       const replacement=$$('button',focusGroup).find(b=>b.dataset[key]===focus.dataset[key]);
@@ -160,7 +198,7 @@ const Picker = (() => {
   function models(focusReason=false) {
     $('#modelQuery').value=''; composing=false; error=''; pendingModel=''; pinnedOnly=false; showPanel('modelPicker');
     drawModels(true);
-    if (focusReason===true) $('#reasonList [aria-pressed=true]')?.focus({preventScroll:true});
+    if (focusReason===true) $('#effortTrack:not([hidden]) input, #reasonList [aria-pressed=true]')?.focus({preventScroll:true});
     showStrength();
   }
   function showStrength() {

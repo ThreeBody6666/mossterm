@@ -126,8 +126,13 @@
       <textarea id="inp" rows="1" maxlength="24000" aria-label="输入消息" enterkeyhint="send" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="给 Codex 发消息…"></textarea>
       <div class="controls">
         <button class="icon" id="btnAdd" aria-label="添加附件与工具"><svg><use href="#i-add"/></svg></button>
-        <button class="model" id="btnModel" aria-label="模型与推理强度" aria-controls="modelPicker" aria-haspopup="dialog"><span id="modelLabel">模型</span><svg><use href="#i-down"/></svg></button>
-        <button class="effort-btn" id="btnEffort" aria-label="思考强度" aria-controls="effortSheet" aria-haspopup="dialog" hidden><i class="effort-dot" aria-hidden="true"></i><span id="effortPillLabel">中</span></button>
+        <button class="model" id="btnModel" aria-label="模型与思考强度" aria-controls="modelPicker" aria-haspopup="dialog"><span id="modelLabel">模型</span><svg><use href="#i-down"/></svg></button>
+        <button type="button" class="mode-pill-btn" id="btnMode" aria-label="运行模式" aria-controls="modeSheet" aria-haspopup="dialog" hidden>
+          <svg class="mode-shield" aria-hidden="true"><use href="#i-shield"/></svg>
+          <span class="mode-prefix" hidden>模式</span>
+          <span id="modePillLabel">模式</span>
+          <svg class="mode-chev" aria-hidden="true"><use href="#i-down"/></svg>
+        </button>
         <button class="state" id="btnState" aria-label="引擎状态"><i class="dot"></i><span id="engineStatus" role="status">启动中</span></button>
         <button class="icon" id="btnMic" aria-label="语音输入" hidden><svg><use href="#i-mic"/></svg></button>
         <button class="send icon" id="btnSend" aria-label="发送" disabled><svg><use href="#i-up"/></svg></button>
@@ -170,7 +175,14 @@
     <button id="refreshProvider"><svg><use href="#i-download"/></svg>拉取模型</button>
     <button class="action" id="switchProviderModel" hidden>新建对话</button>
   </div>
-  <div id="reasonBar" hidden><div class="reason-heading"><svg><use href="#i-gear"/></svg><span>推理强度</span></div><div id="reasonList" role="group" aria-label="推理强度"></div></div>
+  <div id="reasonBar" hidden>
+    <div class="reason-heading"><span id="reasonTitle">思考强度</span><strong id="effortLevel" hidden></strong></div>
+    <div id="effortTrack" hidden>
+      <div class="effort-rail" aria-hidden="true"><span id="effortMarks"></span></div>
+      <input id="effortRange" type="range" min="0" step="1" aria-labelledby="reasonTitle">
+    </div>
+    <div id="reasonList" role="group" aria-labelledby="reasonTitle"></div>
+  </div>
 </section>
 <section id="enginePicker" class="sheet panel picker" role="dialog" aria-modal="true" aria-labelledby="engineHeading" hidden>
   <div class="pick-head"><h2 id="engineHeading">切换引擎</h2><button class="icon" id="engineClose" aria-label="关闭引擎选择"><svg><use href="#i-close"/></svg></button></div>
@@ -204,7 +216,7 @@
     <div class="settings-group">
       <div id="configOptions">
         <button class="row" id="modelSelect" aria-haspopup="dialog"><svg><use href="#i-model"/></svg>模型<span id="modelValue">—</span><svg><use href="#i-right"/></svg></button>
-        <button class="row" id="reasonSelect" aria-haspopup="dialog"><svg><use href="#i-gear"/></svg>推理强度<span id="reasoningValue">—</span><svg><use href="#i-right"/></svg></button>
+        <button class="row" id="reasonSelect" aria-haspopup="dialog"><svg><use href="#i-gear"/></svg>思考强度<span id="reasoningValue">—</span><svg><use href="#i-right"/></svg></button>
       </div>
       <button class="row" id="btnScope" hidden><svg><use href="#i-shield"/></svg>运行权限<span id="scopeSummary"></span><svg><use href="#i-right"/></svg></button>
       <button class="row" id="btnRuntime" hidden><svg><use href="#i-term"/></svg>本机引擎<span id="runtimeSummary"></span><svg><use href="#i-right"/></svg></button>
@@ -305,14 +317,13 @@
     <button class="action" id="quotaSheetRefresh">刷新额度</button>
   </div>
 </section>
-<section id="effortSheet" class="sheet panel picker effort-sheet" role="dialog" aria-modal="true" aria-labelledby="effortSheetTitle" hidden>
+<section id="modeSheet" class="sheet panel picker mode-sheet" role="dialog" aria-modal="true" aria-labelledby="modeSheetTitle" hidden>
   <div class="pick-head">
-    <h2 id="effortSheetTitle">思考强度</h2>
-    <button class="effort-head-link" id="effortHeadPlugins" hidden>插件</button>
-    <button class="icon" id="effortSheetClose" aria-label="关闭思考强度"><svg><use href="#i-close"/></svg></button>
+    <h2 id="modeSheetTitle">运行模式</h2>
+    <button class="icon" id="modeSheetClose" aria-label="关闭运行模式"><svg><use href="#i-close"/></svg></button>
   </div>
-  <div id="effortSheetBody"></div>
-  <div class="effort-sheet-foot" id="effortSheetFoot"></div>
+  <div id="modeSheetBody"></div>
+  <div id="modeSheetFoot"></div>
 </section>
 <section class="panel work-panel vs-panel" id="vscreenPanel" role="dialog" aria-modal="true" aria-labelledby="vsTitle" hidden>
   <div class="vs-head">

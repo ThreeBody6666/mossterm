@@ -16,7 +16,12 @@ function demo() {
   };
   const catalogs = { codex:[
     {id:'model',currentValue:'演示模型',options:[{value:'演示模型'},{value:'快速演示'}]},
-    {id:'reasoning_effort',currentValue:'中',options:[{value:'低'},{value:'中'},{value:'高'}]},
+    {id:'reasoning_effort',currentValue:'high',options:['low','medium','high','xhigh'].map(value=>({value}))},
+    {id:'mode',category:'mode',currentValue:'default',options:[
+      {value:'read-only',name:'只读分析',description:'查看文件和代码，不修改工作区。'},
+      {value:'default',name:'工作区可写',description:'可修改当前项目，超出工作区时询问。'},
+      {value:'agent-full-access',name:'完全权限',description:'可跨目录修改文件和执行命令，无需逐次确认。'},
+    ]},
   ], antigravity:[
     {id:'variant',category:'model',currentValue:'demo-a',options:[{group:'示例',options:[
       {value:'demo-a',name:'反重力示例 A',description:'仅演示模型切换'},

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Offline Playwright test for v0.9.3:
  *  - Plugin Center & toggles (incl. Prism theme single source of truth)
- *  - Codex Official-Style Effort Pill + Sheet
+ *  - Model picker effort controls and composer mode selector
  *  - Official ACP Mode Selector (configOptions category='mode' & high-autonomy double confirmation)
  *  - Live Streaming Thinking (agent_thought_chunk) & Live Command Output (rawOutput/delta/exitCode + auto-collapse)
  *  - Antigravity Effort Slider Plugin (Low..Ultra/Persistent variant grouping + in-place smooth detent slider + Orchestrator locked + disable fallback)
@@ -175,38 +175,55 @@ async function main() {
       '点顶栏胶囊一键查询并展示 Codex 官方额度、套餐与插件快捷入口');
     await tap('#quotaSheetClose');
 
-    // 2. Codex Official-Style Effort Pill + Sheet
-    check(await page.evaluate(() => !document.querySelector('#btnEffort').hidden),
-      '输入框旁展示 Codex 推理强度快捷胶囊');
-    await tap('#btnEffort');
-    await page.waitForSelector('#effortSheet:not([hidden])');
-    check(await page.evaluate(() => document.querySelectorAll('#effortSheetBody .effort-card').length >= 3),
-      'Codex 推理强度以官方风格分档卡片呈现');
-    await page.locator('#effortSheetBody .effort-card[data-effort-val="high"]').tap();
-    await page.waitForFunction(() => !ACP.configPending && modelValue('reasoning_effort') === 'high');
-    check(await page.evaluate(() => document.querySelector('#effortPillLabel').textContent === '高'),
-      '选择 Codex 推理档位后胶囊即时同步');
+    // 2. Effort lives in the picker. The adjacent composer control opens modes.
+    check(await page.evaluate(() => !document.querySelector('#btnEffort') && !document.querySelector('#btnModel + #btnMode').hidden),
+      '模型旁只有模式入口，不再重复显示思考强度');
+    await tap('#btnModel');
+    await page.waitForSelector('#modelPicker:not([hidden])');
+    check(await page.evaluate(() => document.querySelectorAll('#reasonList button').length >= 3),
+      'Codex 推理强度在模型选择器内分档显示');
+    await tap('#reasonList [data-value="medium"]');
+    await page.waitForFunction(() => !ACP.configPending && modelValue('reasoning_effort') === 'medium');
+    check(await page.evaluate(() => document.querySelector('#reasonList [aria-pressed=true]').textContent === '中'),
+      '选择 Codex 推理档位后选中状态即时同步');
+    const effort = page.locator('#effortRange');
+    const {x, y, width, height} = await effort.boundingBox();
+    const touch = await page.context().newCDPSession(page);
+    const centerY = Math.round(y + height / 2);
+    await touch.send('Input.dispatchTouchEvent', {
+      type:'touchStart', touchPoints:[{x:Math.round(x + 13 + (width - 26) / 3), y:centerY}],
+    });
+    await touch.send('Input.dispatchTouchEvent', {
+      type:'touchMove', touchPoints:[{x:Math.round(x + width - 13), y:centerY}],
+    });
+    check(await page.evaluate(() => $('#effortLevel').textContent === '超高' &&
+      lab.config.length === 1 && modelValue('reasoning_effort') === 'medium'),
+      '拖动原生档位滑块即时预览，松手前不发送更改');
+    await touch.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+    await touch.detach();
+    await page.waitForFunction(() => !ACP.configPending && modelValue('reasoning_effort') === 'xhigh');
+    check(await page.evaluate(() => lab.config.length === 2 &&
+      $('#effortRange').getAttribute('aria-valuetext') === '超高'), '松手后仅提交一次并同步当前档位');
+    await tap('#modelClose');
 
     // 2a-2. 完全权限（官方 Codex danger-full-access + never）
-    await page.evaluate(() => LocalEngine.permissions());
-    await page.waitForSelector('#workBody [data-go=full]');
-    await tap('#workBody [data-go=full]');
-    await page.waitForSelector('#actionBody [data-go=confirm]');
-    check(await page.evaluate(() => document.querySelector('#actionBody').textContent.includes('danger-full-access')),
-      '完全权限切换先显示官方配置与风险确认');
-    await tap('#actionBody [data-go=confirm]');
+    await tap('#btnMode');
+    await tap('#modeSheetBody [data-mode-val="full-access"]');
+    await page.waitForSelector('#modeConfirmOk');
+    check(await page.evaluate(() => !pluginLab.fullAccess && document.querySelector('#modeSheetBody').textContent.includes('逐次确认')),
+      '完全权限切换先显示风险确认');
+    await tap('#modeConfirmOk');
     await page.waitForFunction(() => window.pluginLab.fullAccess === true && !state.restricted);
     check(await page.evaluate(() => LocalEngine.permissionLabel() === '完全权限' && !document.querySelector('#btnMode').hidden
       && document.querySelector('#btnMode').dataset.risk === 'danger' && document.querySelector('#modePillLabel').textContent === '完全权限'),
       '开启完全权限后显示常驻警示胶囊（引擎未下发官方模式时）');
     await tap('#btnMode');
-    await page.waitForSelector('#workBody [data-go=write]');
-    await tap('#workBody [data-go=write]');
+    await tap('#modeSheetBody [data-mode-val="write"]');
     await page.waitForFunction(() => window.pluginLab.fullAccess === false && !state.restricted && ACP.phase === 'ready');
 
-    // 2b. Official ACP Mode Pill & Sheet (hidden when engine sends no modes, shown when provided, danger mode requires confirmation)
-    check(await page.evaluate(() => document.querySelector('#btnMode').hidden),
-      '引擎未下发官方模式时模式胶囊默认隐藏零侵入');
+    // 2b. Official ACP choices replace startup presets when available.
+    check(await page.evaluate(() => !document.querySelector('#btnMode').hidden && LocalEngine.permissionLabel() === '工作区可写'),
+      '引擎未下发官方模式时仍能从输入栏切换本机权限');
     await page.evaluate(() => window.__injectCodexModes());
     await frame();
     check(await page.evaluate(() => !document.querySelector('#btnMode').hidden &&
@@ -228,13 +245,13 @@ async function main() {
     await page.waitForSelector('#modeSheet:not([hidden])');
     check(await page.evaluate(() => !document.querySelector('#modeSheet').hidden),
       '存在官方 ACP 模式时，点击「运行权限」直达官方实时模式面板，原地切换不清空对话');
-    // Verify acp_config_error rolls back optimisticMode cleanly
+    // A rejected request must leave the confirmed mode visible.
     await page.evaluate(() => window.__rejectNextConfig());
     await page.locator('#modeSheetBody [data-mode-val="read-only"]').tap();
     await page.waitForFunction(() => !ACP.configPending);
     check(await page.evaluate(() => document.querySelector('#modePillLabel').textContent === '全自动' && modelValue('mode') === 'full-access'),
       '官方审查模式切换失败时自动回滚乐观状态，不残留假标签');
-    // Verify 360px real-phone layout with #btnMic + #btnEffort + #btnMode ALL visible never crushes #btnModel
+    // Keep room for the model alongside the mic and mode controls.
     await page.setViewportSize({ width: 360, height: 800 });
     await page.evaluate(() => { Codex.startVoiceInput = () => 'started'; Workbench.refresh(); });
     await frame();
@@ -242,10 +259,9 @@ async function main() {
       const m = document.querySelector('#btnModel');
       const mic = document.querySelector('#btnMic');
       const mode = document.querySelector('#btnMode');
-      const eff = document.querySelector('#btnEffort');
       const lbl = document.querySelector('#modelLabel');
-      return !mic.hidden && !mode.hidden && !eff.hidden && m.getBoundingClientRect().width >= 105 && lbl.scrollWidth <= lbl.clientWidth + 1;
-    }), '360px 窄屏同时开启语音、思考档位与审查模式时，模型名称完整展示不被挤压');
+      return !mic.hidden && !mode.hidden && m.nextElementSibling === mode && m.getBoundingClientRect().width >= 105 && lbl.scrollWidth <= lbl.clientWidth + 1;
+    }), '360px 窄屏同时开启语音和模式时，模型名称完整展示不被挤压');
     await page.setViewportSize({ width: 390, height: 844 });
     await frame();
 
@@ -405,22 +421,19 @@ async function main() {
     // Click Ultra tick on slider
     await page.locator('#reasonList .prism-ticks button[data-step-value="gemini-neon-ultra"]').tap();
     await page.waitForFunction(() => !ACP.configPending && modelValue('model') === 'gemini-neon-ultra');
-    check(await page.evaluate(() => document.querySelector('#effortPillLabel').textContent === '极致'),
+    check(await page.evaluate(() => document.querySelector('#reasonList .prism-slider-badge').textContent.includes('极致')),
       '点击 Antigravity 思考滑条 Ultra 刻度可切换模型变体');
 
-    // Verify in-place DOM update inside effortSheet preserves slider node
-    await tap('#modelClose');
-    await tap('#btnEffort');
-    await page.waitForSelector('#effortSheet:not([hidden])');
+    // Keep the active slider mounted inside the model picker.
     const keptNode = await page.evaluate(async () => {
-      const before = document.querySelector('#effortSheetBody .prism-slider-wrap');
-      document.querySelector('#effortSheetBody .prism-ticks button[data-step-value="gemini-neon-persistent"]').click();
+      const before = document.querySelector('#reasonList .prism-slider-wrap');
+      document.querySelector('#reasonList .prism-ticks button[data-step-value="gemini-neon-persistent"]').click();
       await new Promise(r => setTimeout(r, 60));
-      const after = document.querySelector('#effortSheetBody .prism-slider-wrap');
+      const after = document.querySelector('#reasonList .prism-slider-wrap');
       return before && before === after && after.dataset.tier === 'persistent';
     });
     check(keptNode, 'Antigravity 弹层滑条切换档位时就地更新 DOM 不重建打断过渡动画');
-    await tap('#effortSheetClose');
+    await tap('#modelClose');
 
     // Switch to Orchestrator -> locked crystal bar
     await tap('#btnModel');
