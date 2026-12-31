@@ -242,7 +242,9 @@ const Plugins = (() => {
       const rawCur = modelValue('mode') || opt.currentValue || items[0].value;
       const want = (ACP.configPending && optimisticMode) ? optimisticMode : rawCur;
       const current = items.find(i => i.value === want) || items.find(i => i.value === rawCur) || items[0];
-      return { source: 'config', optionId: opt.id, title: opt.name || '官方审查模式', items, current };
+      const rawTitle = (opt.name || '').trim();
+      const title = (!rawTitle || /^modes?$/i.test(rawTitle)) ? '官方审查模式' : rawTitle;
+      return { source: 'config', optionId: opt.id, title, items, current };
     }
     const rawModes = officialModes || normalizeModes(ACP?.modes);
     if (rawModes && rawModes.availableModes.length >= 2) {
@@ -286,8 +288,9 @@ const Plugins = (() => {
         const r = Codex.acpSetMode(ACP.connectionId || '', value);
         if (r === 'sent' || r === 'ok') {
           if (officialModes) officialModes.currentModeId = value;
-        } else if (typeof toast === 'function') {
-          toast('未能切换官方模式');
+        } else {
+          optimisticMode = '';
+          if (typeof toast === 'function') toast('未能切换官方模式');
         }
       } else if (typeof toast === 'function') {
         toast('需更新原生桥以支持 session/set_mode');
@@ -1059,6 +1062,16 @@ const Plugins = (() => {
           if (panel === 'modeSheet') renderModeSheet();
           return res;
         }
+        if (connOk && kind === 'acp_config_error') {
+          optimisticVal = '';
+          optimisticMode = '';
+          const res = orig.apply(this, arguments);
+          renderEffortPill();
+          renderModePill();
+          if (panel === 'effortSheet') renderEffortSheet();
+          if (panel === 'modeSheet') renderModeSheet();
+          return res;
+        }
         if (connOk && kind === 'acp_update') {
           const turnOk = !turnId || !state.acpMsg?.turnId || turnId === state.acpMsg.turnId;
           if (turnOk) {
@@ -1067,7 +1080,11 @@ const Plugins = (() => {
             const type = u.sessionUpdate || '';
             if (type === 'current_mode_update') {
               const nextId = u.currentModeId || u.modeId || '';
-              if (nextId && officialModes) officialModes.currentModeId = nextId;
+              if (nextId) {
+                if (officialModes) officialModes.currentModeId = nextId;
+                const opt = typeof Picker !== 'undefined' && typeof Picker.option === 'function' ? Picker.option('mode') : null;
+                if (opt) opt.currentValue = nextId;
+              }
               optimisticMode = '';
               renderModePill();
               if (panel === 'modeSheet') renderModeSheet();
@@ -1845,8 +1862,17 @@ const Plugins = (() => {
   }
 
   function injectAuxControls() {
-    const eBtn = $('#btnEffort');
-    if (eBtn && eBtn.parentElement && !$('#btnMode')) {
+    const comp = $('#composer');
+    const att = $('#attachment');
+    if (comp && !$('#btnMode')) {
+      let ctx = $('#composerCtx');
+      if (!ctx) {
+        ctx = document.createElement('div');
+        ctx.id = 'composerCtx';
+        ctx.className = 'composer-ctx';
+        if (att && att.parentElement === comp) comp.insertBefore(ctx, att);
+        else comp.prepend(ctx);
+      }
       const mBtn = document.createElement('button');
       mBtn.id = 'btnMode';
       mBtn.type = 'button';
@@ -1855,9 +1881,9 @@ const Plugins = (() => {
       mBtn.setAttribute('aria-haspopup', 'dialog');
       mBtn.setAttribute('aria-controls', 'modeSheet');
       mBtn.hidden = true;
-      mBtn.innerHTML = '<i class="mode-dot" aria-hidden="true"></i><span id="modePillLabel">默认</span>';
+      mBtn.innerHTML = `<svg class="mode-shield" aria-hidden="true"><use href="#i-shield"/></svg><i class="mode-dot" aria-hidden="true"></i><span class="mode-kicker">权限 ·</span><span id="modePillLabel">默认</span><svg class="mode-chev" aria-hidden="true"><use href="#i-down"/></svg>`;
       mBtn.onclick = openModeSheet;
-      eBtn.insertAdjacentElement('afterend', mBtn);
+      ctx.appendChild(mBtn);
     }
     const qHead = $('#quotaSheet .pick-head');
     const qClose = $('#quotaSheetClose');

@@ -33,9 +33,7 @@
 :root[data-tone=prism] .send:not(:disabled) { background:var(--prism-grad); color:#ffffff }
 :root[data-tone=prism] .code { background:#0c1020; border-color:#232b4a }
 :root[data-tone=prism] .code .bar { border-bottom-color:#232b4a; color:#b8c7ff }
-:root[data-tone=prism] .quota-pill,
-:root[data-tone=prism] .effort-btn,
-:root[data-tone=prism] .mode-pill-btn { border-color:var(--prism-rim) }
+:root[data-tone=prism] .quota-pill:not([data-level=idle]) { border-color:var(--prism-rim) }
 :root[data-tone=prism] .effort-card[aria-pressed=true] { box-shadow:inset 3px 0 0 var(--accent) }
 :root[data-tone=prism] .prism-slider-wrap { border-color:var(--prism-rim) }
 :root[data-tone=prism] .plugin-switch[aria-pressed=true] { background:var(--prism-grad); color:#ffffff }
@@ -45,10 +43,14 @@
 /* ===== 2. Top-Bar Quota Vial Pill & Quick Sheet ===== */
 .quota-pill {
   display:flex; align-items:center; justify-content:center; gap:5px; flex:none;
-  height:30px; min-width:34px; padding:0 8px 0 6px; border-radius:99px;
+  height:28px; min-width:32px; padding:0 8px 0 6px; border-radius:99px;
   background:var(--muted); border:1px solid var(--line);
-  font-size:11.5px; font-weight:620; color:var(--body);
+  font-size:11.5px; font-weight:600; color:var(--body);
   font-variant-numeric:tabular-nums; margin-right:2px;
+}
+.quota-pill[data-level=idle] {
+  background:color-mix(in srgb,var(--muted) 72%,transparent);
+  border-color:transparent; color:var(--hint); font-weight:540;
 }
 .quota-pill:active { background:var(--wash) }
 .quota-vial {
@@ -92,31 +94,50 @@
   background:var(--wash); color:var(--green); vertical-align:1px;
 }
 
-/* ===== 3. Composer Effort Pill + Official Mode Pill + Codex Sheet + Antigravity Slider ===== */
-.controls:has(#btnEffort:not([hidden])) #btnModel,
-.controls:has(#btnMode:not([hidden])) #btnModel { max-width:none; flex:0 1 auto; min-width:44px; padding:0 6px }
+/* ===== 3. Composer Context Mode Strip + Effort Pill + Codex Sheet + Antigravity Slider ===== */
+.composer-ctx {
+  display:flex; align-items:center; gap:6px;
+  padding:0 2px 3px; margin-bottom:0;
+}
+.composer-ctx:empty,
+.composer-ctx:not(:has(> :not([hidden]))) { display:none }
+@media(max-height:420px) {
+  .composer-ctx { padding:0 4px 3px; margin-bottom:1px; border-bottom:0 }
+}
+@media(max-width:567px) and (max-height:310px),(max-height:220px) {
+  .composer:has(#nextActions:not([hidden])) .composer-ctx { display:none }
+}
+
+.controls:has(#btnEffort:not([hidden])) #btnModel { max-width:none; flex:0 1 auto; min-width:72px; padding:0 6px }
 @media(max-width:520px) {
-  body[data-phase=ready] .controls:has(#btnEffort:not([hidden])) #btnState,
-  body[data-phase=ready] .controls:has(#btnMode:not([hidden])) #btnState {
-    width:32px; height:32px; padding:0; border-radius:50%; margin-left:auto; flex:none;
+  body[data-phase=ready] .controls #btnState {
+    width:26px; height:28px; padding:0; border-radius:50%; margin-left:auto; flex:none;
   }
-  body[data-phase=ready] .controls:has(#btnEffort:not([hidden])) #engineStatus,
-  body[data-phase=ready] .controls:has(#btnMode:not([hidden])) #engineStatus {
+  body[data-phase=ready] .controls #engineStatus {
     position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
   }
 }
-.effort-btn,
-.mode-pill-btn {
-  display:flex; align-items:center; gap:5px; flex:none;
-  height:32px; padding:0 9px; border-radius:99px;
-  background:var(--muted); border:1px solid var(--line); color:var(--body);
-  font-size:12px; font-weight:610; white-space:nowrap; max-width:108px;
+.effort-btn {
+  display:inline-flex; align-items:center; gap:5px; flex:none;
+  height:26px; padding:0 8px; border-radius:8px;
+  background:var(--muted); border:0; color:var(--body);
+  font-size:12px; font-weight:580; white-space:nowrap; max-width:96px;
 }
+.mode-pill-btn {
+  display:inline-flex; align-items:center; gap:4.5px; flex:0 1 auto;
+  height:24px; padding:0 8px 0 7px; border-radius:8px;
+  background:color-mix(in srgb,var(--muted) 82%,transparent); border:0; color:var(--body);
+  font-size:11.5px; font-weight:580; white-space:nowrap; max-width:100%;
+}
+.mode-pill-btn .mode-dot { display:none }
+.mode-pill-btn .mode-shield { width:13px; height:13px; color:var(--green); stroke-width:1.9; flex:none }
+.mode-pill-btn .mode-kicker { color:var(--hint); font-weight:520; flex:none }
+.mode-pill-btn .mode-chev { width:12px; height:12px; color:var(--hint); stroke-width:2; flex:none; margin-left:1px }
 .effort-btn:active,
 .mode-pill-btn:active { background:var(--wash) }
 .effort-btn .effort-dot,
 .mode-pill-btn .mode-dot {
-  width:7px; height:7px; border-radius:50%; flex:none; background:var(--green);
+  width:6.5px; height:6.5px; border-radius:50%; flex:none; background:var(--green);
 }
 .effort-btn[data-tier=low] .effort-dot,
 .effort-btn[data-tier=minimal] .effort-dot { background:#38bdf8 }
@@ -128,20 +149,24 @@
 .effort-btn[data-tier=ultra] .effort-dot { background:#6366f1 }
 .effort-btn[data-tier=persistent] .effort-dot { background:#ec4899 }
 .effort-btn span,
-.mode-pill-btn span { overflow:hidden; text-overflow:ellipsis }
+.mode-pill-btn #modePillLabel { overflow:hidden; text-overflow:ellipsis }
 @media(max-width:360px) {
-  .effort-btn,
-  .mode-pill-btn { padding:0 7px; font-size:11.5px; max-width:74px }
+  .effort-btn { padding:0 7px; font-size:11.5px; max-width:74px }
 }
 
 /* Official Mode Pill risk tiers */
+.mode-pill-btn[data-risk=safe] .mode-dot,
+.mode-pill-btn[data-risk=safe] .mode-shield { color:#0284c7 }
 .mode-pill-btn[data-risk=safe] .mode-dot { background:#38bdf8 }
 .mode-pill-btn[data-risk=normal] .mode-dot { background:var(--green) }
 .mode-pill-btn[data-risk=auto] .mode-dot { background:#f59e0b }
+.mode-pill-btn[data-risk=auto] .mode-shield { color:#d97706 }
 .mode-pill-btn[data-risk=danger] {
   background:var(--warn); color:var(--bad);
-  border-color:color-mix(in srgb,var(--bad) 45%,var(--line));
 }
+.mode-pill-btn[data-risk=danger] .mode-shield,
+.mode-pill-btn[data-risk=danger] .mode-kicker,
+.mode-pill-btn[data-risk=danger] .mode-chev { color:var(--bad) }
 .mode-pill-btn[data-risk=danger] .mode-dot { background:var(--bad) }
 .mode-confirm-box {
   margin-top:8px; padding:10px 12px; border-radius:14px;

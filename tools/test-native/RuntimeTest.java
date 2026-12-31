@@ -628,6 +628,63 @@ public final class RuntimeTest {
                 "current_mode_update 在空闲时也透传并更新 readyInfo");
         ms.closeQuietly(); bad.closeQuietly(); update.closeQuietly();
 
+        // Real codex-acp advertises review modes via configOptions (category="mode", id="mode", default="default").
+        check(AcpSession.permittedConfig(new JSONObject().put("id", "mode").put("category", "mode"))
+                && AcpSession.permittedConfig(new JSONObject().put("id", "approval_mode"))
+                && !AcpSession.permittedConfig(new JSONObject().put("id", "arbitrary_shell")),
+                "permittedConfig 放行官方 mode 配置项并继续拦截未知项");
+        JSONArray modeChoices = new JSONArray()
+                .put(new JSONObject().put("value", "read-only").put("name", "Read Only"))
+                .put(new JSONObject().put("value", "default").put("name", "Default"))
+                .put(new JSONObject().put("value", "agent-full-access").put("name", "Full Access"));
+        JSONArray cfgOpts = new JSONArray()
+                .put(new JSONObject().put("id", "mode").put("category", "mode").put("currentValue", "default").put("options", modeChoices));
+
+        class ConfigModeSession extends AcpSession {
+            final LinkedBlockingQueue<String> events = new LinkedBlockingQueue<>();
+            final java.util.List<String> methods = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+            JSONObject lastParams;
+            boolean rejectConfigOption;
+            ConfigModeSession() { super(null, "test", null, null, null); }
+            @Override JSONObject request(String method, JSONObject params, long timeoutMs) throws Exception {
+                methods.add(method); lastParams = params;
+                if (rejectConfigOption && "session/set_config_option".equals(method)) {
+                    throw new IllegalStateException("method not supported");
+                }
+                return new JSONObject();
+            }
+            @Override void event(String kind, String data) { events.add(kind + " " + data); }
+        }
+        ConfigModeSession cms = new ConfigModeSession();
+        cms.ready = true; cms.sessionId = "sess-cfg-mode";
+        cms.readyInfo = new JSONObject().put("engine", "codex")
+                .put("configOptions", new JSONArray(cfgOpts.toString()))
+                .put("modes", new JSONObject().put("currentModeId", "default").put("availableModes", available)).toString();
+        check("noop".equals(cms.setConfig("mode", "unknown-mode")), "configOptions mode 拒绝未声明的值");
+        check("sent".equals(cms.setConfig("mode", "read-only")), "setConfig 支持切换官方 configOptions mode");
+        String cfgEv = cms.events.poll(3, TimeUnit.SECONDS);
+        check(cfgEv != null && cfgEv.startsWith("acp_config ")
+                && cms.methods.contains("session/set_config_option")
+                && "mode".equals(cms.lastParams.optString("configId"))
+                && "read-only".equals(cms.lastParams.optString("value"))
+                && "read-only".equals(new JSONObject(cfgEv.substring(cfgEv.indexOf(' ') + 1))
+                        .optJSONArray("configOptions").optJSONObject(0).optString("currentValue"))
+                && "read-only".equals(new JSONObject(cms.readyInfo).optJSONObject("modes").optString("currentModeId")),
+                "setConfig(mode) 成功后同步更新 configOptions.currentValue 与 modes.currentModeId");
+
+        ConfigModeSession fallback = new ConfigModeSession();
+        fallback.ready = true; fallback.sessionId = "sess-cfg-mode";
+        fallback.readyInfo = cms.readyInfo;
+        fallback.rejectConfigOption = true;
+        check("sent".equals(fallback.setConfig("mode", "agent-full-access")), "set_config_option 不支持时自动回退 session/set_mode");
+        String fbEv = fallback.events.poll(3, TimeUnit.SECONDS);
+        check(fbEv != null && fbEv.startsWith("acp_config ")
+                && fallback.methods.equals(Arrays.asList("session/set_config_option", "session/set_mode"))
+                && "agent-full-access".equals(new JSONObject(fbEv.substring(fbEv.indexOf(' ') + 1))
+                        .optJSONArray("configOptions").optJSONObject(0).optString("currentValue")),
+                "回退 session/set_mode 后仍返回完整 configOptions 确认更改");
+        cms.closeQuietly(); fallback.closeQuietly();
+
         SharedPreferences fullPrefs = (SharedPreferences) Proxy.newProxyInstance(
                 RuntimeTest.class.getClassLoader(), new Class<?>[]{SharedPreferences.class}, (proxy, method, args) -> {
                     if ("getString".equals(method.getName()) && args != null && args.length >= 1) {

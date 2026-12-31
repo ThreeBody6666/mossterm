@@ -75,15 +75,27 @@ const pluginFixture = `
     };
   };
   let customOpts = null;
+  let rejectNextConfig = false;
+  window.__rejectNextConfig = () => { rejectNextConfig = true; };
+  const permittedConfig = opt => {
+    if (!opt || !opt.id) return false;
+    const id = opt.id, cat = opt.category || '';
+    return ['model','reasoning_effort','thought_level','reasoningEffort','thinking_level','mode','approval_mode','approval_policy','permission_mode','review_mode','sandbox_mode'].includes(id)
+      || ['model','thought_level','mode'].includes(cat);
+  };
   const origConfigure = Codex.acpConfigure;
   Codex.acpConfigure = (conn, id, value) => {
     if (customOpts) {
-      const target = customOpts.find(o => o.id === id);
-      if (target) {
-        target.currentValue = value;
-        setTimeout(() => onNative('acp', 'acp_config', JSON.stringify({ configOptions: customOpts }), conn), 15);
+      const target = customOpts.find(o => o.id === id && permittedConfig(o));
+      if (!target) return 'noop';
+      if (rejectNextConfig) {
+        rejectNextConfig = false;
+        setTimeout(() => onNative('acp', 'acp_config_error', '切换被引擎拒绝', conn), 15);
         return 'sent';
       }
+      target.currentValue = value;
+      setTimeout(() => onNative('acp', 'acp_config', JSON.stringify({ configOptions: customOpts }), conn), 15);
+      return 'sent';
     }
     return origConfigure(conn, id, value);
   };
@@ -216,7 +228,26 @@ async function main() {
     await page.waitForSelector('#modeSheet:not([hidden])');
     check(await page.evaluate(() => !document.querySelector('#modeSheet').hidden),
       '存在官方 ACP 模式时，点击「运行权限」直达官方实时模式面板，原地切换不清空对话');
-    await tap('#modeSheetClose');
+    // Verify acp_config_error rolls back optimisticMode cleanly
+    await page.evaluate(() => window.__rejectNextConfig());
+    await page.locator('#modeSheetBody [data-mode-val="read-only"]').tap();
+    await page.waitForFunction(() => !ACP.configPending);
+    check(await page.evaluate(() => document.querySelector('#modePillLabel').textContent === '全自动' && modelValue('mode') === 'full-access'),
+      '官方审查模式切换失败时自动回滚乐观状态，不残留假标签');
+    // Verify 360px real-phone layout with #btnMic + #btnEffort + #btnMode ALL visible never crushes #btnModel
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.evaluate(() => { Codex.startVoiceInput = () => 'started'; Workbench.refresh(); });
+    await frame();
+    check(await page.evaluate(() => {
+      const m = document.querySelector('#btnModel');
+      const mic = document.querySelector('#btnMic');
+      const mode = document.querySelector('#btnMode');
+      const eff = document.querySelector('#btnEffort');
+      const lbl = document.querySelector('#modelLabel');
+      return !mic.hidden && !mode.hidden && !eff.hidden && m.getBoundingClientRect().width >= 105 && lbl.scrollWidth <= lbl.clientWidth + 1;
+    }), '360px 窄屏同时开启语音、思考档位与审查模式时，模型名称完整展示不被挤压');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await frame();
 
     // 2c. Live thinking (dsh-Go style process row) & tool rows
     await page.fill('#inp', '测试流式思考与命令');

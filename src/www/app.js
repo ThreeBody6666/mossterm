@@ -180,7 +180,7 @@ function resetChat() {
 }
 function selectProject(cwd) {
   state.cwd = cwd;
-  $('#workspaceName').textContent = '切换项目 · ' + cwd;
+  $('#workspaceName').textContent = cwd;
   $('#settingsPath').textContent = cwd;
   $('#termRoot').textContent = termJob?.cwd || cwd;
   if(termDraftCwd && termDraftCwd!==cwd) {

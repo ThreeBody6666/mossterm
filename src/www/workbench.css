@@ -14,20 +14,19 @@ input,select,textarea{accent-color:var(--accent)}
 input[type=checkbox]{flex:none;height:19px;width:19px;margin:0;cursor:pointer}
 .mark{background:var(--accent);color:var(--on-accent)}
 .top .brand{max-width:45%}
-.hero{padding:10px 0 8px;max-width:388px}
-.hero-art{height:clamp(85px,17.6vh,164px);margin-bottom:10px}
-.launch-row{display:grid;grid-template-columns:repeat(3,1fr);width:min(100%,350px);gap:9px;margin-top:clamp(14px,2.8vh,28px)}
-.launch-row button{min-height:74px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;border:1px solid var(--line);border-radius:16px;background:var(--surface);font-weight:580;font-size:13.5px;color:var(--ink)}
-.launch-row svg{color:var(--green);height:21px;width:21px;padding:6px;box-sizing:content-box;border-radius:11px;background:var(--wash)}
-.launch-row button:active,.launch-row button:hover,.link:active{background:var(--wash);border-color:color-mix(in srgb,var(--green) 28%,var(--line))}
-.suggests{margin-top:clamp(12px,2.5vh,28px)}
-.sg{min-height:50px;font-size:14px;gap:12px}
-.sg svg:first-child{width:19px;height:19px}
-.sg+.sg span:before{top:-15px}
-#btnMic{height:40px;width:36px;margin-right:2px}
-#btnMic svg{width:21px;height:21px}
+.hero{padding:12px 0 10px;max-width:388px}
+.hero-art{height:50px;width:50px;margin-bottom:11px}
+.launch-row{display:flex;align-items:center;justify-content:center;width:min(100%,354px);gap:7px;margin-top:clamp(14px,2.4vh,20px)}
+.launch-row button{flex:1;min-height:35px;padding:0 8px;display:inline-flex;flex-direction:row;align-items:center;justify-content:center;gap:5.5px;border:0;border-radius:10px;background:var(--muted);font-weight:550;font-size:12.8px;color:var(--body);white-space:nowrap}
+.launch-row svg{color:var(--green);height:15px;width:15px;padding:0;border-radius:0;background:none;stroke-width:1.85}
+.launch-row button:active,.launch-row button:hover,.link:active{background:var(--wash);color:var(--green)}
+.suggests{margin-top:12px;width:min(100%,354px)}
+.sg{min-height:47px;font-size:13.8px;gap:11px}
+.sg svg:first-child{width:17.5px;height:17.5px}
+#btnMic{height:34px;width:32px;border-radius:10px;margin-right:1px;color:var(--hint)}
+#btnMic svg{width:18.5px;height:18.5px}
 #btnState{margin-right:0}
-#btnModel{min-width:36px;max-width:50%}
+#btnModel{min-width:64px;max-width:62%}
 .msg:not(.activity):not(.commentary),.sample p{font-size:var(--chat-size)}
 .code code{font-size:calc(var(--chat-size)*.85)}
 .code .bar{justify-content:flex-start}
@@ -228,7 +227,8 @@ body:not(.direct-chat) .chat-art,.direct-chat .hero-art:not(.chat-art){display:n
 #directModel span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
 #directModel svg{width:16px;height:16px}
 #directIntro .suggests{margin-inline:auto}
-#directIntro [data-sample]{display:flex;align-items:center;width:100%;gap:12px;min-height:52px;padding:9px 12px;border-radius:14px;color:var(--body);font-size:15px}
+#directIntro [data-sample]{display:flex;align-items:center;width:100%;gap:11px;min-height:47px;padding:8px 14px;border-radius:0;color:var(--body);font-size:14px}
+#directIntro [data-sample]+[data-sample]{border-top:1px solid color-mix(in srgb,var(--line) 72%,transparent)}
 [data-sample] svg{color:var(--green);width:19px;height:19px}
 [data-sample] svg:last-child{width:16px;height:16px;color:var(--hint);margin-left:auto}
 [data-sample]:active{background:var(--muted)}
@@ -262,19 +262,19 @@ body:not(.direct-chat) .chat-art,.direct-chat .hero-art:not(.chat-art){display:n
 @media(min-width:760px){.work-panel{height:min(85%,850px);border-radius:24px;max-width:min(92vw,var(--safe-width));padding:14px 24px 22px}}
 @media(max-width:365px){
   .top{padding-inline:6px;gap:0}.top .brand{max-width:42%}.top .icon{width:41px}
-  .launch-row{gap:7px}.launch-row button{font-size:13px}
-  #btnMic{width:32px;margin:0}.model,.state{padding:0 3px}.state{gap:4px}
-  #btnAdd{margin-right:0}#btnModel{max-width:45%}.macts button{padding-inline:9px;min-width:37px}
+  .launch-row{gap:6px}.launch-row button{font-size:12.3px;padding:0 6px}
+  #btnMic{width:30px;margin:0}.model,.state{padding:0 4px}.state{gap:4px}
+  #btnAdd{margin-right:0}#btnModel{max-width:60%}.macts button{padding-inline:9px;min-width:37px}
   .panel{padding-inline:12px}.tile-grid{gap:6px}.foot-row button{font-size:13px}
   .row.choice>span{font-size:14px}.row.choice{gap:9px}.tile-icon{width:34px;height:34px}
   #attachment .chip{max-width:95%}.foot-row{gap:5px}
 }
 @media(max-height:730px){
-  .hero-art{height:clamp(72px,14vh,104px);margin-bottom:6px}
-  .launch-row{margin-top:12px}.launch-row button{min-height:67px;gap:6px}
-  .launch-row svg{width:21px;height:21px}.suggests{margin-top:10px}.sg{min-height:46px}.sg+.sg span:before{top:-13px}
+  .hero-art{height:44px;width:44px;margin-bottom:8px}
+  .launch-row{margin-top:12px}.launch-row button{min-height:34px;gap:5px}
+  .launch-row svg{width:14.5px;height:14.5px}.suggests{margin-top:10px}.sg{min-height:45px}
 }
-@media(max-height:600px){.hero-art{height:70px}.hero{padding-block:4px}.launch-row{margin-top:5px}.launch-row button{min-height:60px}.sg{min-height:42px}.sg+.sg span:before{top:-11px}.workspace{min-height:35px}}
+@media(max-height:600px){.hero-art{height:40px;width:40px}.hero{padding-block:4px}.launch-row{margin-top:8px}.launch-row button{min-height:32px}.sg{min-height:42px}.workspace{min-height:32px}}
 @media(max-height:560px){
   .hero-art{display:none}.thread-bar{padding:1px var(--pad)}.thread-bar button{min-height:30px}
   #queueBar{margin-bottom:4px}#queueBar button{min-height:33px}

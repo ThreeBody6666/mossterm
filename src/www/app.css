@@ -62,7 +62,7 @@ h1,h2,h3,h4,p,pre { margin:0 }
 .brand-text { text-align:left; line-height:1.25; min-width:0 }
 #projectTitle { display:block; font-size:12px; color:var(--hint); font-weight:450; letter-spacing:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .brand svg,.model svg { width:15px; height:15px; stroke-width:2; color:var(--hint) }
-.top .icon svg { width:23px; height:23px }
+.top .icon svg { width:20.5px; height:20.5px; stroke-width:1.7 }
 .notice { display:flex; align-items:center; gap:10px; padding:3px 8px 3px 14px; flex:none; background:var(--wash); color:var(--green); border-radius:14px; min-height:44px; margin:3px auto 5px; width:min(92%,720px); font-size:13px }
 .notice span { overflow-wrap:anywhere; flex:1; padding:5px 0; max-height:16vh; overflow-y:auto }
 .notice button { color:inherit; padding:0 8px; min-height:42px; font-weight:620 }
@@ -72,46 +72,46 @@ body[data-phase=setup] #engineDetail { grid-column:1/-1; padding:0 2px 2px; line
 body[data-phase=setup] #engineNotice button { background:var(--paper); border-radius:11px; min-height:44px; font-size:14px; }
 body[data-phase=setup] #engineNotice #btnRetry { background:var(--green); color:var(--paper); }
 .feed { flex:1 1 auto; min-height:0; overflow:auto; overflow-anchor:none; overscroll-behavior:contain; contain:layout style paint; padding:0 var(--pad) 10px; scrollbar-width:thin }
-.hero { display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px 0 15px; min-height:100%; margin:auto; max-width:410px }
-.hero-art { height:clamp(108px,20vh,183px); width:100%; max-width:330px; object-fit:contain; margin-bottom:14px }
-h1 { text-align:center; font-size:clamp(25px,7vw,32px); font-weight:680; letter-spacing:-.045em; line-height:1.38 }
-.workspace { margin-top:4px; border-radius:14px; min-height:42px; max-width:100%; padding:0 10px; display:flex; align-items:center; gap:7px; font-size:14px; color:var(--hint) }
+.hero { display:flex; flex-direction:column; align-items:center; justify-content:center; padding:18px 0 14px; min-height:100%; margin:auto; max-width:392px }
+.hero-art { height:50px; width:50px; object-fit:contain; margin-bottom:12px; border-radius:15px }
+h1 { text-align:center; font-size:clamp(22px,5.8vw,26px); font-weight:670; letter-spacing:-.035em; line-height:1.32 }
+.workspace { margin-top:8px; border-radius:99px; min-height:34px; max-width:100%; padding:0 12px; display:inline-flex; align-items:center; gap:6px; font:540 12.5px/1 var(--mono); color:var(--body); background:var(--muted) }
 .workspace span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-.workspace svg { width:17px; height:17px }
-.workspace svg:last-child { width:14px; height:14px; margin-left:-3px }
-.suggests { margin-top:clamp(20px,5vh,52px); width:min(100%,342px) }
-.sg { width:100%; display:flex; align-items:center; min-height:57px; gap:15px; padding:0 13px; text-align:left; border-radius:15px; color:var(--body); font-size:15px; font-weight:500 }
-.sg + .sg { margin-top:3px }
-.sg svg:first-child { width:22px; height:22px; color:var(--green); stroke-width:1.8 }
-.sg svg:last-child { margin-left:auto; color:var(--faint); width:17px; height:17px }
+.workspace svg { width:14.5px; height:14.5px; color:var(--green) }
+.workspace svg:last-child { width:13px; height:13px; margin-left:-1px; color:var(--hint) }
+.suggests { margin-top:clamp(14px,2.8vh,24px); width:min(100%,354px); background:var(--surface); border:1px solid var(--line); border-radius:16px; overflow:hidden; box-shadow:0 1px 4px var(--shadow) }
+.sg { width:100%; display:flex; align-items:center; min-height:48px; gap:11px; padding:0 14px; text-align:left; border-radius:0; color:var(--body); font-size:14px; font-weight:520 }
+.sg + .sg { margin-top:0; border-top:1px solid color-mix(in srgb,var(--line) 72%,transparent) }
+.sg svg:first-child { width:17.5px; height:17.5px; color:var(--green); stroke-width:1.75 }
+.sg svg:last-child { margin-left:auto; color:var(--faint); width:15px; height:15px }
 .sg span { flex:1; position:relative }
-.sg + .sg span::before { content:''; position:absolute; height:1px; background:var(--line); left:0; right:-33px; top:-18px; opacity:.8 }
 /* Composer stays outside the scrolling view and accommodates the IME. */
-.dock { position:relative; flex:none; margin:auto; padding:8px clamp(11px,3.6vw,24px) clamp(5px,14px - var(--edge-bottom),14px); width:min(100%,788px) }
+.dock { position:relative; flex:none; margin:auto; padding:6px clamp(11px,3.6vw,24px) clamp(6px,14px - var(--edge-bottom),14px); width:min(100%,788px) }
 #jump { position:absolute; left:50%; margin-left:-21px; z-index:2; bottom:calc(100% + 9px); background:var(--surface); border:1px solid var(--line); box-shadow:0 3px 10px var(--shadow);
   opacity:0; pointer-events:none; transform:translate3d(0,10px,0) scale(.84); will-change:transform,opacity;
   transition:opacity 180ms var(--ease-out), transform 240ms var(--ease-spring), background-color 160ms var(--ease-out) }
 #jump.show { opacity:1; pointer-events:auto; transform:translate3d(0,0,0) scale(1) }
 #jump.show:active:not(:disabled) { transform:translate3d(0,0,0) scale(.92) }
 #jump svg { transform:rotate(180deg); width:19px }
-.composer { background:var(--surface); border:1px solid var(--line); border-radius:24px; padding:12px 10px 8px; box-shadow:0 2px 10px var(--shadow); transition:border-color .16s }
-.composer:focus-within { border-color:color-mix(in srgb,var(--green) 42%,var(--line)) }
-#inp { display:block; width:100%; font-size:16px; line-height:24px; height:30px; min-height:30px; max-height:min(22vh,155px); padding:2px 8px 4px; resize:none; overflow:auto }
-.controls { display:flex; align-items:center; gap:4px; padding-top:7px; color:var(--body) }
-#btnAdd { background:var(--muted); height:38px; width:38px; margin-right:2px; color:var(--ink) }
-#btnAdd svg { width:20px; height:20px }
-.model,.state { display:flex; align-items:center; justify-content:center; border-radius:99px; padding:0 9px; font-size:13px; gap:5px; height:34px; font-weight:550 }
-.model { background:var(--muted); color:var(--ink) }
+.composer { background:var(--surface); border:1px solid var(--line); border-radius:20px; padding:10px 10px 8px; box-shadow:0 2px 12px var(--shadow); transition:border-color .16s, box-shadow .16s }
+.composer:focus-within { border-color:color-mix(in srgb,var(--green) 38%,var(--line)) }
+#inp { display:block; width:100%; font-size:16px; line-height:23px; height:29px; min-height:29px; max-height:min(22vh,155px); padding:2px 6px 4px; resize:none; overflow:auto }
+.controls { display:flex; align-items:center; gap:3px; padding-top:5px; color:var(--body) }
+#btnAdd { background:transparent; height:34px; width:34px; border-radius:10px; color:var(--body) }
+#btnAdd:active { background:var(--muted) }
+#btnAdd svg { width:19px; height:19px }
+.model,.state { display:flex; align-items:center; justify-content:center; border-radius:10px; padding:0 7px; font-size:13.5px; gap:4px; height:32px; font-weight:600 }
+.model { background:transparent; color:var(--ink) }
 .model span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-.state { margin-left:auto; color:var(--hint); font-size:12px; flex:none; font-weight:450; margin-right:2px }
+.state { margin-left:auto; color:var(--hint); font-size:12px; flex:none; font-weight:450; margin-right:1px }
 .dot { width:7px; height:7px; border-radius:50%; background:var(--faint) }
-[data-phase=ready] .dot { background:#22a06b; box-shadow:0 0 0 3px color-mix(in srgb,#22a06b 18%,transparent) }
+[data-phase=ready] .dot { background:#22a06b; box-shadow:0 0 0 3px color-mix(in srgb,#22a06b 16%,transparent) }
 [data-phase=starting] .dot { background:#d7983c; animation:pulse-dot 1.6s ease-in-out infinite }
 [data-phase=auth] .dot,[data-phase=error] .dot { background:#e87746 }
-.send,.send:hover,.send:active { color:var(--on-accent); background:var(--accent); width:38px; height:38px }
+.send,.send:hover,.send:active { color:var(--on-accent); background:var(--accent); width:34px; height:34px }
 .send { transition:background-color 180ms var(--ease-out), color 180ms var(--ease-out), transform 220ms var(--ease-spring) }
-.send:disabled { color:var(--hint); background:var(--muted) }
-.send svg { stroke-width:2.35; width:22px; height:22px; animation:icon-pop 180ms var(--ease-out) }
+.send:disabled { color:var(--faint); background:var(--muted) }
+.send svg { stroke-width:2.25; width:18px; height:18px; animation:icon-pop 180ms var(--ease-out) }
 #attachment { display:flex; align-items:center; width:fit-content; max-width:100%; padding:0 2px 0 10px; border-radius:12px; margin:0 0 7px 5px; color:var(--green); background:var(--wash); gap:6px }
 #attachment svg { width:16px; height:16px }
 #attachment span { font:13px var(--mono); white-space:nowrap; text-overflow:ellipsis; overflow:hidden; direction:rtl; text-align:left }

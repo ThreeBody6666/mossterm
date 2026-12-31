@@ -2869,8 +2869,13 @@ public class CodexShellXX extends Activity {
                                     if (modes == null) modes = new JSONObject();
                                     String modeId = update.optString("currentModeId", "");
                                     if (modeId.isEmpty()) modeId = update.optString("modeId", "");
-                                    if (!modeId.isEmpty()) modes.put("currentModeId", modeId);
-                                    ri.put("modes", modes);
+                                    if (!modeId.isEmpty()) {
+                                        modes.put("currentModeId", modeId);
+                                        ri.put("modes", modes);
+                                        syncModeInfo(ri, "", modeId);
+                                    } else {
+                                        ri.put("modes", modes);
+                                    }
                                     readyInfo = ri.toString();
                                 } catch(Exception ignored) {}
                                 event("acp_update", params.toString());
@@ -3008,11 +3013,20 @@ public class CodexShellXX extends Activity {
             return options;
         }
 
+        static boolean isModeOption(JSONObject option) {
+            if (option == null) return false;
+            String id = option.optString("id", ""), category = option.optString("category", "");
+            return !id.isEmpty() && ("mode".equals(category) || "mode".equals(id)
+                    || "approval_mode".equals(id) || "approval_policy".equals(id)
+                    || "permission_mode".equals(id) || "review_mode".equals(id)
+                    || "sandbox_mode".equals(id));
+        }
         static boolean permittedConfig(JSONObject option) {
             if(option==null)return false;
             String id=option.optString("id",""), category=option.optString("category","");
             return !id.isEmpty() && ("model".equals(id) || "reasoning_effort".equals(id) || "thought_level".equals(id)
-                    || "reasoningEffort".equals(id) || "thinking_level".equals(id) || "model".equals(category) || "thought_level".equals(category));
+                    || "reasoningEffort".equals(id) || "thinking_level".equals(id) || "model".equals(category)
+                    || "thought_level".equals(category) || isModeOption(option));
         }
         static boolean advertisedChoice(JSONArray options,String value,boolean grouped) {
             if (options==null || value==null || value.isEmpty())return false;
@@ -3581,12 +3595,35 @@ public class CodexShellXX extends Activity {
             }
         }
 
-        /** 设置会话配置（如 model / reasoning_effort）。异步：结果用 acp_config / acp_config_error 事件回。 */
+        void syncModeInfo(JSONObject ri, String configId, String val) {
+            if (ri == null || val == null || val.isEmpty()) return;
+            try {
+                JSONArray opts = ri.optJSONArray("configOptions");
+                if (opts != null) {
+                    for (int i = 0; i < opts.length(); i++) {
+                        JSONObject opt = opts.optJSONObject(i);
+                        if (opt == null || !isModeOption(opt)) continue;
+                        if ((configId == null || configId.isEmpty() || configId.equals(opt.optString("id", "")))
+                                && advertisedChoice(opt.optJSONArray("options"), val, true)) {
+                            opt.put("currentValue", val);
+                        }
+                    }
+                }
+                JSONObject modes = ri.optJSONObject("modes");
+                if (modes != null && modeAdvertised(val)) {
+                    modes.put("currentModeId", val);
+                }
+            } catch (Exception ignored) {}
+        }
+
+        /** 设置会话配置（如 model / reasoning_effort / mode）。异步：结果用 acp_config / acp_config_error 事件回。 */
         String setConfig(String configId, String value) {
             if (channel!=null) return "noop";
-            if (!ready || closed || hasTurn() || configChoice(configId,value)==null) return "noop";
+            JSONObject chosen = configChoice(configId, value);
+            if (!ready || closed || hasTurn() || chosen == null) return "noop";
             final String cid = configId;
             final String val = value == null ? "" : value;
+            final boolean modeOpt = isModeOption(chosen);
             try {
                 exec.execute(() -> {
                     try {
@@ -3605,10 +3642,31 @@ public class CodexShellXX extends Activity {
                         } else {
                             params.put("configId", cid);
                             params.put("value", val);
-                            result=request("session/set_config_option", params, 15000);
+                            try {
+                                result=request("session/set_config_option", params, 15000);
+                            } catch (Throwable configErr) {
+                                if (modeOpt && modeAdvertised(val)) {
+                                    JSONObject modeParams = new JSONObject();
+                                    modeParams.put("sessionId", sessionId);
+                                    modeParams.put("modeId", val);
+                                    result = request("session/set_mode", modeParams, 15000);
+                                } else {
+                                    throw configErr;
+                                }
+                            }
                         }
-                        JSONArray opts = result.optJSONArray("configOptions");
-                        if (opts != null) readyInfo = new JSONObject(readyInfo).put("configOptions",opts).toString();
+                        if (modeOpt) {
+                            JSONObject ri = new JSONObject(readyInfo);
+                            JSONArray optsFromRes = result.optJSONArray("configOptions");
+                            if (optsFromRes != null) ri.put("configOptions", optsFromRes);
+                            syncModeInfo(ri, cid, val);
+                            readyInfo = ri.toString();
+                            if (ri.optJSONArray("configOptions") != null) result.put("configOptions", ri.optJSONArray("configOptions"));
+                            if (ri.optJSONObject("modes") != null) result.put("modes", ri.optJSONObject("modes"));
+                        } else {
+                            JSONArray opts = result.optJSONArray("configOptions");
+                            if (opts != null) readyInfo = new JSONObject(readyInfo).put("configOptions",opts).toString();
+                        }
                         event("acp_config", result.toString());
                     } catch (Throwable t) {
                         event("acp_config_error", String.valueOf(t));
@@ -3635,7 +3693,7 @@ public class CodexShellXX extends Activity {
 
         /** 切换官方 ACP 审查模式（session/set_mode）。成功回 acp_options 新 modes，失败回 acp_config_error。 */
         String setMode(String modeId) {
-            if (closed || !ready || modeId == null || modeId.isEmpty() || !modeAdvertised(modeId)) return "noop";
+            if (closed || !ready || hasTurn() || modeId == null || modeId.isEmpty() || !modeAdvertised(modeId)) return "noop";
             final String val = modeId;
             try {
                 exec.execute(() -> {
@@ -3651,9 +3709,11 @@ public class CodexShellXX extends Activity {
                         if (modes == null) modes = new JSONObject();
                         modes.put("currentModeId", val);
                         ri.put("modes", modes);
+                        syncModeInfo(ri, "", val);
                         readyInfo = ri.toString();
                         JSONObject ev = new JSONObject();
                         ev.put("modes", modes);
+                        if (ri.optJSONArray("configOptions") != null) ev.put("configOptions", ri.optJSONArray("configOptions"));
                         event("acp_options", ev.toString());
                     } catch (Throwable t) {
                         event("acp_config_error", "切换官方模式失败: " + (t.getMessage() == null ? t.toString() : t.getMessage()));
