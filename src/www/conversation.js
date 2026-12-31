@@ -30,7 +30,7 @@ function directContext(messages,limit=12) {
   let length=0, limited=false;
   for (let i=messages.length-1;i>0;i--) {
     const a=messages[i], q=messages[i-1];
-    if (a.role!=='assistant' || a.engine!=='direct' || a.tool || a.stopped || a.interrupted ||
+    if (a.role!=='assistant' || a.engine!=='direct' || a.tool || a.commentary || a.stopped || a.interrupted ||
         a.pending || a.streaming || a.error || !a.text || q.role!=='user' || !q.text ||
         q.refs?.length || q.images?.length || q.ref) continue;
     if (turns.length>=contextLimit(limit) || a.truncated || q.truncated) {limited=true;break;}
@@ -92,6 +92,7 @@ const Conversations = (() => {
           m.text = '…' + m.text.slice(start); m.truncated = clipped = true;
         }
         if (m.role === 'user' && (src.ref || src.refs?.length || src.goal || src.plan)) Object.assign(m,promptParts(src));
+        if (src.commentary) m.commentary = true;
         if (src.starred) m.starred = true;
         if (src.error) m.error = text(src.error).slice(0, 900);
         if (src.auth === true) m.auth = true;

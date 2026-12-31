@@ -28,7 +28,7 @@ input[type=checkbox]{flex:none;height:19px;width:19px;margin:0;cursor:pointer}
 #btnMic svg{width:21px;height:21px}
 #btnState{margin-right:0}
 #btnModel{min-width:36px;max-width:50%}
-.msg:not(.activity),.sample p{font-size:var(--chat-size)}
+.msg:not(.activity):not(.commentary),.sample p{font-size:var(--chat-size)}
 .code code{font-size:calc(var(--chat-size)*.85)}
 .code .bar{justify-content:flex-start}
 .code .bar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:auto}
@@ -50,9 +50,9 @@ input[type=checkbox]{flex:none;height:19px;width:19px;margin:0;cursor:pointer}
 .step-group[open] summary{margin-bottom:4px;border-bottom:1px solid var(--line);border-radius:10px 10px 0 0;padding-bottom:7px}
 .step-group[open] summary svg:last-child{transform:rotate(180deg)}
 .step-group > .moss-thought,.step-group > .msg{margin-top:0;position:relative;padding-left:4px}
-.step-group[open] > .moss-thought::before,.step-group[open] > .msg::before{content:'';position:absolute;left:22.5px;top:30px;bottom:-6px;width:1.5px;background:var(--line);pointer-events:none}
+.step-group[open] > .moss-thought::before,.step-group[open] > .msg::before{content:'';position:absolute;left:14.5px;top:24px;bottom:-6px;width:1.5px;background:var(--line);pointer-events:none}
 .step-group[open] > :last-child::before{display:none}
-.step-group .tool-b,.step-group .moss-thought-body{margin-left:34px}
+.step-group .tool-b,.step-group .moss-thought-body{margin-left:28px}
 .thread-bar{width:min(100%,770px);padding:4px var(--pad);margin:0 auto;display:flex;overflow-x:auto;gap:6px;flex:none;scrollbar-width:none}
 .thread-bar button,.file-tools button,.compact-buttons button,.link{display:flex;align-items:center;justify-content:center;gap:6px;min-height:38px;padding:0 11px;font-size:13px;line-height:1.25;color:var(--green);background:var(--wash);white-space:nowrap;border-radius:12px;flex:none}
 .thread-bar button{max-width:80%;min-height:33px;border-radius:30px}

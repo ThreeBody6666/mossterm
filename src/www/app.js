@@ -809,6 +809,20 @@ function formatDuration(ms) {
   const min = Math.floor(sec / 60), rem = Math.round(sec % 60);
   return `${min}m ${rem}s`;
 }
+function displayDuration(ms, minMs = 50) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < minMs) return '';
+  return formatDuration(ms);
+}
+function displayModelName(raw) {
+  if (!raw) return '';
+  const id = String(raw);
+  if (state.channel) return id;
+  try {
+    const match = Picker.choices('model').find(o => o.value === id);
+    if (match && typeof match.name === 'string' && match.name.trim()) return match.name.trim();
+  } catch (_) {}
+  return id;
+}
 function toolLiveTail(text) {
   if (!text) return '';
   const out = [];
@@ -825,21 +839,23 @@ function toolHTML(t) {
   const stats = t.diffStats || (t.diff ? diffStats(t.diff) : null);
   const statHtml = stats
     ? `<span class="tool-diff-stat">${stats.add ? `<i class="add">+${stats.add}</i>` : ''}${stats.del ? `<i class="del">-${stats.del}</i>` : ''}</span>` : '';
-  const durHtml = t.status !== 'run' && typeof t.durationMs === 'number' && t.durationMs > 0
-    ? `<span class="tool-dur">${esc(formatDuration(t.durationMs))}</span>` : '';
+  const durText = t.status !== 'run' ? displayDuration(t.durationMs, 50) : '';
+  const durHtml = durText ? `<span class="tool-dur">${esc(durText)}</span>` : '';
   const exit = Number.isFinite(t.exitCode)
     ? `<span class="tool-exit${t.exitCode === 0 ? '' : ' bad'}">exit ${t.exitCode}</span>` : '';
   const liveTail = (t.status === 'run' && !t.open) ? toolLiveTail(t.output) : '';
   const liveHtml = liveTail ? `<div class="tool-live-line">${esc(liveTail)}</div>` : '';
   const showOut = !!t.output || (!t.diff && t.status === 'run') || (!t.diff && !t.cmd);
   const copyable = !!(t.output || t.diff || t.cmd);
+  const cleanCmd = t.cmd ? stripShellWrapper(t.cmd) : '';
   const fixBtn = t.status === 'bad' && !t.archived
     ? '<button type="button" class="tool-fix" data-action="fixTool">让 AI 修复</button>' : '';
+  const footLeft = `${exit}${!durHtml && t.status !== 'run' && t.durationMs >= 50 ? `<span class="tool-dur">${esc(formatDuration(t.durationMs))}</span>` : ''}`;
   const detail = t.archived ? '<p class="note">本地记录只保留工具的执行状态。</p>' : (
-    (t.cmd ? `<div class="tool-cmd"><span class="tool-prompt">$</span>${esc(t.cmd)}</div>` : '') +
+    (cleanCmd ? `<div class="tool-cmd"><span class="tool-prompt">$</span>${esc(cleanCmd)}</div>` : '') +
     (t.diff ? `<pre class="tool-diff">${diffHTML(t.diff)}</pre>` : '') +
     (showOut ? `<pre class="tool-out">${esc(t.output || (t.status === 'run' ? '等待输出…' : '无输出'))}</pre>` : '') +
-    `<div class="tool-foot"><div class="tool-meta-left">${exit}${durHtml}</div><div class="tool-meta-right">${fixBtn}${copyable ? '<button type="button" class="tool-copy" data-action="copyTool">复制内容</button>' : ''}</div></div>`);
+    `<div class="tool-foot"><div class="tool-meta-left">${footLeft}</div><div class="tool-meta-right">${fixBtn}${copyable ? '<button type="button" class="tool-copy" data-action="copyTool">复制内容</button>' : ''}</div></div>`);
   return `<div class="tool" data-status="${esc(t.status || '')}" data-kind="${esc(t.kind || '')}">
     <button class="tool-h" data-action="tool" aria-expanded="${!!t.open}">
     <span class="tool-ic" aria-hidden="true">${icon(toolIcon(t))}</span><span class="tool-nm"><b class="tool-verb">${esc(verb)}</b><span class="tool-sep">·</span><span class="tool-sum">${esc(summary)}</span></span>${statHtml}${durHtml}<span class="tool-st ${esc(t.status)}">${label}</span>${icon('down')}
@@ -857,7 +873,13 @@ function toolIcon(t) {
   return 'gear';
 }
 function diffHTML(text) {
-  return String(text).split('\n').map(line => {
+  const lines = String(text).split('\n');
+  return lines.map((line, i) => {
+    const next = lines[i + 1] || '';
+    if (!line.startsWith('+') && !line.startsWith('-') && !line.startsWith('@@') && !line.startsWith(' ') &&
+        line.trim() && (next.startsWith('@@') || next.startsWith('---') || next.startsWith('+++'))) {
+      return `<span class="diff-file">${esc(line.trim())}</span>`;
+    }
     const cls = line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : line.startsWith('@@') ? 'hunk' : '';
     return cls ? `<span class="${cls}">${esc(line)}</span>` : esc(line);
   }).join('\n');
@@ -873,11 +895,12 @@ function msgBodyHTML(m) {
 }
 function turnHeadHTML(m, liveText) {
   const live = !!(m.pending || m.streaming);
+  const doneDur = !live ? displayDuration(m.turnDurationMs, 100) : '';
   const status = live
     ? `<span class="turn-status live mstat"><i class="turn-dot" aria-hidden="true"></i><span>${esc(liveText || m.status || '思考中…')}</span></span>`
-    : (m.turnDurationMs > 0 ? `<span class="turn-status done">${esc(formatDuration(m.turnDurationMs))}</span>` : '');
+    : (doneDur ? `<span class="turn-status done">${esc(doneDur)}</span>` : '');
   const mark = icon(Picker.direct() ? 'chat' : Picker.anti() ? 'orbit' : 'run');
-  return `<div class="mhead"><span class="mark">${mark}</span><span class="turn-agent">${Picker.label()}</span><span class="stamp">${esc(m.model || '')}</span>${status}</div>`;
+  return `<div class="mhead"><span class="mark">${mark}</span><span class="turn-agent">${Picker.label()}</span><span class="stamp">${esc(displayModelName(m.model))}</span>${status}</div>`;
 }
 const turnHeads = new WeakMap();
 function ensureTurnHead(m, beforeNode) {
@@ -908,9 +931,9 @@ function syncTurnHead(m, liveLabel) {
 }
 function messageHTML(m) {
   const user = m.role === 'user';
-  const head = m.tool || user || m._hasTurnHead ? '' : `<div class="mhead"><span class="mark">${icon(Picker.direct()?'chat':Picker.anti()?'orbit':'run')}</span>${Picker.label()}<span class="stamp">${esc(m.model || '')}</span></div>`;
+  const head = m.tool || m.commentary || user || m._hasTurnHead ? '' : `<div class="mhead"><span class="mark">${icon(Picker.direct()?'chat':Picker.anti()?'orbit':'run')}</span>${Picker.label()}<span class="stamp">${esc(displayModelName(m.model))}</span></div>`;
   let actions = '';
-  if (!m.tool && !m.pending && !m.streaming) {
+  if (!m.tool && !m.commentary && !m.pending && !m.streaming) {
     if (m.text) actions += `<button data-action="copy" aria-label="复制消息">${icon('copy')}</button>`;
     if (user) actions += `<button data-action="edit" aria-label="编辑后再发">${icon('new')}</button>`;
     if (m.text) actions += Workbench.messageActions(m);
@@ -920,7 +943,7 @@ function messageHTML(m) {
 }
 function messageNode(m) {
   const node = document.createElement('article');
-  node.className = 'msg ' + (m.tool ? 'activity' : m.role);
+  node.className = 'msg ' + (m.tool ? 'activity' : m.commentary ? 'commentary' : m.role);
   node.innerHTML = messageHTML(m);
   node.onclick = ev => {
     const button = ev.target.closest('[data-action]');
@@ -959,19 +982,19 @@ function render() {
   $$('.agent-turn-head',feed).forEach(el => el.remove());
   $$('.step-group',feed).forEach(el => el.remove());
   $$('.msg',feed).forEach(el => el.remove());
-  let firstToolNode = null;
+  let firstStepNode = null;
   for (const m of state.messages) {
-    if (!m.tool && m.role === 'assistant') {
-      m._hasTurnHead = !!firstToolNode;
+    if (!m.tool && !m.commentary && m.role === 'assistant') {
+      m._hasTurnHead = !!firstStepNode;
       const node = messageNode(m);
       feed.appendChild(node);
-      if (firstToolNode) ensureTurnHead(m, firstToolNode);
-      firstToolNode = null;
+      if (firstStepNode) ensureTurnHead(m, firstStepNode);
+      firstStepNode = null;
     } else {
       const node = messageNode(m);
       feed.appendChild(node);
-      if (m.tool && !firstToolNode) firstToolNode = node;
-      else if (m.role === 'user') firstToolNode = null;
+      if ((m.tool || m.commentary) && !firstStepNode) firstStepNode = node;
+      else if (m.role === 'user') firstStepNode = null;
     }
   }
   Workbench.foldSteps();
@@ -1007,7 +1030,7 @@ function patchMsg(m, follow = true) {
     const offsets=m.tool?[]:$$(scrollers,node).map(el=>el.scrollLeft);
     node.innerHTML = messageHTML(m);
     if (m._hasTurnHead) {
-      node.classList.toggle('empty-turn', !m.text && !m.error && !m.stopped && !m.interrupted);
+      node.classList.toggle('empty-turn', !String(m.text || '').trim() && !m.error && !m.stopped && !m.interrupted);
       syncTurnHead(m);
     }
     renderedAt.set(m,Date.now());
@@ -1101,7 +1124,7 @@ function send(text, queued = null) {
   }
   if (ACP.mode === 'native' && (ph.turnId || typeof Codex.acpPrompt === 'function')) {
     try {
-      ph.status = ACP.status || '正在等待'+Picker.label()+'回复…';
+      ph.status = ACP.status || '思考中…';
       const id = turns ? Codex.directPrompt(connectionId,state.id,ph.turnId,prompt,JSON.stringify({
           channel:state.channel,model:state.channelModel,session:state.sid,local:state.id,turns
         })) : user.images.length ? Codex.acpPromptImages(connectionId,state.id,ph.turnId,prompt,JSON.stringify(user.images)) :
@@ -1348,10 +1371,30 @@ function isHookNoise(u) {
   return false;
 }
 
+function splitInterimCommentary() {
+  const cur = state.acpMsg;
+  if (!cur || !cur.text || !cur.text.trim()) return null;
+  const idx = state.messages.indexOf(cur);
+  if (idx < 0) return null;
+  const note = { role:'assistant', engine:cur.engine, text:cur.text.trim(), commentary:true };
+  state.messages.splice(idx, 0, note);
+  cur.text = '';
+  cur.boundary = false;
+  const noteNode = messageNode(note);
+  noteNode.classList.add('msg-enter');
+  const anchor = messageNodes.get(cur);
+  if (anchor && anchor.parentElement === $('#feed')) $('#feed').insertBefore(noteNode, anchor);
+  else $('#feed').appendChild(noteNode);
+  const curNode = messageNodes.get(cur);
+  if (curNode) curNode.classList.add('empty-turn');
+  patchMsg(cur, false);
+  return noteNode;
+}
 function upsertAcpTool(u) {
   const id = u.toolCallId || u.id || 'tool-' + Date.now();
   let m = Object.hasOwn(state.acpTools,id) && state.acpTools[id];
   if (!m) {
+    splitInterimCommentary();
     m = { role:'assistant', tool:{ name:'工具', cmd:'', status:'run', output:'', open:false, verb:'工具', summary:'', kind:'', exitCode:null, diff:'', diffStats:null, startedAt:Date.now(), durationMs:null, isMcp:false } };
     state.acpTools[id] = m;
     const idx = state.messages.indexOf(state.acpMsg);
@@ -1579,7 +1622,7 @@ async function startHttp(prompt, ph) {
     });
     if (httpBridge !== bridge || state.acpMsg !== ph) return;
     if (!r.ok) throw new Error('本地桥提交失败，HTTP ' + r.status);
-    if (ph.pending) { ph.status = '正在等待'+Picker.label()+'回复…'; patchMsg(ph); }
+    if (ph.pending) { ph.status = '思考中…'; patchMsg(ph); }
   } catch (e) {
     if (state.acpMsg !== ph) return;
     stopHttpBridge();

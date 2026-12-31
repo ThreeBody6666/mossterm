@@ -88,7 +88,8 @@ const Plugins = (() => {
   let schedTimer = 0;
 
   // Live streaming thought & tool tracking (memory-only, never persisted to storage)
-  const thoughtState = { active: false, text: '', startedAt: 0, elapsedMs: 0, open: true, userToggled: false, node: null, timer: 0 };
+  const thoughtState = { active: false, text: '', startedAt: 0, elapsedMs: 0, open: true, userToggled: false, node: null, turnId: '', timer: 0 };
+  let turnThoughtNodes = [];
   const thoughtTrCache = new Map();
   const thoughtCardMeta = new WeakMap();
   const thoughtTrPending = new Map();
@@ -762,6 +763,7 @@ const Plugins = (() => {
     if (anchor && anchor.parentElement === feed) feed.insertBefore(card, anchor);
     else feed.appendChild(card);
     thoughtState.node = card;
+    if (!turnThoughtNodes.includes(card)) turnThoughtNodes.push(card);
     return card;
   }
 
@@ -948,7 +950,15 @@ const Plugins = (() => {
   function handleThoughtChunk(u) {
     const piece = extractThoughtChunkText(u);
     if (!piece) return;
+    const curTurn = state?.acpMsg?.turnId || '';
+    if (curTurn !== thoughtState.turnId || !turnThoughtNodes.some(n => n && n.isConnected)) {
+      turnThoughtNodes = turnThoughtNodes.filter(n => n && n.isConnected && curTurn === thoughtState.turnId);
+      thoughtState.turnId = curTurn;
+      thoughtState.active = false;
+      thoughtState.node = null;
+    }
     if (!thoughtState.active) {
+      if (typeof splitInterimCommentary === 'function' && state?.acpMsg?.text) splitInterimCommentary();
       thoughtState.active = true;
       thoughtState.text = '';
       thoughtState.open = false;
@@ -964,39 +974,58 @@ const Plugins = (() => {
   function finishThought(collapse = true) {
     if (!thoughtState.active && !collapse) return;
     thoughtState.active = false;
-    if (collapse) thoughtState.open = false;
+    if (collapse && !thoughtState.userToggled) thoughtState.open = false;
     updateThoughtDom();
   }
 
-  function foldThoughtWithSteps(thoughtNode, toolNodes, toolMsgs = []) {
-    if (!thoughtNode || !thoughtNode.isConnected) return;
+  function foldThoughtWithSteps(thoughts, toolNodes, toolMsgs = [], preOrder = []) {
+    const liveThoughts = (Array.isArray(thoughts) ? thoughts : [thoughts]).filter(n => n && n.isConnected);
+    if (!liveThoughts.length) return;
     if (typeof Workbench !== 'undefined' && typeof Workbench.foldEnabled === 'function' && !Workbench.foldEnabled()) return;
     const feed = $('#feed');
     if (!feed) return;
-    const msgBad = toolMsgs.filter(m => m?.tool?.status === 'bad').length;
-    const group = toolNodes.map(n => n.closest && n.closest('.step-group')).find(Boolean);
-    if (group) {
-      const sum = group.querySelector('summary');
-      group.insertBefore(thoughtNode, sum ? sum.nextSibling : group.firstChild);
-      const count = Math.max(group.querySelectorAll('.tool').length, toolMsgs.length);
-      const bad = Math.max(group.querySelectorAll('.tool[data-status="bad"]').length, msgBad);
-      if (bad) group.dataset.hasBad = 'true';
-      const badge = bad ? `<span class="step-bad">${bad} 项失败</span>` : '<span></span>';
-      if (sum) sum.innerHTML = `${icon(bad ? 'info' : 'check')}<span>已完成 · ${count} 次工具调用 · 1 段思考</span>${badge}${icon('down')}`;
-      return;
+    const liveTools = toolNodes.filter(n => n && n.isConnected);
+    const existingGroups = [...new Set(liveTools.map(n => n.closest && n.closest('.step-group')).filter(Boolean))];
+    const orderMap = new Map(preOrder.map((n, i) => [n, i]));
+    const docOrder = (a, b) => {
+      if (a === b) return 0;
+      const ai = orderMap.has(a) ? orderMap.get(a) : -1;
+      const bi = orderMap.has(b) ? orderMap.get(b) : -1;
+      if (ai >= 0 && bi >= 0) return ai - bi;
+      return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1;
+    };
+    const pool = [...new Set([...liveThoughts, ...liveTools])].sort(docOrder);
+    if (!pool.length) return;
+    const firstAnchor = existingGroups.reduce((best, g) => (!best || docOrder(g, best) < 0 ? g : best), pool[0]);
+    const lastItem = pool[pool.length - 1];
+    // Include any inline commentary between firstAnchor and lastItem of this same turn.
+    for (const c of $$('.msg.commentary', feed)) {
+      if (orderMap.has(c) && orderMap.has(firstAnchor) && orderMap.has(lastItem)) {
+        const ci = orderMap.get(c);
+        if (ci >= Math.min(...pool.map(x => orderMap.get(x) ?? Infinity)) && ci <= Math.max(...pool.map(x => orderMap.get(x) ?? -1)) && !pool.includes(c)) pool.push(c);
+      } else if (docOrder(firstAnchor, c) <= 0 && docOrder(c, lastItem) <= 0 && !pool.includes(c)) pool.push(c);
     }
+    pool.sort(docOrder);
+    const msgBad = toolMsgs.filter(m => m?.tool?.status === 'bad').length;
+    const domBad = pool.filter(n => n.querySelector && n.querySelector('.tool[data-status="bad"]')).length;
+    const bad = Math.max(domBad, msgBad);
+    const toolCount = Math.max(pool.filter(n => n.classList && n.classList.contains('activity')).length, toolMsgs.length);
+    const thoughtCount = liveThoughts.length;
     const section = document.createElement('details');
     section.className = 'step-group';
-    const bad = Math.max(toolNodes.filter(n => n.querySelector && n.querySelector('.tool[data-status="bad"]')).length, msgBad);
     if (bad) section.dataset.hasBad = 'true';
-    const label = toolNodes.length ? `已完成 · ${toolNodes.length} 次工具调用${thoughtNode ? ' · 1 段思考' : ''}` : '已完成 · 1 段思考';
+    const parts = [];
+    if (toolCount) parts.push(`${toolCount} 次工具调用`);
+    if (thoughtCount) parts.push(`${thoughtCount} 段思考`);
+    const label = parts.length ? `已完成 · ${parts.join(' · ')}` : '已完成';
     const badge = bad ? `<span class="step-bad">${bad} 项失败</span>` : '<span></span>';
     section.innerHTML = `<summary>${icon(bad ? 'info' : 'check')}<span>${label}</span>${badge}${icon('down')}</summary>`;
     section.open = !!bad;
-    const first = thoughtNode || toolNodes[0];
-    feed.insertBefore(section, first);
-    section.appendChild(thoughtNode);
-    toolNodes.forEach(n => section.appendChild(n));
+    const anchorParent = existingGroups.includes(firstAnchor) || firstAnchor.parentElement === feed ? firstAnchor : existingGroups[0];
+    if (anchorParent && anchorParent.parentElement === feed) feed.insertBefore(section, anchorParent);
+    else feed.appendChild(section);
+    pool.forEach(n => section.appendChild(n));
+    existingGroups.forEach(g => { if (g !== section && g.isConnected && !g.querySelector('.tool,.moss-thought,.commentary')) g.remove(); });
   }
 
   function wrapNativeStreaming() {
@@ -1048,20 +1077,29 @@ const Plugins = (() => {
               handleThoughtChunk(u);
               return;
             }
+            if (type === 'tool_call' || type === 'tool_call_update') {
+              if (thoughtState.active) finishThought(true);
+              return orig.apply(this, arguments);
+            }
             if (type === 'agent_message_chunk') {
               const c = u.content || {};
-              if (c.type === 'text' && typeof c.text === 'string' && c.text.length > 0) finishThought(false);
+              if (c.type === 'text' && typeof c.text === 'string' && c.text.length > 0) finishThought(true);
               return orig.apply(this, arguments);
             }
           }
         }
         if (connOk && (kind === 'acp_done' || kind === 'acp_error' || kind === 'acp_auth')) {
-          const thoughtNode = thoughtState.node;
+          const thoughts = turnThoughtNodes.slice();
+          if (thoughtState.node && !thoughts.includes(thoughtState.node)) thoughts.push(thoughtState.node);
+          const preOrder = kind === 'acp_done' && $('#feed') ? $$('.msg.activity, .msg.commentary, .moss-thought', $('#feed')) : [];
           const toolMsgs = kind === 'acp_done' ? Object.values(state.acpTools || {}) : [];
           const toolNodes = toolMsgs.map(m => messageNodes.get(m)).filter(n => n && n.isConnected);
           finishThought(true);
+          turnThoughtNodes = [];
+          thoughtState.node = null;
+          thoughtState.turnId = '';
           const res = orig.apply(this, arguments);
-          if (kind === 'acp_done' && thoughtNode && thoughtNode.isConnected) foldThoughtWithSteps(thoughtNode, toolNodes, toolMsgs);
+          if (kind === 'acp_done' && thoughts.length) foldThoughtWithSteps(thoughts, toolNodes, toolMsgs, preOrder);
           return res;
         }
       }

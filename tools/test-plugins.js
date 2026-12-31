@@ -279,6 +279,42 @@ async function main() {
       return tb && tb.hidden && st?.textContent === '完成' && tb.textContent.includes('exit 0');
     }), '展开过程组可见工具行，完成后保持收起并显示 exit 0');
 
+    // 2c-2. Multi-thought interleaved turn: readable model name, auto-collapse on tool_call, commentary split, all thoughts folded in order
+    await page.fill('#inp', '测试交错执行流');
+    await tap('#btnSend');
+    await page.evaluate(() => {
+      const { turnId, sessionId } = window.lab.info;
+      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'First thought inspecting auth.' } } });
+      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'tool_call', toolCallId: 'ix-1', title: 'read src/auth.js', kind: 'read', status: 'completed', rawInput: { path: '/root/src/auth.js' } } });
+      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '阶段说明：已定位问题。' } } });
+      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Second thought running test.' } } });
+      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'tool_call', toolCallId: 'ix-2', title: 'shell', kind: 'execute', status: 'completed', rawInput: { command: '/bin/bash -lc "npm test"' }, rawOutput: { stdout: 'ok', exitCode: 0 } } });
+      window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '最终回复：已修复完成。' } } });
+      window.lab.info.busy = false;
+      window.lab.emit('acp_done', { mobileTurn: turnId, stopReason: 'end_turn' });
+    });
+    await frame();
+    check(await page.evaluate(() => {
+      const heads = [...document.querySelectorAll('.agent-turn-head')];
+      const headTxt = heads.at(-1)?.textContent || '';
+      const groups = [...document.querySelectorAll('.step-group')];
+      const g = groups.at(-1);
+      const sum = g?.querySelector('summary')?.textContent || '';
+      const items = g ? [...g.children].filter(el => el.tagName !== 'SUMMARY') : [];
+      const orderOk = items.length === 5
+        && items[0].classList.contains('moss-thought')
+        && items[1].classList.contains('activity')
+        && items[2].classList.contains('commentary')
+        && items[3].classList.contains('moss-thought')
+        && items[4].classList.contains('activity');
+      const outsideThoughts = [...document.querySelectorAll('.moss-thought')].filter(n => !n.closest('.step-group')).length;
+      const cmdText = g?.querySelector('.tool-cmd')?.textContent || '';
+      return headTxt.includes('GPT-6.3-Astra') && !headTxt.includes('index-5')
+        && sum.includes('2 次工具调用') && sum.includes('2 段思考')
+        && orderOk && outsideThoughts === 0
+        && !cmdText.includes('bash -lc');
+    }), '多段思考交错回合全部按序折入过程组、显示模型可读名称且剥离展开命令 bash -lc 壳层');
+
     // 2d. Official session/request_permission options rendered as buttons
     await page.evaluate(() => {
       state.busy = true;

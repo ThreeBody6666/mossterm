@@ -3068,7 +3068,7 @@ public class CodexShellXX extends Activity {
                 JSONArray options = params.optJSONArray("options");
                 JSONArray optionList = new JSONArray();
                 java.util.Set<String> optionIds = new java.util.HashSet<String>();
-                String allowOption = null, rejectOption = null;
+                String allowOption = null, allowFallback = null, rejectOption = null, rejectFallback = null;
                 if (options != null) {
                     for (int i = 0; i < options.length(); i++) {
                         JSONObject o = options.optJSONObject(i);
@@ -3080,9 +3080,13 @@ public class CodexShellXX extends Activity {
                         optionList.put(new JSONObject().put("optionId", oid)
                                 .put("name", o.optString("name", oid)).put("kind", kind));
                         if ("allow_once".equals(kind) && allowOption == null) allowOption = oid;
+                        else if (kind.startsWith("allow") && allowFallback == null) allowFallback = oid;
                         else if ("reject_once".equals(kind) && rejectOption == null) rejectOption = oid;
+                        else if (kind.startsWith("reject") && rejectFallback == null) rejectFallback = oid;
                     }
                 }
+                if (allowOption == null) allowOption = allowFallback;
+                if (rejectOption == null) rejectOption = rejectFallback;
                 if (restricted || allowOption == null || !permissionUiAvailable() || !busy || discardUpdates) {
                     sendPermissionOutcome(rpcId, null); return;
                 }
@@ -3093,7 +3097,25 @@ public class CodexShellXX extends Activity {
                     JSONObject raw = toolCall.optJSONObject("rawInput");
                     if (raw != null) {
                         Object c = raw.opt("command");
-                        if (c != null) command = c instanceof JSONArray ? c.toString() : String.valueOf(c);
+                        if (c instanceof JSONArray) {
+                            JSONArray arr = (JSONArray) c;
+                            if (arr.length() == 3 && ("bash".equals(arr.optString(0)) || "/bin/bash".equals(arr.optString(0))
+                                    || "sh".equals(arr.optString(0)) || "/bin/sh".equals(arr.optString(0)))
+                                    && arr.optString(1).matches("-[a-z]*c")) {
+                                command = arr.optString(2, "");
+                            } else {
+                                StringBuilder sb = new StringBuilder();
+                                for (int i = 0; i < arr.length(); i++) {
+                                    if (i > 0) sb.append(' ');
+                                    sb.append(arr.optString(i, ""));
+                                }
+                                command = sb.toString();
+                            }
+                        } else if (c != null) {
+                            command = String.valueOf(c);
+                        }
+                        if (command.isEmpty()) command = raw.optString("path", "");
+                        if (command.isEmpty()) command = raw.optString("file_path", "");
                     }
                     if (command.isEmpty()) command = toolCall.optString("name", "");
                 }
