@@ -2,7 +2,7 @@
 
 MossTerm（原 Codex Mobile）是一个独立的 Android 开源移动研发工作台，基于 WebView、Ubuntu / PRoot 和 ACP 桥，支持浏览编辑项目、与 Codex / 反重力 / 自定义模型商对话、查询官方订阅额度与运行本机终端命令。项目与 OpenAI、DeepSeek 和 Antigravity 均无隶属关系。
 
-**当前开发版本为 MossTerm 0.10.2（vc124）**。版本号由 [version.json](version.json) 管理，[更新记录](CHANGELOG.md)列出了本轮改动和升级方式。
+**当前开发版本为 MossTerm 0.10.7（vc129）**。版本号由 [version.json](version.json) 管理。详见[更新记录](CHANGELOG.md)和[预览包升级说明](HANDOFF.md#当前开发包)。
 
 从 [GitHub Releases](https://github.com/ThreeBody6666/mossterm/releases/latest) 下载带 ARM64 Ubuntu 运行时的完整 APK。
 
@@ -10,7 +10,9 @@ MossTerm（原 Codex Mobile）是一个独立的 Android 开源移动研发工�
 
 [当前交接记录](HANDOFF.md) · [上手指南与检查表](docs/QUICKSTART-v94.md) · [开发与测试记录](docs/APP-PROGRESS-2026-12-13.md) · [MIT License](LICENSE) · [开源致谢 NOTICE](NOTICE)
 
-![会话记录对比，从左到右为 vc93、vc94 浅色和 vc94 深色。使用签名包网页与本地示例数据。](docs/assets/history-v94.webp)
+![从左到右依次为旧版首页、0.10.7 首页和加号工具面板，画面来自离线演示](docs/assets/preview-home-107.webp)
+
+从左到右依次为旧版首页、0.10.7 首页和「＋」工具面板。另见[会话记录的浅色和深色对比](docs/assets/history-v94.webp)。
 
 ## 免安装体验
 
@@ -20,10 +22,12 @@ MossTerm（原 Codex Mobile）是一个独立的 Android 开源移动研发工�
 node tools/make-demo.js
 ```
 
-先写一条草稿，点左上角打开会话记录，试试点选「草稿」和「全部」。点返回或在触屏上向左滑动，检查输入框里的文字是否保留。还可以试用以下功能。
+点「＋」打开工具面板。在触屏上拖住顶部短横线，短距离下拉再松手体验回弹，继续下拉可收起。回到首页，点「检查改动」再发送。回复完成后，思考和两次文件读取会自动收进标题行。点标题可回看每一步。
+
+也可以写一条草稿，点左上角打开会话记录，试试点选「草稿」和「全部」。点返回或在触屏上向左滑动，检查输入框里的文字是否保留。以下功能都能离线试用。
 
 1. 点顶栏「纯聊天 → 离线示例渠道」，试用「拉取模型」「测试连接」和「新建纯聊天」。点「上下文」查看下一次随消息发送的历史。切回 Codex 可以继续体验示例项目。
-2. 选择「运行测试并排查问题」，检查草稿后发送。点「仅允许这次」，展开示例测试结果，看看空数组为何返回 `undefined`。
+2. 新建对话，选择「运行测试」，检查草稿后发送。点「仅允许这次」，展开示例测试结果，看看空数组为何返回 `undefined`。
 3. 进入「全部功能 → 代码改动」，查看 `src/app.js`。删掉提前返回的那一行并保存，再按同样的步骤检查修复效果。可在「提交历史」里确认编辑没有改变旧版本。
 4. 从顶栏切换到反重力，在输入框下方搜索「示例 B」并切换推理档位。回到会话记录打开先前的 Codex 对话。
 5. 点消息下的分享按钮，选择要保留的消息，生成长图或保存回放 JSON。再用 `/replay` 粘贴打开记录。
