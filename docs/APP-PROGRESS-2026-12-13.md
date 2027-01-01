@@ -92,11 +92,7 @@ vc90 在顶栏加入 Codex / 反重力双引擎入口。切换引擎会新建会
 
 APK 是约 242 MB 的本地产物，不提交到仓库；可通过本地 `out/` 或 Release 分发。
 
-0.3.7 Release：
-`https://github.com/ThreeBody6666/codexmobile/releases/tag/v0.3.7`
-
-APK 资产：
-`https://github.com/ThreeBody6666/codexmobile/releases/download/v0.3.7/CodexUI-0.3.7-signed.apk`
+历史 0.3.7 构建底包已迁至 [MossTerm-build-base.zip](https://github.com/ThreeBody6666/mossterm/releases/download/v0.10.0/MossTerm-build-base.zip)。解压后可获得原始 `CodexUI-0.3.7-signed.apk` 和 SHA-256 校验值。
 
 ## 5. 关键修复
 

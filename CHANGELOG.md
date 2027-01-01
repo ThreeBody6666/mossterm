@@ -2,7 +2,9 @@
 
 ## 0.10.0
 
-Android 版本代码为 122，应用包名为 `com.codexmobile.terminalapp`。完整包和 Lite 包均包含 Codex 0.177.3 的 ARM64 工具宿主。启动本机 Codex 时，应用会为已有的 Ubuntu 运行时补齐缺失文件。
+Android 版本代码为 122，应用包名为 `com.codexmobile.terminalapp`。完整 APK 包含 Codex 0.177.3 的 ARM64 工具宿主。启动本机 Codex 时，应用会为已有的 Ubuntu 运行时补齐缺失文件。
+
+本版启用新的正式签名，旧正式版无法直接覆盖安装。请在卸载旧版前导出要保留的项目和会话，然后安装本版完整 APK。
 
 - 恢复首页电脑插画，显示当前项目的近期任务。
 - 模型浮层内调整思考强度，支持引擎提供的 Ultra 和 ∞ 持续模式。
