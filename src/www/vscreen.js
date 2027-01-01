@@ -26,7 +26,7 @@ const VScreen = (() => {
   let starting = false, autoRefresh = true, autoTimer = 0;
   let adbExpanded = null; // null = auto (collapse when root/shizuku active)
   let apps = [{ pkg: 'com.codexmobile.terminalapp', label: 'MossTerm 本应用' }];
-  let dragStart = null, lastPointerAction = 0;
+  let dragStart = null;
 
   function syncFromNative() {
     if (!has('vscreenState')) return;
@@ -71,8 +71,12 @@ const VScreen = (() => {
 
   function setTab(tab) {
     if (!['channel', 'apps', 'safety'].includes(tab)) return;
+    if (activeTab === tab) return;
+    const tabs = ['channel','apps','safety'];
+    const back = tabs.indexOf(tab) < tabs.indexOf(activeTab);
     activeTab = tab;
     render();
+    revealView($('[data-vs-pane="'+tab+'"]'),back);
   }
 
   function toggleOrientation() {
@@ -377,7 +381,7 @@ const VScreen = (() => {
     }
     if (kind === 'state') {
       if (data.displayId!==st.displayId || data.state!=='RUNNING') {
-        session++; clearProposal(); frameDataUrl=''; frameNote='';
+        session++; dragStart=null; clearProposal(); frameDataUrl=''; frameNote='';
         if (typeof Hive!=='undefined') Hive.attachFrame?.(null);
       }
       st = Object.assign({}, st, data);
@@ -392,10 +396,12 @@ const VScreen = (() => {
         frameDataUrl = `data:${mime};base64,${data.base64}`;
         frameNote = '';
       } else if (data.secureBlocked) {
+        dragStart=null;
         clearProposal();
         frameDataUrl = '';
         frameNote = data.error || '当前界面受 FLAG_SECURE 保护，已拒绝绕过';
       } else if (data.error) {
+        dragStart=null;
         frameDataUrl=''; frameNote = data.error==='no frame'?'请选择下方应用投屏':data.error;
       }
       render();
@@ -441,10 +447,21 @@ const VScreen = (() => {
         head.appendChild(toggle);
       }
     }
-    const autoCollapse = (p.active === 'root' || p.active === 'shizuku') && p.preferred !== 'adb';
+    const autoCollapse = p.preferred !== 'adb';
     const collapsed = adbExpanded === null ? autoCollapse : !adbExpanded;
     box.dataset.collapsed = String(collapsed);
-    if (toggle) toggle.textContent = collapsed ? '展开' : '收起';
+    if (toggle) {
+      toggle.textContent = collapsed ? '展开' : '收起';
+      toggle.setAttribute('aria-expanded',String(!collapsed));
+    }
+  }
+
+  // Status events can arrive between a touch and its release. Keep controls
+  // mounted, and update the existing image so it retains its decoded frame.
+  function updateMarkup(node, html) {
+    if (node._markup === html) return;
+    node.innerHTML = html;
+    node._markup = html;
   }
 
   function render() {
@@ -453,7 +470,12 @@ const VScreen = (() => {
     const running = st.state === 'RUNNING';
     const badge = $('#vsStatus');
     badge.dataset.state = st.state;
-    badge.textContent = running ? `运行中 #${st.displayId}` : st.state === 'ERROR' ? '异常' : '空闲';
+    $('#vscreenPanel').dataset.display = running ? 'live' : starting ? 'starting' : st.enabled ? 'ready' : 'idle';
+    if (!running) {
+      frameDataUrl = '';
+      dragStart = null;
+    }
+    badge.textContent = starting ? '连接中' : running ? `运行中 #${st.displayId}` : st.state === 'ERROR' ? '异常' : '空闲';
 
     const orientBtn = $('#vsOrient');
     if (orientBtn) {
@@ -471,6 +493,7 @@ const VScreen = (() => {
     const coreBadge = $('#vsCoreBadge');
     if (coreBadge) {
       const isCore = st.coreMode === 'core';
+      coreBadge.hidden = !running || (!isCore && (!p.active || p.active === 'none'));
       coreBadge.className = 'vs-badge' + (isCore ? ' core' : '');
       coreBadge.textContent = isCore ? `特权 Core · ${st.inputBackend || 'inject'}` : '本机自测';
     }
@@ -484,11 +507,11 @@ const VScreen = (() => {
     for (const b of $$('#vsTiers button[data-tier]')) {
       b.setAttribute('aria-pressed', String(b.dataset.tier === (p.preferred || 'auto')));
     }
-    $('#vsProbeGrid').innerHTML =
+    updateMarkup($('#vsProbeGrid'),
       `<span class="vs-pill${p.root ? ' ok' : ''}">Root ${p.root ? '可用' : '不可用'}</span>` +
       `<span class="vs-pill${p.shizuku ? ' ok' : ''}">Shizuku ${p.shizuku ? '可用' : '未授权'}</span>` +
       `<span class="vs-pill${p.adb ? ' ok' : ''}">无线 ADB ${p.adb ? (p.adbTarget ? '已连 ' + esc(p.adbTarget) : '可用') : '未连'}</span>` +
-      `<span class="vs-pill">当前：${esc(p.active || 'none')}</span>`;
+      (p.active && p.active!=='none' ? `<span class="vs-pill">当前 · ${esc(p.active)}</span>` : ''));
     syncAdbBoxCollapse(p);
 
     const auth=$('#vsAuth');
@@ -521,26 +544,33 @@ const VScreen = (() => {
 
     const stage = $('#vsStage');
     if (frameDataUrl) {
-      stage.innerHTML = `<img src="${frameDataUrl}" alt="虚拟屏画面">`;
+      let img = stage.querySelector('img');
+      if (!img) {
+        img = document.createElement('img');
+        img.alt = '虚拟屏画面';
+        stage.replaceChildren(img);
+        stage._markup = null;
+      }
+      if (img.getAttribute('src') !== frameDataUrl) img.src = frameDataUrl;
     } else {
       const quickCta = !running && !st.enabled
         ? '<button type="button" class="vs-empty-cta" data-vs-quick-enable="1">启用副屏</button>'
         : '';
-      stage.innerHTML = `<div class="vs-stage-empty"><b>${running ? '等待首帧画面…' : '独立副屏'}</b>${esc(frameNote || (running ? '点「刷新」捕获实时画面，直接点击或滑动即可操控' : st.enabled ? '完成通道授权后点「启动」' : '先启用副屏，再连接 Shizuku'))}${quickCta}</div>`;
+      updateMarkup(stage, `<div class="vs-stage-empty"><div class="vs-glyph" aria-hidden="true">${icon('screen')}${icon('thought')}</div><b>${running ? (frameNote ? '暂无画面' : '等待首帧画面…') : starting ? '连接副屏中' : '独立副屏'}</b>${esc(frameNote || (running ? '点「刷新」捕获实时画面，直接点击或滑动即可操控' : st.enabled ? '完成通道授权后点「启动」' : '先启用副屏，再连接 Shizuku'))}${quickCta}</div>`);
     }
 
     const chips = $('#vsAppChips');
     if (chips) {
-      chips.innerHTML = apps.filter(a=>(a.pkg+' '+a.label).toLowerCase().includes($('#vsSearch').value.toLowerCase().trim())).slice(0, 24).map(a =>
+      updateMarkup(chips, apps.filter(a=>(a.pkg+' '+a.label).toLowerCase().includes($('#vsSearch').value.toLowerCase().trim())).slice(0, 24).map(a =>
         `<button type="button" class="vs-app-chip" data-launch-pkg="${esc(a.pkg)}"${running ? '' : ' disabled'}>${esc(a.label || a.pkg)}</button>`
-      ).join('');
+      ).join(''));
     }
 
     const allow = $('#vsAllowlist');
     if (allow && document.activeElement !== allow) allow.value = (st.allowlist || []).join(', ');
     const audit = $('#vsAudit');
     const logs = Array.isArray(st.auditLog) ? st.auditLog : [];
-    audit.innerHTML = logs.length ? logs.slice(0, 20).map(l => `<div>${esc(formatAuditEntry(l))}</div>`).join('') : '<div>暂无操作记录</div>';
+    updateMarkup(audit, logs.length ? logs.slice(0, 20).map(l => `<div>${esc(formatAuditEntry(l))}</div>`).join('') : '<div>暂无操作记录</div>');
   }
 
   /** Map pointer coordinates against the actual object-fit:contain rendered frame rect. */
@@ -629,17 +659,18 @@ const VScreen = (() => {
     const stage = $('#vsStage');
     stage.onpointerdown = e => {
       if (e.target.closest('[data-vs-quick-enable]')) return;
-      if (st.state !== 'RUNNING') return;
+      if (st.state !== 'RUNNING' || !frameDataUrl || !e.isPrimary || e.button!==0) return;
       try { stage.setPointerCapture?.(e.pointerId); } catch (_) {}
       dragStart = { id: e.pointerId, cx: e.clientX, cy: e.clientY, pt: stageCoords(stage, e.clientX, e.clientY) };
     };
-    stage.onpointercancel = () => { dragStart = null; };
+    stage.onpointercancel = stage.onlostpointercapture = e => {
+      if (dragStart?.id === e.pointerId) dragStart = null;
+    };
     stage.onpointerup = e => {
-      if (st.state !== 'RUNNING' || !dragStart) return;
+      if (st.state !== 'RUNNING' || !frameDataUrl || dragStart?.id !== e.pointerId) return;
       const startPt = dragStart;
       dragStart = null;
       try { if (stage.hasPointerCapture?.(startPt.id)) stage.releasePointerCapture(startPt.id); } catch (_) {}
-      lastPointerAction = Date.now();
       const dx = e.clientX - startPt.cx, dy = e.clientY - startPt.cy;
       showRipple(stage, e.clientX, e.clientY);
       if (Math.hypot(dx, dy) >= 18) {
@@ -652,13 +683,23 @@ const VScreen = (() => {
     stage.onclick = e => {
       if (e.target.closest('[data-vs-quick-enable]')) {
         setEnabled(true);
-        toast('已授权虚拟屏，点下方「启动」即可运行');
+        if (st.enabled) $('#vsStart').focus({preventScroll:true});
         return;
       }
-      if (st.state !== 'RUNNING' || Date.now() - lastPointerAction < 350) return;
-      const [x, y] = stageCoords(stage, e.clientX, e.clientY);
-      showRipple(stage, e.clientX, e.clientY);
+      // Pointer taps already went through pointerup. A delayed compatibility
+      // click must never reapply a cancelled gesture to a replacement frame.
+      if ((window.PointerEvent && e.detail) || st.state !== 'RUNNING' || !frameDataUrl) return;
+      const rect = stage.getBoundingClientRect();
+      const cx = e.detail ? e.clientX : rect.left + rect.width / 2;
+      const cy = e.detail ? e.clientY : rect.top + rect.height / 2;
+      const [x, y] = stageCoords(stage, cx, cy);
+      showRipple(stage, cx, cy);
       doAction('tap', x, y);
+    };
+    stage.onkeydown = e => {
+      if (e.target !== stage || e.repeat || !['Enter',' '].includes(e.key)) return;
+      e.preventDefault();
+      stage.click();
     };
     $('#btnVscreen').onclick = open;
     const hv = $('#hiveVscreen');

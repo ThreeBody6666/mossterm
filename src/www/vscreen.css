@@ -209,3 +209,63 @@
 .vs-app-chip { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 
 .vs-frame-tag { padding:10px 13px; border-radius:14px; background:var(--wash); color:var(--green); font-size:13px; margin-bottom:6px }
+
+/* Keep the launch controls next to the preview. The empty state reserves
+   space for setup, the live surface uses the available width and height. */
+#vscreenPanel { padding-bottom:8px }
+.vs-body > * { flex:none }
+.vs-head { border:0; padding:0 }
+.vs-head .icon { width:44px; height:44px }
+.vs-head h2 { font-size:19px }
+.vs-estop,.vs-orient { min-height:38px; border-radius:15px }
+.vs-telemetry { padding:0 5px 3px; background:none; border:0 }
+.vs-hero { background:var(--muted); border:none; padding:10px; border-radius:26px; overflow:hidden }
+.vs-glyph { position:relative; margin:0 auto 6px; width:56px; height:48px; color:#aef6d0 }
+.vs-glyph svg:first-child { width:38px; height:44px; stroke-width:1.45; transform:rotate(-10deg) }
+.vs-glyph svg+svg { position:absolute; width:21px; height:21px; top:1px; right:0; color:#ffcd71 }
+.vs-stage-empty { padding:12px; font-size:13px; line-height:1.55; color:#add2c0; overflow-wrap:anywhere }
+.vs-stage-empty b { color:#f1fff7; font-size:17px; margin-bottom:3px }
+.vs-empty-cta { margin:14px auto 0; display:block; padding:0 22px; min-height:44px; color:#063e31; background:#b1f2d1; font-size:14px }
+#vscreenPanel:not([data-display=live]) .vs-device {
+  width:100%; max-height:none; aspect-ratio:auto; padding:0; border:none; border-radius:22px;
+  box-shadow:none; background:none;
+}
+#vscreenPanel:not([data-display=live]) .vs-notch { display:none }
+#vscreenPanel:not([data-display=live]) .vs-stage {
+  min-height:166px; padding:8px; touch-action:pan-y pinch-zoom; cursor:auto; border-radius:22px;
+  background:radial-gradient(ellipse at 50% 0%,#17594580,transparent 78%),
+    radial-gradient(#a3ffd712 1px,transparent 1px) 50% 0/14px 14px,#0b2822;
+}
+#vscreenPanel[data-display=live] .vs-device { width:min(100%,26vh); max-height:46vh; transition:none }
+#vscreenPanel[data-display=live] .vs-device[data-orient=landscape] { width:min(100%,70vh); max-height:40vh }
+#vscreenPanel[data-display=live] .vs-stage img { position:absolute; inset:0; pointer-events:none }
+#vscreenPanel[data-display=live] .vs-stage-empty { max-height:100%; overflow:auto; font-size:12px }
+#vscreenPanel[data-display=live] .vs-stage-empty b { font-size:14px }
+.vs-controls { padding:0; gap:7px }
+.vs-controls button { display:flex; align-items:center; justify-content:center; min-height:44px; gap:5px; border-radius:15px; font-size:13px }
+.vs-controls svg { width:16px; height:16px }
+#vsBack svg { transform:rotate(180deg) }
+#vsToHive { color:var(--green);background:var(--wash) }
+#vscreenPanel:not([data-display=live]) .vs-controls { grid-template-columns:1fr 1fr }
+#vscreenPanel:not([data-display=live]) .vs-controls button:not(#vsStart,#vsToHive),
+#vscreenPanel[data-display=live] #vsStart { display:none }
+#vscreenPanel:not([data-display=live]) #vsToHive { grid-column:auto; background:var(--surface) }
+#vscreenPanel[data-display=idle] .vs-controls { display:none }
+#vscreenPanel[data-display=live] #vsAutoRefresh { grid-column:span 2 }
+#vscreenPanel[data-display=live] #vsStop { color:var(--bad) }
+.vs-card { border-radius:22px; padding:14px; gap:12px }
+.vs-tiers button,.vs-toggle,.vs-inline button,.vs-adb-actions button,.vs-app-chip { min-height:40px; border-radius:13px }
+.vs-inline input,.vs-adb-box input { min-height:42px; font-size:14px }
+@media(prefers-reduced-motion:no-preference) {
+  #vscreenPanel[data-display=starting] .vs-glyph svg+svg {animation:pulse-dot 1s ease-in-out infinite}
+  #vscreenPanel[data-display=live] .vs-stage img {animation:backdrop-in 160ms ease-out}
+  #vscreenPanel:not([data-display=live]) .vs-device[data-orient=landscape] .vs-glyph svg:first-child {transform:rotate(80deg)}
+  .vs-glyph svg:first-child {transition:transform 260ms var(--ease-spring)}
+}
+@media(max-height:500px) {
+  #vscreenPanel[data-display=live] .vs-device { min-height:184px; width:116px }
+  #vscreenPanel[data-display=live] .vs-device[data-orient=landscape] { min-height:130px }
+  .vs-glyph { display:none }
+  #vscreenPanel:not([data-display=live]) .vs-stage { min-height:110px }
+}
+#vscreenPanel[data-display=idle] :is(.vs-access,#vsEstop) { display:none }

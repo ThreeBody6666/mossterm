@@ -87,6 +87,7 @@ const Picker = (() => {
     // Use the composer edge, even when a hardware keyboard or large draft changes its height.
     picker.style.setProperty('--anchor-x', (anchor.left + anchor.width / 2) + 'px');
     picker.style.setProperty('--anchor-bottom', (innerHeight - composer.top + 9) + 'px');
+    picker.style.setProperty('--pivot', (anchor.left + anchor.width/2 - picker.offsetLeft) + 'px');
   }
   function setModelView(view) {
     const picker = $('#modelPicker');
@@ -106,6 +107,7 @@ const Picker = (() => {
   function browseModels() {
     setModelView('browse');
     drawModels(true);
+    revealView($('#modelList'));
     $('#pickerBack').focus({preventScroll:true});
   }
   function back() {
@@ -125,6 +127,7 @@ const Picker = (() => {
     if (modelView !== 'browse' || !supportsEffort()) return false;
     setModelView('quick');
     drawModels(true);
+    revealView($('#reasonBar'),true);
     $('#effortModel').focus({preventScroll:true});
     return true;
   }
@@ -159,6 +162,7 @@ const Picker = (() => {
   function showLevel(level, gesture) {
     const bar = $('#reasonBar'), track = $('#effortTrack'), burst = $('#effortBurst');
     if (bar.dataset.level === level) return;
+    if (gesture && effortDrag) touchFeedback(true);
     bar.dataset.level = level;
     track.toggleAttribute('data-lit',level === 'ultra' || level === 'persistent');
     burst.replaceChildren();
@@ -263,6 +267,7 @@ const Picker = (() => {
         d.timer = setTimeout(() => {
           if (d !== effortDrag || panel !== 'modelPicker' || !canSet() || document.hidden) return;
           d.locked = true;
+          touchFeedback();
           delete track.dataset.holding;
           delete track.dataset.dragging;
           preview(last,true);

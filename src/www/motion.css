@@ -1,0 +1,185 @@
+/* Touch feedback uses pointerdown, including taps shorter than a frame. */
+summary { user-select:none; touch-action:manipulation; transition:transform var(--return-time) var(--ease-spring), background-color 150ms ease }
+:is(button,summary,[role=button]:not(#vsStage))[data-press]:not(:disabled) {
+  transition-duration:var(--press-time); transition-timing-function:var(--ease-out);
+  transform:scale(.97);
+}
+:is(.icon,.send,.action,.macts button,.tile-grid button)[data-press]:not(:disabled) { transform:scale(.92) }
+:is(.row,.sg,.task-link,.model-option,.hive-preset,.tool-h,summary,.file-entry)[data-press]:not(:disabled) { transform:scale(.975) }
+:is(.icon:not(.send),.sg,.row,.task-link,.task-heading,.tile-grid button,.workspace,.brand,.macts button,.model,summary,.file-entry,.tool-h,.hive-preset)[data-press]:not(:disabled) {
+  color:var(--green); background-color:var(--wash);
+}
+@media(prefers-reduced-motion:no-preference) {
+  #btnAdd svg,.brand>svg,.model>svg { transition:transform 240ms var(--ease-spring) }
+  body[data-panel=actions] #btnAdd svg { transform:rotate(45deg) }
+  body[data-panel=enginePicker] .brand>svg,body[data-panel=modelPicker] .model>svg { transform:rotate(180deg) }
+  #btnAdd[data-press] svg { transform:rotate(90deg) }
+  .sg>svg:last-child,.row>svg:last-child { transition:transform 180ms var(--ease-out) }
+  .sg[data-press]>svg:last-child { transform:translate(2px,-2px) }
+  .row[data-press]>svg:last-child { transform:translateX(2px) }
+  #app { transform-origin:center 45%; transition:transform var(--panel-out) var(--ease-exit) }
+  body[data-panel=actions]:has(#actions[data-add]) #app { transform:scale(.96);transition:transform var(--panel-in) var(--ease-enter) }
+  .tile-grid button .tile-icon { transition:transform 220ms var(--ease-spring) }
+  .tile-grid button[data-press] .tile-icon { transform:translateY(-4px) rotate(-10deg) }
+}
+#composer:focus-within {
+  border-color:color-mix(in srgb,var(--green) 42%,var(--line));
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--wash) 50%, transparent),0 4px 16px var(--shadow);
+}
+#btnModel:is([data-press],:focus-visible),body[data-panel=modelPicker] #btnModel,
+body[data-panel=enginePicker] #btnEngine { background:var(--wash); color:var(--green) }
+#btnSend[data-mode=up]:enabled { background-color:var(--accent);color:var(--on-accent) }
+#btnAdd { color:var(--accent) }
+.sheet .heading button.icon,.pick-head button.icon:not(#pickerBack) { background:var(--muted); color:var(--body); border:4px solid transparent; background-clip:padding-box }
+.sheet .heading button.icon svg,.pick-head button.icon svg { width:18px;height:18px;stroke-width:2 }
+#actionBody .tile-grid button { background:var(--surface); border:1px solid var(--line); border-radius:19px; gap:5px;min-height:82px }
+#actionBody .tile-grid button[data-press] { background:var(--wash) }
+#actionBody .tile-grid .tile-icon { color:var(--green); background:var(--wash); border-radius:50%; width:36px; height:36px }
+#actionBody .tile-grid svg { width:20px;height:20px;stroke-width:1.7 }
+#actionBody .choice+.choice { border:none;border-radius:14px }
+#actionBody .choice { padding-inline:9px; min-height:58px; gap:14px }
+#actionBody .choice>svg:first-child { width:21px; height:21px }
+#actionBody .choice small { margin-top:2px }
+#actionBody .choice>svg:last-child { color:var(--faint) }
+#actionBody .tile-grid { gap:9px; margin-block:4px 12px }
+@media(max-height:560px) {
+  #actionBody .tile-grid button{min-height:64px;gap:1px}
+  #actionBody .choice{min-height:48px}
+}
+@media(prefers-reduced-motion:reduce) {
+  button:not(#jump,#effortInfinity):is(:active,[data-press]),summary[data-press] { transform:none!important }
+}
+
+/* Grow the tool sheet around the originating control without stretching its text.
+   A drag always leaves through the bottom, even when initiated during reveal. */
+#app[data-held] { transition:none!important }
+.sheet-grip::before { background:color-mix(in srgb,var(--ink) 16%,transparent) }
+@media(max-width:759px) {
+  .sheet:not(.quick-effort) { border-radius:30px 30px 0 0 }
+  #actions[data-add] {
+    width:min(552px,var(--safe-width) - 16px); inset:auto var(--edge-right) calc(8px + var(--edge-bottom)) var(--edge-left);
+    max-height:calc(var(--safe-height) - 16px); border-width:0; border-radius:30px;
+    box-shadow:0 12px 36px var(--shadow);
+  }
+}
+@media(prefers-reduced-motion:no-preference) {
+  #actions[data-add]:not([data-pulled],[data-dragging]) {
+    transform-origin:var(--from-x) var(--from-y);
+    clip-path:inset(0 round 30px);
+    transition:clip-path var(--panel-in) var(--ease-enter),transform var(--panel-in) var(--ease-spring),opacity 150ms var(--ease-out);
+  }
+  #actions[data-add][data-parked]:not([data-pulled],[data-dragging]) {
+    clip-path:inset(calc(var(--from-y) - 21px) calc(100% - var(--from-x) - 21px)
+      calc(100% - var(--from-y) - 21px) calc(var(--from-x) - 21px) round 21px);
+    transform:scale(.94); opacity:0;
+    transition:clip-path var(--panel-out) ease-in-out,transform var(--panel-out) ease-in-out,opacity 100ms 100ms ease;
+  }
+  #actions[data-add] > :is(.heading,#actionBody) {
+    transition:opacity 180ms 60ms var(--ease-out), transform 280ms 40ms var(--ease-spring);
+  }
+  #actions[data-add][data-parked]:not([data-pulled]) > :is(.heading,#actionBody) {
+    opacity:0; transform:translateY(14px); transition:opacity 130ms ease,transform 150ms ease;
+  }
+  #actions[data-pulled][data-parked] { transform:translateY(calc(100% + var(--edge-bottom) + 28px)) }
+  .panel[data-arrive][data-parked]:not(.quick-effort) { opacity:0; transform:translate3d(24px,0,0) scale(.985) }
+  .panel[data-arrive=back][data-parked]:not(.quick-effort) { transform:translate3d(-18px,0,0) scale(.985) }
+}
+
+/* Studio and workspace */
+.direct-chat :is(.studio-title,#studioLinks),.studio-title:has(~ #recentTasks:not([hidden])) { display:none }
+body:not(.direct-chat) #hero { max-width:520px; display:flex; flex-direction:column; min-height:100%; justify-content:safe center; padding-bottom:clamp(14px,6vh,66px) }
+#hero .studio-art { margin:0 auto 14px; height:clamp(108px,20vh,178px) }
+.studio-title { font-size:clamp(22px,5.8vw,28px); margin:0 0 clamp(8px,2.5vh,25px); letter-spacing:-.045em; font-weight:660 }
+#suggests .task-heading { padding-inline:3px; font-size:13px; font-weight:520; color:var(--hint); min-height:44px }
+#suggestList { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px }
+#suggestList .sg {
+  flex-direction:column; align-items:flex-start; justify-content:space-between;
+  padding:13px 12px 11px; gap:14px; min-height:86px; font-size:13.5px; font-weight:560;
+  background:var(--surface); border-radius:19px; border:1px solid var(--line);
+  box-shadow:0 2px 4px #19312804; position:relative;
+}
+#suggestList .sg>svg:first-child { width:22px; height:22px; color:var(--green); stroke-width:1.85 }
+#suggestList .sg>svg:last-child { position:absolute; right:10px; top:13px; width:14px; height:14px }
+#studioLinks { order:1; display:flex; align-items:center; justify-content:center; gap:10px; margin-top:18px }
+#studioLinks button { display:flex; align-items:center; justify-content:center; gap:7px; min-height:44px; border-radius:24px; font-weight:520; color:var(--green); padding:0 15px; background:color-mix(in srgb,var(--wash) 63%,var(--paper)); font-size:13.5px }
+#studioLinks svg { width:18px; height:18px }
+#suggestList .sg[data-press],#studioLinks button[data-press] { background:var(--wash); border-color:color-mix(in srgb,var(--green) 30%,var(--line)) }
+#hero:has(#recentTasks:not([hidden])) { justify-content:flex-start; padding-bottom:12px }
+#hero:has(#recentTasks:not([hidden])) .studio-art { height:clamp(84px,15vh,128px);margin-bottom:4px }
+#hero .task-link { font-size:15px; min-height:46px }
+#hero .task-heading { color:var(--hint); font-size:13px }
+#homeTools #launchRow { display:flex; gap:2px; padding:0 2px 6px; align-items:center }
+#homeTools .workspace { font-size:13px; gap:6px; padding-inline:7px }
+#homeTools #btnState { flex:none; max-width:30% }
+#homeTools #btnState .swap { display:none }
+#homeTools #btnWorkspace { flex:1; order:1 }
+#homeTools #btnWorkspace::before { content:''; width:1px; height:14px; background:var(--line); margin-right:5px; flex:none }
+#homeTools #btnQuotaPill { order:2; margin:0; max-width:27%; overflow:hidden }
+#homeTools :is(#btnTools,#btnTerm) { order:3 }
+#homeTools #btnState .host-icon { color:var(--green) }
+#btnAdd { border:4px solid transparent; background:var(--wash); background-clip:padding-box }
+#btnAdd svg { width:20px; height:20px; stroke-width:2 }
+#btnAdd[data-press] { background-color:var(--accent); color:var(--on-accent) }
+#composer { border-radius:28px; padding-block:14px 7px; box-shadow:0 6px 24px var(--shadow),0 1px 4px #16352408 }
+#composer .controls { padding-top:6px }
+@media(max-width:385px) {
+  #homeTools #hostName {display:none}
+  #homeTools #btnState {width:36px;justify-content:center}
+  #homeTools #btnWorkspace {padding-left:0}
+  #homeTools #btnWorkspace::before {margin-right:2px}
+}
+@media(max-width:345px) {
+  #suggestList .sg { padding-inline:9px; font-size:13px }
+  #suggestList {gap:6px}
+}
+@media(max-height:670px) {
+  #hero .studio-art {height:110px;margin-bottom:5px}
+  #hero .studio-title {margin-bottom:0;font-size:21px}
+  #studioLinks {margin-top:10px}
+  #suggestList .sg {min-height:72px;gap:9px;padding-block:10px}
+  #composer {padding-block:9px 5px}
+  #composer .controls {padding-top:2px}
+}
+@media(max-height:560px) {
+  #hero .studio-title {display:none}
+  #homeTools #launchRow {padding-bottom:2px}
+  #composer {padding-block:6px 4px}
+}
+@media(max-height:390px) {
+  #studioLinks { margin-top:6px }
+  #suggestList .sg { flex-direction:row; align-items:center; justify-content:center; min-height:44px; gap:6px; padding:4px; font-size:12px }
+  #suggestList .sg>svg:first-child { width:16px; height:16px }
+  #suggestList .sg>svg:last-child { display:none }
+}
+/* Quiet reading surfaces with a single entrance per new message. */
+#feed .msg.user .mbody { background:color-mix(in srgb,var(--wash) 68%,var(--muted)); border-radius:22px 22px 7px 22px; padding:11px 16px }
+#feed .macts { color:var(--faint); gap:1px }
+#feed .macts button[aria-pressed=true] { color:var(--green) }
+#feed .agent-turn-head .mark { width:25px;height:25px; border-radius:9px }
+#feed .step-group > summary { padding-inline:2px; min-height:46px }
+@media(prefers-reduced-motion:no-preference) {
+  .moss-thought[data-live=true] .moss-thought-glyph svg { animation:thought-pulse 1.8s ease-in-out infinite }
+  @keyframes thought-pulse { 50% { transform:rotate(18deg) scale(.81) } }
+  .msg.user.msg-enter { animation:message-send 280ms var(--ease-spring) both }
+  @keyframes message-send { from { opacity:0; transform:translate3d(0,22px,0) scale(.94) } }
+  .msg.assistant .macts { animation:fade-down 180ms var(--ease-out) }
+  .macts [aria-pressed=true] svg { animation:icon-pop 240ms var(--ease-spring) }
+  :is(.art-view,.notice:not([hidden]),.chip,#nextActions:not([hidden])) { animation:fade-down 180ms var(--ease-out) }
+}
+
+/* A single sliding selection behind three equal hit targets. */
+@supports selector(:has(*)) {
+  :is(#vsTabs,#hiveChairBar) {
+    position:relative; isolation:isolate; display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+    padding:4px; gap:0; border:0; border-radius:17px;
+  }
+  :is(#vsTabs,#hiveChairBar)::before {
+    content:''; position:absolute; inset:4px auto 4px 4px; z-index:-1;
+    width:calc((100% - 8px)/3); border-radius:13px; background:var(--surface); box-shadow:0 1px 5px var(--shadow);
+    transition:transform 280ms var(--ease-spring);
+  }
+  :is(#vsTabs,#hiveChairBar):has(button:nth-child(2):is([aria-selected=true],[aria-pressed=true]))::before { transform:translateX(100%) }
+  :is(#vsTabs,#hiveChairBar):has(button:nth-child(3):is([aria-selected=true],[aria-pressed=true]))::before { transform:translateX(200%) }
+  :is(#vsTabs,#hiveChairBar) button { min-height:40px; white-space:nowrap; padding:0 2px; background:none; box-shadow:none }
+  :is(#vsTabs,#hiveChairBar) button:is([aria-selected=true],[aria-pressed=true]) { background:none; box-shadow:none }
+}

@@ -1,7 +1,7 @@
 /* Compact native-feeling sheets with a single scrolling model list. */
 html{background:var(--paper)}
 .picker{--in:clamp(13px,4.5vw,24px);padding:10px var(--in) 12px;box-shadow:0 -2px 12px var(--shadow);border-top:1px solid var(--line);border-radius:26px 26px 0 0}
-.picker::before{margin-bottom:4px}
+.picker .sheet-grip{height:18px;margin-top:-10px;padding-top:10px}
 .pick-head{display:flex;align-items:center;gap:2px;flex:none;margin:0 -6px 10px 4px}
 .pick-head h2{font-size:19px;font-weight:665;letter-spacing:-.5px;margin-right:auto;white-space:nowrap}
 .pick-head .icon{color:var(--body)}
@@ -47,11 +47,11 @@ html{background:var(--paper)}
   max-height:calc(var(--safe-height) - 16px); overflow:auto;
   padding:12px 17px 14px; border:1px solid var(--line); border-radius:24px;
   background:var(--surface); box-shadow:0 10px 28px #00000012,0 2px 6px #00000008;
-  transform-origin:50% 100%;
+  transform-origin:var(--pivot,50%) 100%;
   transition:transform 180ms var(--ease-out),opacity 150ms ease-out;
 }
 #modelPicker.quick-effort[data-parked] { opacity:0; transform:translateY(5px) scale(.96) }
-#modelPicker.quick-effort::before,
+#modelPicker.quick-effort .sheet-grip,
 .quick-effort > .pick-head,.quick-effort #modelSearch,.quick-effort #modelList,
 .quick-effort .reason-heading,.codex-effort #reasonList { display:none }
 body:has(#modelPicker.quick-effort:not([hidden])) #scrim { background:transparent }
@@ -239,7 +239,7 @@ body:has(#modelPicker.quick-effort:not([hidden])) #scrim { background:transparen
 @media(min-width:760px){.picker{max-width:500px;border-radius:24px;padding:20px 23px}.picker .pick-head{margin-bottom:14px}}
 @media(max-width:345px){.pick-head h2{font-size:17px}.picker .icon{width:40px}.engine-link{font-size:12px;gap:3px;padding-inline:2px}#modelSearch{padding-inline:10px}.model-option{padding-inline:12px}}
 @media(max-height:620px){#modelPicker{height:90vh}.picker{padding-block:7px 8px}.pick-head,.picker .pick-head{margin-bottom:5px}#modelSearch{margin-bottom:5px}#reasonBar{padding-top:7px}.reason-heading{margin-bottom:5px}}
-@media(max-height:475px){#modelPicker,#modelPicker:not(.quick-effort):has(#modelSearch[hidden]){height:96vh;max-height:min(96vh,var(--sheet-limit))}.picker::before{display:none}.picker .pick-head{margin-block:0 4px}.pick-head h2{font-size:17px}.pick-head .icon,.engine-link{height:38px;min-height:38px}#modelSearch,#modelQuery{min-height:37px}.model-option{min-height:44px;padding-block:8px}#reasonBar{display:flex;gap:6px;align-items:center}.reason-heading{margin:0 4px;white-space:nowrap;font-size:12px}.reason-heading svg{display:none}#reasonList{flex:1}#reasonList button{min-height:35px;font-size:13px;padding-inline:10px}}
+@media(max-height:475px){#modelPicker,#modelPicker:not(.quick-effort):has(#modelSearch[hidden]){height:96vh;max-height:min(96vh,var(--sheet-limit))}.picker .sheet-grip{display:none}.picker .pick-head{margin-block:0 4px}.pick-head h2{font-size:17px}.pick-head .icon,.engine-link{height:38px;min-height:38px}#modelSearch,#modelQuery{min-height:37px}.model-option{min-height:44px;padding-block:8px}#reasonBar{display:flex;gap:6px;align-items:center}.reason-heading{margin:0 4px;white-space:nowrap;font-size:12px}.reason-heading svg{display:none}#reasonList{flex:1}#reasonList button{min-height:35px;font-size:13px;padding-inline:10px}}
 @media(max-height:475px){#modelPicker.short-list{max-height:min(96vh,var(--sheet-limit))}#modelPicker.short-list #modelList{min-height:54px}}
 @media(max-height:475px) {
   #reasonBar.codex-effort { display:flex; gap:12px }

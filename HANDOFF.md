@@ -11,13 +11,20 @@
 
 ## 当前开发包
 
+- `0.10.7`（版本代码 `129`）为本地预览版，包名 `com.codexmobile.terminalapp.preview`。完整包用于首次安装，Lite 仅供已经初始化运行环境的预览版升级。GitHub 正式版保持 v0.10.0。
+- [动效样式](src/www/motion.css) 同时注册在 APK 与离线演示。加号面板从实际按钮位置展开，下拉时背景、遮罩和面板随手指移动。[手势处理](src/www/app.js) 覆盖反向操作、取消和系统返回。Android 触感遵守系统设置，可在「外观与输入」单独关闭。
+- 首页保留电脑插画，蜂巢和虚拟屏可直接进入。[过程卡](src/www/workbench.js) 在回复完成时默认折叠，支持高度插值的 WebView 会播放收起动画。旧版 WebView、减少动态效果模式和上翻阅读时直接收起。
+- [蜂巢](src/www/hive.js) 按消息、席位、权限请求和任务 ID 复用节点，避免历史消息重复入场，保留焦点、草稿与滚动位置。[虚拟屏](src/www/vscreen.js) 刷新时保留原图像节点，画面失效会取消未完成的手势。
+- 离线验收可点击「检查改动」再发送，观察思考、两次读取、收起及点按回看。示例只使用内嵌文件。真机仍需验证不同刷新率下的拖拽、系统触感和 Shizuku 实际副屏输入。
+- 本地通过动效 61 项、窗口边距 238 项、蜂巢 30 项、虚拟屏 14 项和原生 JVM 测试。完整与 Lite 包均通过 APK 内容、对齐及签名校验，沿用原预览签名。手机「下载/DSH-Go」内副本已核对 SHA-256。尚未安装 0.10.7，未发送付费请求。
+
+## 先前开发包
+
 - `0.10.6`（版本代码 `128`）为本地预览版，完整包与 Lite 包沿用原预览签名。未发 GitHub Release。
 - [图像创作](src/www/art.js) 通过 [ImageTask](src/ImageTask.java) 请求已解锁的 HTTPS 渠道。支持 `images/generations`、`images/edits` 和单张 PNG/JPEG/WebP 参考图，需要服务返回 `data[0].b64_json`。原图保存在 `/root/generated_images`，单张上限 12 MiB。登录 Codex 不等于解锁 API 渠道。停止只能断开本地连接。
 - 参考 DSH Go 的 privileged-paths 设计。打包时合并 [Shizuku API 13.1.5](vendor/shizuku/README.md)、Provider、V3 元数据和权限。[DisplayService](src/shizuku/DisplayService.java) 以非守护 UserService 形式复用虚拟屏核心。副屏使用明确的 display ID 输入。自动检测不会主动申请 root。仅安装 Shizuku 不算就绪。
 - [蜂巢](src/www/hive.js) 由 Codex 默认带队，支持在连接就绪前排队、分席位处理权限、超时重连、停止与重试。副屏预览仅在用户发送时将 JPEG 附给 Codex，截图任务跳过自动互审。建议使用千分比坐标，用户在副屏确认后执行单步点按或滑动。
 - 已跑原生套件、前端虚拟屏、蜂巢、插件、工作台和会话测试。离线模拟验证生图、修图、错误回执，以及副屏截图到蜂巢和确认坐标操作。下次真机验收重点为 Shizuku v13+ 授权与独立副屏、双账号会话接力、实际 Images API 返回与保存。未在手机上安装该包，未向付费渠道发送请求。
-
-## 先前开发包
 
 - `0.10.5`（版本代码 `127`）采用选定的 A2 松绿卡片和四角星芒。执行中的步骤依照 `data-live` 属性高亮，整轮结束后撤掉标题旁的波形。[app.css](src/www/app.css) 用相邻元素选择器合并连续步骤，进度文字保持原有顺序并分隔卡片。旧版 WebView 不支持 `:has()` 时各步骤单独成框。整轮折叠仍由 [workbench.js](src/www/workbench.js) 处理。
 - 在 [index.html](src/www/index.html) 中加入 `i-thought` 和 `i-globe`。思考流、思考工具及网页读取各使用对应图标，引擎切换入口用 `i-switch`。`i-orbit` 仅用于标识 Antigravity。

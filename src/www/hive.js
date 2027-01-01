@@ -232,7 +232,7 @@ const Hive = (() => {
     showPanel('hivePanel');
     if (preset) applyPreset(preset);
     renderAll();
-    $('#hiveInp')?.focus({ preventScroll: true });
+    if (preset) $('#hiveInp')?.focus({ preventScroll: true });
   }
 
   function resetRoom() {
@@ -273,17 +273,17 @@ const Hive = (() => {
         { id: 't3', title: '修复审查意见并复测', owner: 'Codex', status: 'todo' },
       ];
       syncBoard();
-      pushSystem('已启用「写手 + 只读审稿闭环」：Codex 带队实现改动，Antigravity 自动审查 diff（最多 ' + room.maxHops + ' 跳 / ' + room.maxRounds + ' 轮）。');
+      pushSystem('已启用开发与审查。Codex 实现改动，反重力审查代码差异（最多 ' + room.maxHops + ' 跳 / ' + room.maxRounds + ' 轮）。');
     } else if (kind === 'pk') {
       pkMode = true;
       autoReview = false;
       setChair('user');
-      pushSystem('已启用「双人背靠背 PK」：下条消息将同时发给 Codex 和 Antigravity 独立作答，支持一键采纳。');
+      pushSystem('已启用双答。下一条消息会同时发给 Codex 和反重力，收到回复后可选择方案。');
     } else if (kind === 'free') {
       pkMode = false;
       autoReview = false;
       setChair('user');
-      pushSystem('已切换为「我当老板」模式：用 @Codex、@Antigravity 或 @全员 自由分工。');
+      pushSystem('已切换为自由讨论。用 @Codex、@Antigravity 或 @全员 分工。');
     }
     renderAll();
   }
@@ -1093,35 +1093,136 @@ const Hive = (() => {
     return '未连接';
   }
 
+  function htmlEl(html) {
+    const t = document.createElement('template');
+    t.innerHTML = html.trim();
+    return t.content.firstElementChild;
+  }
+
+  function setText(el, value) {
+    if (el && el.textContent !== value) el.textContent = value;
+  }
+
+  function setAttr(el, name, value) {
+    if (!el) return;
+    if (value === null) { if (el.hasAttribute(name)) el.removeAttribute(name); }
+    else if (el.getAttribute(name) !== String(value)) el.setAttribute(name, String(value));
+  }
+
+  function markEnter(node) {
+    node.classList.add('hive-enter');
+    const clear = () => node.classList.remove('hive-enter');
+    node.addEventListener('animationend', clear, { once: true });
+    setTimeout(clear, 260);
+  }
+
   function renderBar() {
     if (!room) return;
     for (const b of $$('#hiveChairBar button')) {
-      b.setAttribute('aria-pressed', String(b.dataset.chair === room.chair));
+      const pressed = String(b.dataset.chair === room.chair);
+      if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed);
     }
     const pause = $('#hivePause');
     if (pause) {
-      pause.setAttribute('aria-pressed', String(room.paused));
-      pause.setAttribute('aria-label', room.paused ? '恢复蜂巢协作' : '暂停蜂巢协作');
+      const pressed = String(room.paused);
+      if (pause.getAttribute('aria-pressed') !== pressed) pause.setAttribute('aria-pressed', pressed);
+      const label = room.paused ? '恢复蜂巢协作' : '暂停蜂巢协作';
+      if (pause.getAttribute('aria-label') !== label) pause.setAttribute('aria-label', label);
     }
-    const statusText = room.seats.map(s => `${s.label} ${stateLabel(s)}`).join(' · ');
     const doneCount = room.board.filter(t => t.status === 'done').length;
     const summary = $('#hiveBoardSummary');
-    if (summary) summary.textContent = `${statusText}${room.board.length ? ` · 任务 ${doneCount}/${room.board.length}` : ''}`;
+    if (summary) setText(summary, `任务板${room.board.length ? ` · ${doneCount}/${room.board.length} 已完成` : ''}`);
     const rounds = $('#hiveRounds');
-    if (rounds) rounds.textContent = `轮次 ${room.roundsUsed}/${room.maxRounds}`;
+    if (rounds) setText(rounds, `轮次 ${room.roundsUsed}/${room.maxRounds}`);
     const seatsEl = $('#hiveSeats');
-    if (seatsEl) seatsEl.innerHTML = room.seats.map(s => {
-      const failed = s.state === 'error' || s.state === 'closed';
-      const extra = (s.worktree ? ' · WT' : '') +
-        (s.state === 'starting' ? ' · 连接中' : failed ? ' · 失败' : '') +
-        (s.jobs.length ? ` · 队列 ${s.jobs.length}` : '');
-      const title = failed ? ((s.error || '连接失败') + '，点击重连') : (s.error || '');
-      return `<button class="hive-seat" data-mention="@${esc(s.label)} " ${failed ? `data-reconnect="${esc(s.seatId)}"` : ''} data-state="${esc(s.state)}" title="${esc(title)}"><i class="dot"></i><b>${esc(s.label)}</b><small>${s.role === 'reviewer' ? '审稿' : '开发'}${esc(extra)}</small></button>`;
-    }).join('') +
-      `<button class="hive-seat mode-chip" id="hivePkToggle" aria-pressed="${pkMode}">双人 PK</button>` +
-      `<button class="hive-seat mode-chip" id="hiveAutoReview" aria-pressed="${autoReview}">自动互审</button>`;
+    if (seatsEl) renderSeats(seatsEl);
     const badge = $('#hiveModeBadge');
-    if (badge) badge.textContent = pkMode ? 'PK 对比' : autoReview ? '互审闭环' : '自由群聊';
+    if (badge) setText(badge, room.paused ? '已暂停' : pkMode ? '独立作答' : autoReview ? '自动互审' : '自由群聊');
+  }
+
+  function renderSeats(host) {
+    if (host.__hiveRoom !== room) {
+      host.innerHTML = '';
+      host.__hiveRoom = room;
+    }
+    const desired = [];
+    for (const s of room.seats) desired.push({ key: 'seat:' + s.seatId, seat: s });
+    desired.push({ key: 'mode:pk' }, { key: 'mode:auto' });
+    const existing = new Map();
+    for (const el of [...host.children]) {
+      const k = el.__hiveKey;
+      if (k) existing.set(k, el);
+    }
+    const keep = new Set(desired.map(d => d.key));
+    for (const [k, el] of existing) {
+      if (!keep.has(k)) { el.remove(); existing.delete(k); }
+    }
+    let cursor = host.firstElementChild;
+    for (const d of desired) {
+      let btn = existing.get(d.key);
+      if (!btn) {
+        btn = htmlEl('<button class="hive-seat"><i class="dot"></i><b></b><small></small></button>');
+        btn.__hiveKey = d.key;
+        existing.set(d.key, btn);
+      }
+      if (d.seat) updateSeatButton(btn, d.seat);
+      else if (d.key === 'mode:pk') updateModeChip(btn, 'hivePkToggle', '双答', pkMode);
+      else updateModeChip(btn, 'hiveAutoReview', '互审', autoReview);
+      if (btn === cursor) cursor = cursor.nextElementSibling;
+      else host.insertBefore(btn, cursor);
+    }
+  }
+
+  function updateSeatButton(btn, s) {
+    const failed = s.state === 'error' || s.state === 'closed';
+    const extra = (s.worktree ? ' · WT' : '') +
+      (s.jobs.length ? ` · 队列 ${s.jobs.length}` : '');
+    const sig = [s.label, s.role, s.state, s.busy, s.worktree || '', s.jobs.length, s.error || '', failed ? '1' : '0', extra].join('\u0001');
+    if (btn.__hiveSig === sig) return;
+    btn.__hiveSig = sig;
+    setAttr(btn, 'data-mention', '@' + s.label + ' ');
+    setAttr(btn, 'data-state', s.state);
+    if (failed) setAttr(btn, 'data-reconnect', s.seatId);
+    else setAttr(btn, 'data-reconnect', null);
+    const title = failed ? ((s.error || '连接失败') + '，点击重连') : (s.error || '');
+    setAttr(btn, 'title', title);
+    setText(btn.querySelector('b'), s.label);
+    const role = s.role === 'reviewer' ? '审稿' : '开发';
+    const status = failed ? '重连' : stateLabel(s);
+    setText(btn.querySelector('small'), (s.state==='ready' && !s.busy ? role+' · ' : '') + status + extra);
+    setAttr(btn, 'aria-label', s.label+' '+role+' '+status+extra);
+  }
+
+  function updateModeChip(btn, id, label, pressed) {
+    if (btn.id !== id) btn.id = id;
+    if (!btn.classList.contains('mode-chip')) btn.classList.add('mode-chip');
+    const sig = label + '|' + pressed;
+    if (btn.__hiveSig === sig) return;
+    btn.__hiveSig = sig;
+    setText(btn, label);
+    setAttr(btn, 'aria-label', id==='hivePkToggle' ? '双人独立作答' : '自动互审');
+    setAttr(btn, 'aria-pressed', String(pressed));
+  }
+
+  function buildBoardSkeleton(body) {
+    body.innerHTML = `<div class="note" data-board-empty>暂无任务。可在下方添加共享待办，全队可见。</div>` +
+      `<div class="hive-board-add"><input id="hiveTaskInp" placeholder="添加共享任务…" maxlength="80"><button id="hiveTaskAdd">添加</button></div>` +
+      `<div class="hive-wt-row"><span>Git Worktree 平行分支防冲突</span><button id="hiveWtBtn" aria-pressed="${useWorktree}">${useWorktree ? '已隔离' : '未启用'}</button></div>`;
+    body.__hiveRoom = room;
+  }
+
+  function updateTaskRow(row, t) {
+    const labels = { todo: '待办', doing: '进行中', review: '待审', done: '完成' };
+    const label = labels[t.status] || '待办';
+    const sig = [t.id, t.status, t.title, t.owner, label].join('\u0001');
+    if (row.__hiveSig === sig) return;
+    row.__hiveSig = sig;
+    setAttr(row, 'data-status', t.status);
+    setAttr(row, 'data-task-id', t.id);
+    setText(row.querySelector('.hive-task-title'), t.title);
+    setText(row.querySelector('.hive-task-owner'), t.owner);
+    const btn = row.querySelector('button');
+    if (btn) { setAttr(btn, 'data-task', t.id); setText(btn, label); }
   }
 
   function renderBoard() {
@@ -1129,16 +1230,48 @@ const Hive = (() => {
     const body = $('#hiveBoardBody');
     const toggle = $('#hiveBoardToggle');
     if (!body || !toggle) return;
-    toggle.setAttribute('aria-expanded', String(boardOpen));
-    body.hidden = !boardOpen;
+    setAttr(toggle, 'aria-expanded', String(boardOpen));
+    if (body.hidden === boardOpen) body.hidden = !boardOpen;
     if (!boardOpen) return;
-    const labels = { todo: '待办', doing: '进行中', review: '待审', done: '完成' };
-    const rows = room.board.length
-      ? room.board.map(t => `<div class="hive-task" data-status="${esc(t.status)}"><span class="hive-task-title">${esc(t.title)}</span><span class="hive-task-owner">${esc(t.owner)}</span><button data-task="${esc(t.id)}">${labels[t.status] || '待办'}</button></div>`).join('')
-      : '<div class="note">暂无任务。可在下方添加共享待办，全队可见。</div>';
-    body.innerHTML = rows +
-      `<div class="hive-board-add"><input id="hiveTaskInp" placeholder="添加共享任务…" maxlength="80"><button id="hiveTaskAdd">添加</button></div>` +
-      `<div class="hive-wt-row"><span>Git Worktree 平行分支防冲突</span><button id="hiveWtBtn" aria-pressed="${useWorktree}">${useWorktree ? '已隔离' : '未启用'}</button></div>`;
+    if (body.__hiveRoom !== room || !body.querySelector('.hive-board-add')) buildBoardSkeleton(body);
+    const addRow = body.querySelector('.hive-board-add');
+    if (!addRow) return;
+    const rows = new Map();
+    for (const el of [...body.children]) {
+      if (el.classList.contains('hive-task')) rows.set(el.dataset.taskId, el);
+    }
+    const wanted = new Set(room.board.map(t => t.id));
+    for (const [id, el] of rows) {
+      if (!wanted.has(id)) { el.remove(); rows.delete(id); }
+    }
+    let note = body.querySelector('[data-board-empty]');
+    if (!room.board.length) {
+      if (!note) {
+        note = htmlEl('<div class="note" data-board-empty>暂无任务。可在下方添加共享待办，全队可见。</div>');
+        body.insertBefore(note, addRow);
+      } else if (note.nextElementSibling !== addRow) {
+        body.insertBefore(note, addRow);
+      }
+    } else if (note) {
+      note.remove();
+    }
+    let cursor = body.firstElementChild;
+    for (const t of room.board) {
+      let row = rows.get(t.id);
+      if (!row) {
+        row = htmlEl('<div class="hive-task"><span class="hive-task-title"></span><span class="hive-task-owner"></span><button></button></div>');
+        row.dataset.taskId = t.id;
+        rows.set(t.id, row);
+      }
+      updateTaskRow(row, t);
+      if (row === cursor) cursor = cursor.nextElementSibling;
+      else body.insertBefore(row, cursor);
+    }
+    const wtBtn = $('#hiveWtBtn');
+    if (wtBtn) {
+      setAttr(wtBtn, 'aria-pressed', String(useWorktree));
+      setText(wtBtn, useWorktree ? '已隔离' : '未启用');
+    }
   }
 
   function placeholderText(m, seat) {
@@ -1151,99 +1284,376 @@ const Hive = (() => {
     return '正在处理…';
   }
 
-  function renderMsgMeta(m, status) {
+  function metaInner(m, status) {
     const fromLabel = m.fromId === 'user' ? '你' : (seatById(m.fromId)?.label || m.fromId || '');
     const parts = [`<span class="hive-status" data-status="${esc(status)}">${esc(statusLabel(status))}</span>`];
     if (fromLabel) parts.push(`<span>来自 ${esc(fromLabel)}${m.isAutoHop ? ' · 自动交接' : ''}</span>`);
     if (m.isAutoHop && m.hop) parts.push(`<span>第 ${m.hop}/${room.maxHops} 跳</span>`);
     if (m.round) parts.push(`<span>轮 ${m.round}/${room.maxRounds}</span>`);
-    return `<div class="hive-msg-meta">${parts.join('<i>·</i>')}</div>`;
+    return parts.join('<i>·</i>');
   }
 
-  function renderMsgActions(m, status) {
-    const btns = [];
+  function actionsSig(m, status) {
+    if (status === 'queued' || status === 'running') return 'stop:' + m.id;
+    if (status === 'failed' || status === 'stopped') return 'retry:' + m.id;
+    return '';
+  }
+
+  function actionsInner(m, status) {
     if (status === 'queued' || status === 'running') {
-      btns.push(`<button class="hive-act" data-stop-msg="${esc(m.id)}">停止</button>`);
+      return `<button class="hive-act" data-stop-msg="${esc(m.id)}">停止</button>`;
     }
     if (status === 'failed' || status === 'stopped') {
-      btns.push(`<button class="hive-act primary" data-retry-msg="${esc(m.id)}">重试</button>`);
+      return `<button class="hive-act primary" data-retry-msg="${esc(m.id)}">重试</button>`;
     }
-    return btns.length ? `<div class="hive-msg-actions">${btns.join('')}</div>` : '';
+    return '';
   }
 
-  function renderPerms(seat) {
-    if (!seat || !seat.perms.length) return '';
-    return seat.perms.map(p => {
-      const opts = p.options.length
-        ? p.options.map(o => {
-          const allow = String(o.kind || '').startsWith('allow');
-          return `<button class="hive-act${allow ? ' primary' : ''}" data-perm="${esc(p.requestId)}" data-option="${esc(o.optionId)}" data-allow="${allow ? '1' : '0'}">${esc(o.name || (allow ? '允许' : '拒绝'))}</button>`;
-        }).join('')
-        : `<button class="hive-act primary" data-perm="${esc(p.requestId)}" data-allow="1">允许一次</button>` +
-          `<button class="hive-act" data-perm="${esc(p.requestId)}" data-allow="0">拒绝</button>`;
-      return `<div class="hive-perm">
-        <div class="hive-perm-title">${esc(p.title)}</div>
-        ${p.command ? `<code class="hive-perm-cmd">${esc(p.command)}</code>` : ''}
-        <div class="hive-perm-actions">${opts}</div>
-      </div>`;
-    }).join('');
+  function updateActions(node, holder, beforeEl, sig, html) {
+    if (!html) {
+      if (holder.actionsEl) { holder.actionsEl.remove(); holder.actionsEl = null; holder.actionsSig = ''; }
+      return;
+    }
+    if (holder.actionsSig === sig) return;
+    if (!holder.actionsEl) {
+      holder.actionsEl = htmlEl('<div class="hive-msg-actions"></div>');
+      node.insertBefore(holder.actionsEl, beforeEl || null);
+    }
+    holder.actionsSig = sig;
+    holder.actionsEl.innerHTML = html;
   }
 
-  function renderAssistant(m) {
+  function permOptionsHTML(p) {
+    if (p.options.length) {
+      return p.options.map(o => {
+        const allow = String(o.kind || '').startsWith('allow');
+        return `<button class="hive-act${allow ? ' primary' : ''}" data-perm="${esc(p.requestId)}" data-option="${esc(o.optionId)}" data-allow="${allow ? '1' : '0'}">${esc(o.name || (allow ? '允许' : '拒绝'))}</button>`;
+      }).join('');
+    }
+    return `<button class="hive-act primary" data-perm="${esc(p.requestId)}" data-allow="1">允许一次</button>` +
+      `<button class="hive-act" data-perm="${esc(p.requestId)}" data-allow="0">拒绝</button>`;
+  }
+
+  function permBlockInner(p) {
+    return `<div class="hive-perm-title">${esc(p.title)}</div>` +
+      (p.command ? `<code class="hive-perm-cmd">${esc(p.command)}</code>` : '') +
+      `<div class="hive-perm-actions">${permOptionsHTML(p)}</div>`;
+  }
+
+  function permSig(p) {
+    return [p.requestId, p.title, p.command, JSON.stringify(p.options || [])].join('\u0001');
+  }
+
+  function firstPermEl(holder) {
+    if (!holder.permNodes) return null;
+    for (const entry of holder.permNodes.values()) {
+      if (entry.el.parentNode === holder.bubbleEl) return entry.el;
+    }
+    return null;
+  }
+
+  function updatePerms(holder, perms) {
+    if (!holder.permNodes) holder.permNodes = new Map();
+    const map = holder.permNodes;
+    const list = perms || [];
+    const wanted = new Set(list.map(p => p.requestId));
+    for (const [id, entry] of map) {
+      if (!wanted.has(id)) { entry.el.remove(); map.delete(id); }
+    }
+    if (!list.length) return;
+    let cursor = (holder.errEl || holder.bodyEl).nextElementSibling;
+    for (const p of list) {
+      let entry = map.get(p.requestId);
+      if (!entry) {
+        entry = { el: htmlEl('<div class="hive-perm"></div>'), sig: '' };
+        map.set(p.requestId, entry);
+      }
+      const sig = permSig(p);
+      if (entry.sig !== sig) {
+        entry.sig = sig;
+        entry.el.innerHTML = permBlockInner(p);
+      }
+      if (entry.el === cursor) cursor = cursor.nextElementSibling;
+      else holder.bubbleEl.insertBefore(entry.el, cursor);
+    }
+  }
+
+  function createAssistantNode(m) {
+    const node = htmlEl(`<div class="hive-msg assistant" data-engine="${esc(m.engine || 'codex')}" data-status="" data-msg="${esc(m.id)}">
+      <div class="hive-speaker"></div>
+      <div class="hive-bubble"><div class="hive-body"></div></div>
+      <div class="hive-msg-meta"></div>
+    </div>`);
+    node.__hive = {
+      speakerEl: node.querySelector('.hive-speaker'),
+      bubbleEl: node.querySelector('.hive-bubble'),
+      bodyEl: node.querySelector('.hive-body'),
+      metaEl: node.querySelector('.hive-msg-meta'),
+      errEl: null,
+      errText: '',
+      permNodes: new Map(),
+      actionsEl: null,
+      actionsSig: '',
+      speakerSig: '',
+      bodyText: undefined,
+      bodyPlaceholder: undefined,
+      metaSig: '',
+    };
+    updateAssistantNode(node, m);
+    return node;
+  }
+
+  function updateAssistantNode(node, m) {
+    const holder = node.__hive;
     const status = m.status || (m.streaming ? 'running' : 'done');
+    setAttr(node, 'data-status', status);
+    const engine = m.engine || 'codex';
+    setAttr(node, 'data-engine', engine);
+    const label = m.label || '成员';
+    const roleTag = m.roleTag || '成员';
+    const speakerSig = [engine, label, roleTag].join('\u0001');
+    if (holder.speakerSig !== speakerSig) {
+      holder.speakerSig = speakerSig;
+      holder.speakerEl.innerHTML = `<span class="hive-avatar">${engine === 'antigravity' ? '◎' : '>_'}</span><span>${esc(label)}</span><span class="hive-role-tag">${esc(roleTag)}</span>`;
+    }
     const seat = seatById(m.seatId);
-    const body = m.text
-      ? md(m.text)
-      : (status === 'failed' ? '' : `<div class="mstat">${esc(placeholderText(m, seat))}</div>`);
-    const err = status === 'failed' && m.error ? `<div class="hive-msg-error">${esc(m.error)}</div>` : '';
-    const perms = seat && seat.activeMsg === m ? renderPerms(seat) : '';
-    return `<div class="hive-msg assistant" data-engine="${esc(m.engine || 'codex')}" data-status="${esc(status)}" data-msg="${esc(m.id)}">
-      <div class="hive-speaker"><span class="hive-avatar">${m.engine === 'antigravity' ? '◎' : '>_'}</span><span>${esc(m.label || '成员')}</span><span class="hive-role-tag">${esc(m.roleTag || '成员')}</span></div>
-      <div class="hive-bubble">${body}${err}${perms}</div>
-      ${renderMsgMeta(m, status)}
-      ${renderMsgActions(m, status)}
-    </div>`;
+    const text = m.text || '';
+    const failed = status === 'failed';
+    const placeholder = text || failed ? '' : placeholderText(m, seat);
+    if (holder.bodyText !== text || holder.bodyPlaceholder !== placeholder) {
+      holder.bodyText = text;
+      holder.bodyPlaceholder = placeholder;
+      if (text) holder.bodyEl.innerHTML = md(text);
+      else holder.bodyEl.innerHTML = failed ? '' : `<div class="mstat">${esc(placeholder)}</div>`;
+    }
+    const errText = failed && m.error ? m.error : '';
+    if (holder.errText !== errText) {
+      holder.errText = errText;
+      if (errText) {
+        if (!holder.errEl) {
+          holder.errEl = document.createElement('div');
+          holder.errEl.className = 'hive-msg-error';
+          holder.bubbleEl.insertBefore(holder.errEl, firstPermEl(holder));
+        }
+        holder.errEl.textContent = errText;
+      } else if (holder.errEl) {
+        holder.errEl.remove();
+        holder.errEl = null;
+      }
+    }
+    const perms = seat && seat.activeMsg === m ? seat.perms : null;
+    updatePerms(holder, perms);
+    const metaHtml = metaInner(m, status);
+    if (holder.metaSig !== metaHtml) {
+      holder.metaSig = metaHtml;
+      holder.metaEl.innerHTML = metaHtml;
+    }
+    const actSig = actionsSig(m, status);
+    updateActions(node, holder, null, actSig, actionsInner(m, status));
   }
 
-  function renderPkGroup(m) {
-    return `<div class="hive-pk" data-pk="${esc(m.pkGroup)}">${m.cards.map(c => {
-      const status = c.status || (c.streaming ? 'running' : 'done');
-      const seat = seatById(c.seatId);
-      const body = c.text
-        ? md(c.text)
-        : (status === 'failed' ? '' : `<div class="mstat">${esc(placeholderText(c, seat))}</div>`);
-      const err = status === 'failed' && c.error ? `<div class="hive-msg-error">${esc(c.error)}</div>` : '';
-      return `<div class="hive-pk-card${m.picked === c.seatId ? ' picked' : ''}" data-status="${esc(status)}" data-msg="${esc(c.id)}">
-        <div class="hive-speaker"><span class="hive-avatar">${c.engine === 'antigravity' ? '◎' : '>_'}</span><span>${esc(c.label)}</span></div>
-        <div class="hive-pk-body">${body}${err}</div>
-        ${renderMsgMeta(c, status)}
-        ${renderMsgActions(c, status)}
-        <button class="hive-pk-pick" data-adopt="${esc(m.pkGroup)}" data-seat="${esc(c.seatId)}">${m.picked === c.seatId ? '已采纳 ✓' : '采纳此方案'}</button>
-      </div>`;
-    }).join('')}</div>`;
+  function createSystemNode(m) {
+    const node = htmlEl(`<div class="hive-msg system" data-msg="${esc(m.id)}"><span class="hive-sys-pill"></span></div>`);
+    const text = m.text || '';
+    node.querySelector('.hive-sys-pill').textContent = text;
+    node.__hiveText = text;
+    return node;
+  }
+
+  function updateSystemNode(node, m) {
+    const text = m.text || '';
+    if (node.__hiveText === text) return;
+    node.__hiveText = text;
+    const pill = node.querySelector('.hive-sys-pill');
+    if (pill) pill.textContent = text;
+  }
+
+  function createUserNode(m) {
+    const node = htmlEl(`<div class="hive-msg user" data-msg="${esc(m.id)}"><div class="hive-bubble"></div></div>`);
+    const text = m.text || '';
+    node.querySelector('.hive-bubble').textContent = text;
+    node.__hiveText = text;
+    return node;
+  }
+
+  function updateUserNode(node, m) {
+    const text = m.text || '';
+    if (node.__hiveText === text) return;
+    node.__hiveText = text;
+    const bubble = node.querySelector('.hive-bubble');
+    if (bubble) bubble.textContent = text;
+  }
+
+  function createPkCardNode(c) {
+    const node = htmlEl(`<div class="hive-pk-card" data-status="" data-msg="${esc(c.id)}">
+      <div class="hive-speaker"></div>
+      <div class="hive-pk-body"></div>
+      <div class="hive-msg-meta"></div>
+      <button class="hive-pk-pick"></button>
+    </div>`);
+    node.__hive = {
+      speakerEl: node.querySelector('.hive-speaker'),
+      bodyEl: node.querySelector('.hive-pk-body'),
+      metaEl: node.querySelector('.hive-msg-meta'),
+      pickEl: node.querySelector('.hive-pk-pick'),
+      speakerSig: '',
+      bodyText: undefined,
+      bodyPlaceholder: undefined,
+      errText: undefined,
+      metaSig: '',
+      actionsEl: null,
+      actionsSig: '',
+      picked: null,
+    };
+    return node;
+  }
+
+  function updatePkCardNode(card, c, group) {
+    const holder = card.__hive;
+    const status = c.status || (c.streaming ? 'running' : 'done');
+    setAttr(card, 'data-status', status);
+    const picked = group.picked === c.seatId;
+    if (card.classList.contains('picked') !== picked) card.classList.toggle('picked', picked);
+    const engine = c.engine || 'codex';
+    const label = c.label || '成员';
+    const speakerSig = engine + '\u0001' + label;
+    if (holder.speakerSig !== speakerSig) {
+      holder.speakerSig = speakerSig;
+      holder.speakerEl.innerHTML = `<span class="hive-avatar">${engine === 'antigravity' ? '◎' : '>_'}</span><span>${esc(label)}</span>`;
+    }
+    const seat = seatById(c.seatId);
+    const text = c.text || '';
+    const failed = status === 'failed';
+    const placeholder = text || failed ? '' : placeholderText(c, seat);
+    const errText = failed && c.error ? c.error : '';
+    if (holder.bodyText !== text || holder.bodyPlaceholder !== placeholder || holder.errText !== errText) {
+      holder.bodyText = text;
+      holder.bodyPlaceholder = placeholder;
+      holder.errText = errText;
+      holder.bodyEl.innerHTML = (text ? md(text) : (failed ? '' : `<div class="mstat">${esc(placeholder)}</div>`)) +
+        (errText ? `<div class="hive-msg-error">${esc(errText)}</div>` : '');
+    }
+    const metaHtml = metaInner(c, status);
+    if (holder.metaSig !== metaHtml) {
+      holder.metaSig = metaHtml;
+      holder.metaEl.innerHTML = metaHtml;
+    }
+    const actSig = actionsSig(c, status);
+    updateActions(card, holder, holder.pickEl, actSig, actionsInner(c, status));
+    if (holder.picked !== picked) {
+      holder.picked = picked;
+      setText(holder.pickEl, picked ? '已采纳 ✓' : '采纳此方案');
+    }
+    setAttr(holder.pickEl, 'data-adopt', group.pkGroup);
+    setAttr(holder.pickEl, 'data-seat', c.seatId);
+  }
+
+  function updatePkGroupNode(node, m) {
+    if (!node.__hiveCards) node.__hiveCards = new Map();
+    const map = node.__hiveCards;
+    const cards = m.cards || [];
+    const wanted = new Set(cards.map(c => c.id));
+    for (const [id, card] of map) {
+      if (!wanted.has(id)) { card.remove(); map.delete(id); }
+    }
+    let cursor = node.firstElementChild;
+    for (const c of cards) {
+      let card = map.get(c.id);
+      if (!card) {
+        card = createPkCardNode(c);
+        map.set(c.id, card);
+      }
+      updatePkCardNode(card, c, m);
+      if (card === cursor) cursor = cursor.nextElementSibling;
+      else node.insertBefore(card, cursor);
+    }
+  }
+
+  function createPkGroupNode(m) {
+    const node = htmlEl(`<div class="hive-pk" data-pk="${esc(m.pkGroup)}"></div>`);
+    updatePkGroupNode(node, m);
+    return node;
+  }
+
+  function emptyFeedNode() {
+    return htmlEl(`<div class="hive-empty">
+      <div class="hive-emblem" aria-hidden="true">${icon('hive')}${icon('thought')}</div>
+      <h3>怎么分工？</h3>
+      <button class="hive-preset" data-preset="review">${icon('diff')}<b>开发与审查</b><small>Codex 写代码，反重力检查改动</small>${icon('right')}</button>
+      <button class="hive-preset" data-preset="pk">${icon('branch')}<b>对比两个方案</b><small>两位助手独立作答，由你选用</small>${icon('right')}</button>
+      <button class="hive-preset" data-preset="free">${icon('chat')}<b>自由讨论</b><small>用 @ 指定成员，随时调整分工</small>${icon('right')}</button>
+    </div>`);
+  }
+
+  function createFeedNode(m, animate) {
+    let node;
+    if (m.role === 'system') node = createSystemNode(m);
+    else if (m.role === 'user') node = createUserNode(m);
+    else if (m.role === 'pk') node = createPkGroupNode(m);
+    else node = createAssistantNode(m);
+    node.__hiveKey = m.id;
+    if (animate && panel==='hivePanel' && node.classList.contains('hive-msg')) markEnter(node);
+    return node;
+  }
+
+  function updateFeedNode(node, m) {
+    if (m.role === 'system') updateSystemNode(node, m);
+    else if (m.role === 'user') updateUserNode(node, m);
+    else if (m.role === 'pk') updatePkGroupNode(node, m);
+    else updateAssistantNode(node, m);
   }
 
   function renderFeed() {
     if (!room) return;
     const feed = $('#hiveFeed');
     if (!feed) return;
+    if (!feed.__hiveRender) feed.__hiveRender = { room: null, known: new Set(), initialized: false };
+    const state = feed.__hiveRender;
+    const freshRoom = state.room !== room;
+    if (freshRoom) {
+      feed.innerHTML = '';
+      state.room = room;
+      state.known = new Set();
+      state.initialized = false;
+    }
     if (!room.messages.length) {
-      feed.innerHTML = `<div class="hive-empty">
-        <h3>MossTerm 蜂巢协作室</h3>
-        <p>让 Codex 与 Antigravity 在同一个房间分工协作，你随时切换主帅或插话拍板。</p>
-        <button class="hive-preset" data-preset="review"><b>写手 + 只读审稿闭环</b><small>Codex 改代码跑测试，Antigravity 只读审查 diff 挑刺，不通过自动打回重修</small></button>
-        <button class="hive-preset" data-preset="pk"><b>双人背靠背 PK</b><small>同一问题同时交给 Codex 和 Antigravity 独立给方案，对比后一键采纳</small></button>
-        <button class="hive-preset" data-preset="free"><b>我当老板 · 自由群聊</b><small>随时 @Codex、@Antigravity 或 @全员，支持随时插话改向</small></button>
-      </div>`;
+      if (!state.initialized || !feed.querySelector('.hive-empty')) {
+        feed.innerHTML = '';
+        feed.appendChild(emptyFeedNode());
+        state.known = new Set();
+        state.initialized = true;
+      }
       return;
     }
     const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 90;
-    feed.innerHTML = room.messages.map(m => {
-      if (m.role === 'system') return `<div class="hive-msg system"><span class="hive-sys-pill">${esc(m.text)}</span></div>`;
-      if (m.role === 'user') return `<div class="hive-msg user"><div class="hive-bubble">${esc(m.text)}</div></div>`;
-      if (m.role === 'pk') return renderPkGroup(m);
-      return renderAssistant(m);
-    }).join('');
+    const empty = feed.querySelector('.hive-empty');
+    if (empty) empty.remove();
+    const existing = new Map();
+    for (const el of [...feed.children]) {
+      const k = el.__hiveKey;
+      if (k) existing.set(k, el);
+    }
+    const desired = room.messages;
+    const wanted = new Set(desired.map(m => m.id));
+    for (const [k, el] of existing) {
+      if (!wanted.has(k)) { el.remove(); existing.delete(k); }
+    }
+    const knownBefore = state.known;
+    let cursor = feed.firstElementChild;
+    for (const m of desired) {
+      let node = existing.get(m.id);
+      if (!node) {
+        const animate = state.initialized && !knownBefore.has(m.id);
+        node = createFeedNode(m, animate);
+        existing.set(m.id, node);
+      } else {
+        updateFeedNode(node, m);
+      }
+      if (node === cursor) cursor = cursor.nextElementSibling;
+      else feed.insertBefore(node, cursor);
+    }
+    state.known = wanted;
+    state.initialized = true;
     if (atBottom) feed.scrollTop = feed.scrollHeight;
   }
 
@@ -1270,7 +1680,11 @@ const Hive = (() => {
       const b = e.target.closest('button[data-chair]');
       if (b) setChair(b.dataset.chair);
     });
-    $('#hiveBoardToggle')?.addEventListener('click', () => { boardOpen = !boardOpen; renderBoard(); });
+    $('#hiveBoardToggle')?.addEventListener('click', () => {
+      boardOpen = !boardOpen;
+      renderBoard();
+      if (boardOpen) revealView($('#hiveBoardBody'));
+    });
     $('#hiveBoardBody')?.addEventListener('click', e => {
       const taskBtn = e.target.closest('button[data-task]');
       if (taskBtn) return cycleTask(taskBtn.dataset.task);

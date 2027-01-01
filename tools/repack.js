@@ -388,7 +388,7 @@ replace.set('assets/licenses/shizuku/LICENSE',{data:fs.readFileSync(path.join(__
     const st = fs.statSync(path.join(wwwDir, f));
     return st.isFile();
   });
-  const want = new Set(['index.html', 'app.js', 'app.css', 'acp-bridge.mjs',
+  const want = new Set(['index.html', 'app.js', 'app.css', 'motion.css', 'acp-bridge.mjs',
     'conversation.js', 'art.js', 'workspace.js', 'project.js', 'workbench.js', 'library.js', 'workbench.css', 'picker.js', 'picker.css', 'hive.js', 'hive.css', 'vscreen.js', 'vscreen.css', 'mcp.js', 'mcp.css', 'ssh.js', 'ssh.css', 'plugins.js', 'plugins.css', 'studio.svg', 'chat.svg']);
   for (const f of want) if (!files.includes(f)) throw new Error('缺少网页资源 ' + f);
   for (const f of files) {

@@ -216,6 +216,20 @@ function demo(version, versionCode) {
           pending='demo-'+id;
           event('acp_permission',{requestId:pending,title:'示例项目测试（仅演示）',command:'npm test',timeoutSeconds:60});
           tick=setTimeout(()=>{event('acp_permission_clear',{requestId:pending,reason:'timeout'});done('cancelled');},60000);
+        } else if (text.includes('检查当前工作区') && text.includes('Git 改动')) {
+          update({sessionUpdate:'agent_thought_chunk',content:{type:'text',text:'核对示例改动和空订单的测试预期…'}});
+          tick=setTimeout(()=>{
+            update({sessionUpdate:'tool_call',toolCallId:'diff-'+id,title:'src/app.js',kind:'read',status:'completed',
+              content:[{type:'text',text:sample['src/app.js']}]});
+            update({sessionUpdate:'tool_call',toolCallId:'case-'+id,title:'test/app.test.js',kind:'read',status:'in_progress'});
+            tick=setTimeout(()=>{
+              update({sessionUpdate:'tool_call_update',toolCallId:'case-'+id,status:'completed',
+                content:[{type:'text',text:sample['test/app.test.js']}]});
+              answer(sample['src/app.js']===initialSource ?
+                '示例中，`src/app.js` 遇到空订单会提前返回。测试期望 **0**，实际得到 `undefined`。删除提前返回这行即可。' :
+                '已对照本页示例和空订单测试。文件已编辑，离线演示不会执行代码。');
+            },900);
+          },700);
         } else if (/读懂|项目结构/.test(text)) {
           answer('### 订单金额计算器\n\n这是本地演示用的小项目。\n\n- `src/app.js` 负责计算订单总额。\n- `test/app.test.js` 检查空订单的返回值。\n- `package.json` 里定义了测试命令。\n\n点右上角的 **全部功能** 可搜索项目、查看代码改动，或选择消息导出。');
         } else {
@@ -375,6 +389,7 @@ const html = read('index.html')
     #btnLogin,.term-actions,#authTitle,#authDetail { display:none!important }
     .account:after { content:'离线演示 · 所有回复、模型和文件均为示例'; color:var(--hint); font-size:13px }
   </style>`)
+  .replace('<link rel="stylesheet" href="motion.css">',()=>'<style>'+read('motion.css')+'</style>')
   .replace('<link rel="stylesheet" href="picker.css">',()=>'<style>'+read('picker.css')+'</style>')
   .replace('<link rel="stylesheet" href="hive.css">',()=>'<style>'+read('hive.css')+'</style>')
   .replace('<link rel="stylesheet" href="vscreen.css">',()=>'<style>'+read('vscreen.css')+'</style>')

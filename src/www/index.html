@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="mcp.css">
   <link rel="stylesheet" href="ssh.css">
   <link rel="stylesheet" href="plugins.css">
+  <link rel="stylesheet" href="motion.css">
 </head>
 <body>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -106,13 +107,18 @@
           <button data-sample="帮我把下面的文字改得更简洁自然，保留原意和关键信息。&#10;&#10;"><svg><use href="#i-new"/></svg>润色一段话<svg><use href="#i-arrow"/></svg></button>
         </div>
       </div>
+      <h1 class="studio-title">今天想做什么？</h1>
       <div id="recentTasks" hidden></div>
+      <div id="studioLinks">
+        <button id="homeHive" aria-haspopup="dialog" aria-controls="hivePanel"><svg><use href="#i-hive"/></svg>蜂巢协作</button>
+        <button id="homeScreen" aria-haspopup="dialog" aria-controls="vscreenPanel"><svg><use href="#i-screen"/></svg>虚拟屏</button>
+      </div>
       <div id="suggests">
         <button class="task-heading" id="suggestToggle" aria-expanded="true" aria-controls="suggestList">快速开始<svg><use href="#i-down"/></svg></button>
         <div id="suggestList">
-          <button class="sg" data-prompt="帮我读懂当前项目，找出入口文件、模块关系和本地启动方式。先只读，不改文件。"><svg><use href="#i-code"/></svg><span>读懂这个项目</span><svg><use href="#i-arrow"/></svg></button>
-          <button class="sg" data-prompt="检查当前工作区已暂存和未暂存的 Git 改动，按影响列出潜在问题和对应文件。"><svg><use href="#i-diff"/></svg><span>检查代码改动</span><svg><use href="#i-arrow"/></svg></button>
-          <button class="sg" data-prompt="找到项目的测试命令，运行现有测试并定位失败原因。先给我结果，不要修改代码。"><svg><use href="#i-test"/></svg><span>运行测试并排查问题</span><svg><use href="#i-arrow"/></svg></button>
+          <button class="sg" data-prompt="帮我读懂当前项目，找出入口文件、模块关系和本地启动方式。先只读，不改文件。"><svg><use href="#i-code"/></svg><span>读懂项目</span><svg><use href="#i-arrow"/></svg></button>
+          <button class="sg" data-prompt="检查当前工作区已暂存和未暂存的 Git 改动，按影响列出潜在问题和对应文件。"><svg><use href="#i-diff"/></svg><span>检查改动</span><svg><use href="#i-arrow"/></svg></button>
+          <button class="sg" data-prompt="找到项目的测试命令，运行现有测试并定位失败原因。先给我结果，不要修改代码。"><svg><use href="#i-test"/></svg><span>运行测试</span><svg><use href="#i-arrow"/></svg></button>
         </div>
       </div>
     </section>
@@ -138,7 +144,7 @@
       <div id="attachment" hidden></div>
       <textarea id="inp" rows="1" maxlength="24000" aria-label="输入消息" enterkeyhint="send" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="给 Codex 发消息…"></textarea>
       <div class="controls">
-        <button class="icon" id="btnAdd" aria-label="添加附件与工具"><svg><use href="#i-add"/></svg></button>
+        <button class="icon" id="btnAdd" aria-haspopup="dialog" aria-controls="actions" aria-label="添加附件与工具"><svg><use href="#i-add"/></svg></button>
         <button type="button" class="mode-pill-btn" id="btnMode" aria-label="运行模式" aria-controls="modeSheet" aria-haspopup="dialog" hidden>
           <svg class="mode-shield" aria-hidden="true"><use href="#i-shield"/></svg><span id="modePillLabel">模式</span>
         </button>
@@ -303,20 +309,20 @@
 <section class="panel work-panel hive-panel" id="hivePanel" role="dialog" aria-modal="true" aria-labelledby="hiveTitle" hidden>
   <div class="hive-head">
     <button class="icon" id="hiveClose" aria-label="返回对话"><svg><use href="#i-right"/></svg></button>
-    <h2 id="hiveTitle">蜂巢群聊</h2>
+    <h2 id="hiveTitle">蜂巢</h2>
     <span class="hive-badge" id="hiveModeBadge">互审闭环</span>
-    <button class="icon" id="hiveVscreen" aria-label="打开虚拟屏控机"><svg><use href="#i-term"/></svg></button>
+    <button class="icon" id="hiveVscreen" aria-label="打开虚拟屏控机"><svg><use href="#i-screen"/></svg></button>
     <button class="icon" id="hivePause" aria-label="暂停蜂巢协作" aria-pressed="false"><svg><use href="#i-stop"/></svg></button>
     <button class="icon" id="hiveReset" aria-label="新建蜂巢房间"><svg><use href="#i-new"/></svg></button>
   </div>
   <div class="hive-chair" id="hiveChairBar" role="group" aria-label="切换指挥权">
     <button data-chair="user" aria-pressed="true">我指挥</button>
     <button data-chair="codex" aria-pressed="false">Codex 带队</button>
-    <button data-chair="antigravity" aria-pressed="false">Antigravity 带队</button>
+    <button data-chair="antigravity" aria-pressed="false" aria-label="Antigravity 带队">反重力带队</button>
   </div>
   <div class="hive-board-wrap">
     <button class="hive-board-bar" id="hiveBoardToggle" aria-expanded="false">
-      <span id="hiveBoardSummary">Codex 空闲 · Antigravity 空闲</span>
+      <svg><use href="#i-plan"/></svg><span id="hiveBoardSummary">Codex 空闲 · Antigravity 空闲</span>
       <span class="hive-rounds" id="hiveRounds">轮次 0/12</span>
       <svg><use href="#i-down"/></svg>
     </button>
@@ -332,7 +338,7 @@
     </div>
     <button id="hiveFrame" class="vs-frame-tag" hidden>副屏截图 · 只发给 Codex　×</button>
     <div class="hive-input-row">
-      <textarea id="hiveInp" rows="1" maxlength="8000" aria-label="蜂巢群聊消息" placeholder="下达任务，或 @Codex / @Antigravity…"></textarea>
+      <textarea id="hiveInp" rows="1" maxlength="8000" aria-label="蜂巢群聊消息" placeholder="分配任务，或 @ 成员…"></textarea>
       <button class="icon send" id="hiveSend" aria-label="发送到蜂巢"><svg><use href="#i-up"/></svg></button>
     </div>
   </div>
@@ -382,9 +388,9 @@
         <button id="vsStop" disabled>停止</button>
         <button id="vsRefresh" disabled>刷新</button>
         <button id="vsAutoRefresh" aria-pressed="false" disabled>自动</button>
-        <button id="vsBack" disabled>返回</button>
-        <button id="vsHome" disabled>桌面</button>
-        <button id="vsToHive">发给蜂巢</button>
+        <button id="vsBack" disabled><svg><use href="#i-right"/></svg>返回</button>
+        <button id="vsHome" disabled><svg><use href="#i-grid"/></svg>桌面</button>
+        <button id="vsToHive"><svg><use href="#i-hive"/></svg>发给蜂巢</button>
       </div>
     </div>
     <button id="vsSuggested" class="vs-frame-tag" hidden></button>
@@ -394,7 +400,7 @@
       <button role="tab" data-tab="safety" aria-selected="false">安全与审计</button>
     </div>
     <div class="vs-card" data-vs-pane="channel">
-      <div class="vs-row"><b>虚拟屏授权开关</b><button class="vs-toggle" id="vsEnable" aria-pressed="false">点击授权启用</button></div>
+      <div class="vs-row vs-access"><b>允许使用虚拟屏</b><button class="vs-toggle" id="vsEnable" aria-pressed="false">点击授权启用</button></div>
       <div class="vs-note">推荐使用 Shizuku。先在 Shizuku 启动服务，授权 MossTerm 后再启动副屏。</div>
       <div class="vs-tiers" id="vsTiers" role="group" aria-label="权限通道">
         <button data-tier="auto" aria-pressed="true">自动</button>
@@ -407,7 +413,7 @@
       <div class="vs-probe-grid" id="vsProbeGrid"></div>
       <div class="vs-row vs-auth"><span id="vsAuthNote"></span><button class="vs-toggle" id="vsAuth">授权 Shizuku</button></div>
       <div class="vs-adb-box">
-        <div class="vs-row"><b>无线 ADB 直连（免 Root / 免电脑）</b></div>
+        <div class="vs-row"><b>无线 ADB 配对</b></div>
         <div class="vs-note">在系统「开发者选项 → 无线调试」查看本机端口与 6 位配对码，仅允许 127.0.0.1 本机回环。</div>
         <div class="vs-adb-grid">
           <input id="vsAdbHost" placeholder="127.0.0.1:端口" autocomplete="off">

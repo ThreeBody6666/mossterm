@@ -286,7 +286,51 @@ async function main() {
     check(await evalPage(()=>!$('#commandList').hidden && onSystemBack() && $('#commandList').hidden && $('#inp').value==='/'),
       'Android 返回可单独收起指令建议，不删除输入');
     await page.fill('#inp','留在本对话的草稿');
+    check(await evalPage(()=>{
+      const button=$('#btnAdd');
+      const press=(type,y)=>button.dispatchEvent(new PointerEvent(type,{
+        bubbles:true,pointerType:'touch',pointerId:23,isPrimary:true,clientY:y
+      }));
+      press('pointerdown',20);press('pointerup',20);
+      const quick=button.hasAttribute('data-press');
+      press('pointerdown',20);press('pointermove',42);
+      return quick && !button.hasAttribute('data-press');
+    }),'短按有可见反馈，转为滚动时立即撤销');
+    const reveal=await evalPage(()=>{
+      const sheet=$('#actions');
+      window.clickFeedback=[];
+      Codex.touchFeedback=step=>clickFeedback.push(step);
+      $('#btnAdd').click();
+      const anim=sheet.getAnimations().find(a=>a.transitionProperty==='clip-path');
+      if (!anim) return false;
+      anim.pause();anim.currentTime=90;
+      const partial=getComputedStyle(sheet).clipPath;
+      closePanel();
+      return partial.includes('inset') && getComputedStyle(sheet).clipPath===partial &&
+        !clickFeedback.length && sheet.inert;
+    });
+    check(reveal,'添加面板沿加号展开，途中反向连续且程序触发不振动');
+    await settled();
+    await tap('#btnAdd');await opened('actions');
+    check(await evalPage(()=>clickFeedback.length===1 && !clickFeedback[0]),'触摸加号只请求一次系统触感');
+    const grip=await page.locator('#actions .sheet-grip').boundingBox();
+    const gx=grip.x+grip.width/2,gy=grip.y+grip.height/2;
+    await touch('Start',gx,gy);
+    for(let dy=15;dy<=60;dy+=15) await touch('Move',gx,gy+dy);
+    await frame();
+    check(await evalPage(()=>sheetDrag?.offset>40 && $('#app').hasAttribute('data-held') &&
+      new DOMMatrixReadOnly(getComputedStyle($('#app')).transform).a>.96),
+      '拖拽短横线时底层页面跟手放大');
+    await touch('Cancel');await opened('actions');
+    check(await evalPage(()=>!sheetDrag && !$('#app').style.transform && !$('#app').hasAttribute('data-held')),
+      '系统取消拖拽时恢复页面层次');
+    await evalPage(()=>{closePanel();document.documentElement.dataset.haptics='off';});
+    await settled();
     await page.emulateMedia({reducedMotion:'reduce'});
+    await tap('#btnAdd');
+    check(await evalPage(()=>clickFeedback.length===1 && !$('#actions').getAnimations({subtree:true}).length &&
+      getComputedStyle($('#app')).transform==='none'),'关闭触感且减少动态效果时添加面板直接显示，背景保持原大小');
+    await evalPage(()=>closePanel());await settled();
     const reduced=await evalPage(()=>{
       openDrawer();selectTab('stars');
       const ok=($('#drawer').getBoundingClientRect().left===0 && !$('#drawer').getAnimations({subtree:true}).length &&

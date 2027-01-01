@@ -66,7 +66,11 @@ const Workbench = (() => {
   const search = (id,placeholder) => `<label class="search">${icon('search')}<input type="search" id="${id}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" autocomplete="off"></label>`;
   const note = s => `<p class="note">${esc(s)}</p>`;
   const empty = s => `<div class="dempty">${esc(s)}</div>`;
-  function actions(title, html, handler, onClose) {
+  let returning = false;
+  function actions(title, html, handler, onClose, fromAdd = false) {
+    const replacing = panel === 'actions';
+    if (fromAdd && !replacing) $('#actions').dataset.add = '';
+    else delete $('#actions').dataset.add;
     if (panel === 'actions') hidden('actions');
     $('#actionTitle').textContent = title;
     $('#actionBody').innerHTML = html;
@@ -76,8 +80,10 @@ const Workbench = (() => {
     };
     actionCleanup = onClose;
     showPanel('actions'); $('#actions').scrollTop=0;
+    if (replacing) revealView($('#actionBody'),returning);
   }
   function page(title, {head='',body='',foot='',back,guard,dispose,wide=false} = {}) {
+    const replacing = panel === 'work' && $('#workTitle').textContent !== title;
     if (panel === 'work') hidden('work');
     workBack = back; leaveGuard = guard; cleanup = dispose;
     $('#workTitle').textContent = title;
@@ -88,6 +94,10 @@ const Workbench = (() => {
       node.innerHTML = html; node.hidden = !html; node.scrollTop = 0;
     }
     showPanel('work');
+    if (replacing) {
+      revealView($('#workTitle'),returning);
+      revealView($('#workBody'),returning);
+    }
   }
   function hidden(id, exiting = false) {
     // Release native jobs, callbacks and temporary keys now. While sliding away,
@@ -112,7 +122,11 @@ const Workbench = (() => {
   function back() {
     if (panel !== 'work') return false;
     if (!canLeave()) return true;
-    if (workBack) { workBack(); return true; }
+    if (workBack) {
+      returning = true;
+      try { workBack(); } finally { returning = false; }
+      return true;
+    }
     return false;
   }
   function inputText(text, {append = false, focus = true} = {}) {
@@ -686,7 +700,7 @@ const Workbench = (() => {
     if (bar._content!==html) {bar.innerHTML=html;bar._content=html;}
     bar.hidden=!html;
   }
-  function foldSteps() {
+  function foldSteps(completed) {
     if (prefs.fold === false) return;
     const feed = $('#feed');
     const tools = new Map();
@@ -722,6 +736,14 @@ const Workbench = (() => {
       feed.insertBefore(section, hasHead ? head : steps[0]);
       if (hasHead) section.firstElementChild.prepend(head);
       for (const step of steps) section.appendChild(step);
+      // Let the same interruptible disclosure transition handle automatic and
+      // manual collapse. History and readers who scrolled up keep their anchor.
+      if (completed === m && !document.hidden && CSS.supports('interpolate-size:allow-keywords') &&
+          CSS.supports('selector(details::details-content)') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        section.open = true;
+        void section.offsetHeight;
+        section.open = false;
+      }
     }
   }
   function editGoal() {
@@ -1288,6 +1310,7 @@ const Workbench = (() => {
   function applyPrefs() {
     const html=document.documentElement;
     html.dataset.tone=['blue','violet','amber','prism'].includes(prefs.tone)?prefs.tone:'forest';
+    html.dataset.haptics = prefs.haptics===false ? 'off' : 'system';
     html.dataset.size=['small','large','xl'].includes(prefs.size)?prefs.size:'normal';
     $('#inp').setAttribute('enterkeyhint',prefs.enter===false?'enter':'send');
     if (typeof Plugins !== 'undefined') Plugins.syncToneFromPrefs(html.dataset.tone);
@@ -1322,6 +1345,7 @@ const Workbench = (() => {
         <h3 class="section-title">强调色</h3><div class="tones">${colors.map(([value,label])=>`<button data-tone="${value}" aria-label="${label}"><i>${icon('check')}</i>${label}</button>`).join('')}</div>`+
         select('size','消息字号',{small:'小 · 14',normal:'标准 · 16',large:'大 · 18',xl:'特大 · 20'})+
         select('theme','界面明暗',{auto:'跟随系统',light:'浅色',dark:'深色'})+
+        (supports('touchFeedback') ? select('haptics','触感反馈',{yes:'跟随系统',no:'关闭'}) : '')+
         select('fold','思考与工具过程',{yes:'回复结束后折叠',no:'始终展开'})+
         select('enter','Enter 键',{yes:'发送或排队',no:'换行'})+
         note('Shift + Enter 换行，Ctrl / ⌘ + Enter 发送或排队。Ctrl / ⌘ + K 打开全部功能，Ctrl / ⌘ + F 在当前对话中查找。'),
@@ -1331,6 +1355,7 @@ const Workbench = (() => {
       $$('.tones button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tone===document.documentElement.dataset.tone)));
       $('#pref-size').value=document.documentElement.dataset.size;
       $('#pref-theme').value=$('#theme').value;
+      if ($('#pref-haptics')) $('#pref-haptics').value=prefs.haptics===false?'no':'yes';
       for (const k of ['enter','fold']) $('#pref-'+k).value=prefs[k]===false?'no':'yes';
     }
     function update(key,value) {
@@ -1340,7 +1365,7 @@ const Workbench = (() => {
         $('#theme').onchange({target:$('#theme')});
       }
       if (key==='reset') prefs={};
-      else if (key!=='theme') prefs[key]=['enter','fold'].includes(key)?value==='yes':value;
+      else if (key!=='theme') prefs[key]=['enter','fold','haptics'].includes(key)?value==='yes':value;
       write('ui',prefs); applyPrefs(); display();
       if (before !== prefs.fold) {
         if (prefs.fold !== false) foldSteps();
@@ -1477,7 +1502,7 @@ const Workbench = (() => {
       row('goal','对话目标','goal',state.goal || '附上本次对话的要求')+
       (!Picker.direct()?row('plan',state.plan?'取消计划提示':'先给计划','plan','提示模型等你确认后再修改'):'')+
       (!Picker.direct() && hasBridge?row('shield','运行权限','permission',typeof LocalEngine!=='undefined' && typeof LocalEngine.permissionLabel==='function'?LocalEngine.permissionLabel():(state.restricted?'只读分析':'工作区可写')): '')+
-      row('grid','全部功能','features','也可以在输入框中键入 / 或 @'));
+      row('grid','全部功能','features','也可以在输入框中键入 / 或 @'),go,null,true);
   }
   function help() {
     const sections=[

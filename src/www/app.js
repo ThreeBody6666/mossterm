@@ -368,10 +368,13 @@ function switchChat(id, at = -1) {
   if (!saved) return toast('此记录仅保留了标题，没有对话正文');
   if(!saveCurrent() || !restore(saved))return;
   closePanel();
+  revealView($('#feed'));
   Workbench.locate(at);
 }
 let sessionTab = 'all';
 function selectTab(value) {
+  const order = $$('#sessionTabs button').map(b=>b.dataset.filter);
+  const previous = sessionTab;
   sessionTab = value;
   $$('#sessionTabs button').forEach((b,i)=>{
     const selected=b.dataset.filter===value;
@@ -380,6 +383,7 @@ function selectTab(value) {
     if (selected) $('#sessionTabs').style.setProperty('--tab-offset',i*100+'%');
   });
   renderSessions();
+  if (panel==='drawer' && previous!==value) revealView($('#sessionList'),order.indexOf(value)<order.indexOf(previous));
 }
 function renderSessions() {
   const query = $('#sessionSearch').value.toLowerCase().trim();
@@ -1069,7 +1073,11 @@ function messageNode(m) {
         if (user) editPrompt(user);
         break;
       }
-      case 'tool': m.tool.open = !m.tool.open; updateTool(node,m.tool); break;
+      case 'tool':
+        m.tool.open = !m.tool.open;
+        updateTool(node,m.tool);
+        if (m.tool.open) revealView($('.tool-b',node));
+        break;
       case 'copyTool': copyText(m.tool.output || m.tool.diff || m.tool.cmd || ''); break;
       case 'fixTool': {
         const t = m.tool;
@@ -1290,7 +1298,7 @@ function finishTurn(result = {}) {
   const anchor = !stickBottom && head?.parentElement === feed && answer?.parentElement === feed;
   const top = anchor && feed.getBoundingClientRect().top;
   const before = anchor && answer.getBoundingClientRect().top;
-  Workbench.foldSteps();
+  Workbench.foldSteps(stickBottom ? m : null);
   syncTurnHead(m);
   if (anchor && head.closest('.step-group')) {
     if (before <= top) feed.scrollTop += answer.getBoundingClientRect().top - before;
@@ -2011,7 +2019,7 @@ window.onNative = function (id,kind,text,connectionId,turnId) {
 /* Closing releases focus and input immediately. Only the painted surface stays
    mounted for the exit, so a fast reversal can pick up its current position. */
 let panelExit = null, panelBackPending = false;
-function presentPanel(node, swap) {
+function presentPanel(node, swap, returning) {
   const shade=$('#scrim');
   if (panelExit) {
     if (panelExit.node!==node) panelExit.finish();
@@ -2019,25 +2027,37 @@ function presentPanel(node, swap) {
   }
   const fresh=node.hidden;
   node.hidden=false; shade.hidden=false; node.inert=false;
-  if (fresh && !swap) {
-    node.dataset.parked=shade.dataset.parked='';
+  if (fresh) {
+    if (swap) node.dataset.arrive = returning ? 'back' : 'next';
+    else shade.dataset.parked='';
+    node.dataset.parked='';
+    delete node.dataset.pulled;
+    if (node.dataset.add !== undefined) {
+      const anchor=$('#btnAdd').getBoundingClientRect();
+      // Anchor the reveal to the real plus, including keyboard and landscape insets.
+      const x=anchor.left+anchor.width/2-node.offsetLeft;
+      const y=anchor.top+anchor.height/2-node.offsetTop;
+      node.style.setProperty('--from-x',Math.max(22,Math.min(x,node.offsetWidth-22))+'px');
+      node.style.setProperty('--from-y',Math.max(22,Math.min(y,node.offsetHeight-22))+'px');
+    }
     // Establish a start position on the first mount only. A reversal is already painted.
     void node.offsetWidth;
   }
+  delete node.dataset.arrive;
   delete node.dataset.parked; delete shade.dataset.parked;
 }
 function retirePanel(node, clear, swap) {
   const shade=$('#scrim');
   node.inert=true;
   if (swap) {
-    node.hidden=true; clear?.();
+    node.hidden=true; delete node.dataset.add; clear?.();
     return;
   }
   node.dataset.parked=shade.dataset.parked='';
   const finish=()=>{
     if (panelExit?.finish!==finish) return;
     panelExit=null;
-    node.hidden=shade.hidden=true;
+    node.hidden=shade.hidden=true; delete node.dataset.add;
     delete node.dataset.parked; delete shade.dataset.parked;
     clear?.();
   };
@@ -2064,6 +2084,11 @@ function resetSheetDrag() {
   sheetDrag=null;
   if (!d?.tracking) return;
   const sheet=d.node, shade=$('#scrim');
+  if (sheet.hasAttribute('data-add')) {
+    const app=$('#app');
+    delete app.dataset.held;
+    app.style.removeProperty('transform');
+  }
   if (sheet.hasPointerCapture?.(d.id)) sheet.releasePointerCapture(d.id);
   delete sheet.dataset.dragging; delete shade.dataset.dragging;
   sheet.style.removeProperty('transform'); shade.style.removeProperty('opacity');
@@ -2130,6 +2155,11 @@ function bindDrawerDrag() {
 function bindSheetDrag() {
   const shade=$('#scrim');
   for (const sheet of $$('.sheet')) {
+    // A pseudo-element cannot claim the vertical pan from the scroll container.
+    const grip=document.createElement('div');
+    grip.className='sheet-grip';
+    grip.setAttribute('aria-hidden','true');
+    sheet.prepend(grip);
     let draggedPointer;
     function track(d,offset) {
       if (!d.tracking) {
@@ -2143,14 +2173,20 @@ function bindSheetDrag() {
         d.opacity+(1-d.opacity)*(d.start-d.offset)/Math.max(.01,d.start) :
         d.opacity*(d.travel-d.offset)/Math.max(.01,d.travel-d.start);
       sheet.style.transform='translate3d(0,'+d.offset.toFixed(1)+'px,0)';
-      shade.style.opacity=String(Math.max(0,Math.min(1,ratio)));
+      const progress=Math.max(0,Math.min(1,ratio));
+      shade.style.opacity=String(progress);
+      if (sheet.hasAttribute('data-add') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const app=$('#app');
+        app.dataset.held='';
+        app.style.transform='scale('+(1-.04*progress)+')';
+      }
     }
     sheet.addEventListener('pointerdown',e=>{
       draggedPointer=null;
       if (!e.isPrimary) return resetSheetDrag();
       if (panel!==sheet.id || sheet.classList.contains('quick-effort') || window.innerWidth>=760 || e.button!==0 || e.pointerType==='mouse' ||
           e.target.closest('input,select,textarea')) return;
-      const inHead=!!e.target.closest('.heading,.pick-head');
+      const inHead=!!e.target.closest('.heading,.pick-head,.sheet-grip');
       const scroller=sheet.querySelector('#modelList') || sheet;
       if (!inHead && (sheet.scrollTop>0 || (scroller!==sheet && scroller.scrollTop>0))) return;
       const rect=sheet.getBoundingClientRect();
@@ -2230,7 +2266,7 @@ function showPanel(id) {
   document.body.dataset.panel = id;
   $('#app').inert = true;
   const node = $('#' + id);
-  presentPanel(node,swap);
+  presentPanel(node,swap,!!restored);
   if (restored) {
     if (id==='modelPicker' || id==='enginePicker') Picker.refresh();
     restored.area.scrollTop=restored.scroll;
@@ -2248,6 +2284,7 @@ function hidePanel(swap=false) {
   if (panel==='modelPicker') Picker.cancelDrag();
   if (!panel) return;
   if (panel==='drawer') resetDrawerDrag();
+  if (sheetDrag?.moving) sheetDrag.node.dataset.pulled='';
   if (sheetDrag) resetSheetDrag();
   const clear=panel==='files' ? files.close() :
     panel==='work'||panel==='actions' ? Workbench.hidden(panel,true) : null;
@@ -2324,7 +2361,70 @@ function toast(msg) {
   const el = $('#toast'); el.textContent = msg; el.classList.add('show'); el.style.opacity = '1';
   clearTimeout(toastT); toastT = setTimeout(() => { el.classList.remove('show'); el.style.opacity = '0'; }, 2200);
 }
+function touchFeedback(step = false) {
+  if (!hasBridge || document.hidden || document.documentElement.dataset.haptics==='off') return;
+  try { Codex.touchFeedback?.(step); } catch (_) {}
+}
+
+// Paint a down state even when Android delivers down and up within one frame.
+// Never postpone a click, capture a pointer or prevent the browser from scrolling.
+function bindPressFeedback() {
+  let held;
+  const releases = new WeakMap();
+  function end(cancel) {
+    if (!held) return;
+    const {node, start} = held;
+    held = null;
+    const release = () => { node.removeAttribute('data-press'); releases.delete(node); };
+    const left = 100 - (performance.now() - start);
+    if (cancel || left <= 0 || !node.isConnected) release();
+    else releases.set(node, setTimeout(release, left));
+  }
+  const passive = {capture:true, passive:true};
+  document.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    end(true);
+    const node = e.target.closest?.('button,summary,[role=button]:not(#vsStage)');
+    if (!node || node.matches('#effortInfinity,:disabled,[aria-disabled=true]') || node.closest('[inert]')) return;
+    clearTimeout(releases.get(node));
+    releases.delete(node);
+    held = {node, id:e.pointerId, x:e.clientX, y:e.clientY, start:performance.now()};
+    node.dataset.press = '';
+  }, passive);
+  document.addEventListener('pointermove', e => {
+    if (held?.id !== e.pointerId) return;
+    if (Math.abs(e.clientX-held.x)>8 || Math.abs(e.clientY-held.y)>8) end(true);
+  }, passive);
+  for (const name of ['pointerup','pointercancel','lostpointercapture'])
+    document.addEventListener(name, e => {
+      if (held?.id === e.pointerId) end(name!=='pointerup');
+    }, passive);
+  document.addEventListener('click', e => {
+    if (!e.isTrusted || !e.detail) return;
+    if (e.target.closest?.('#btnAdd,#btnModel,#btnSend,#btnMode,#hiveSend,#hiveChairBar button,#vsTabs button,#sessionTabs button,#effortInfinity')) touchFeedback();
+  }, passive);
+  document.addEventListener('visibilitychange', () => end(true));
+  window.addEventListener?.('blur', () => end(true));
+}
+
+// Only animate a change of destination. Streaming and form updates stay in place.
+const viewMotions = new WeakMap();
+function revealView(node, back = false) {
+  if (!node?.animate || node.hidden || document.hidden || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const last = viewMotions.get(node);
+  const alpha = last?.playState==='running' ? Number(getComputedStyle(node).opacity) : 0;
+  last?.cancel();
+  const easing = getComputedStyle(node).getPropertyValue('--ease-out').trim() || 'ease-out';
+  viewMotions.set(node,node.animate([
+    {opacity:alpha, transform:'translate3d('+(back ? -16 : 22)+'px,0,0)'},
+    {opacity:1, transform:'none'}
+  ],{duration:220, easing}));
+}
+
 function bindUI() {
+  bindPressFeedback();
+  $('#homeHive').onclick = () => Hive.open();
+  $('#homeScreen').onclick = () => VScreen.open();
   $('#btnDeny').onclick = () => answerApproval(false);
   $('#btnApprove').onclick = () => answerApproval(true);
   $('#approvalOptionChoices').onclick = ev => {
@@ -2377,6 +2477,7 @@ function bindUI() {
     if (!heading) return;
     const body=$('#'+heading.getAttribute('aria-controls'));
     body.hidden=!body.hidden;
+    if (!body.hidden) revealView(body);
     heading.setAttribute('aria-expanded',String(!body.hidden));
     if (heading.id==='suggestToggle') {
       try { storage.setItem('codex.showSuggestions',body.hidden?'no':'yes'); } catch (_) {}

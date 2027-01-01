@@ -112,7 +112,7 @@ kbd{margin-left:auto;font:12px var(--mono);color:var(--hint);background:var(--mu
 #allTools kbd{padding-inline:0;background:none;color:var(--hint)}
 #actionBody .choice>svg:first-child{color:var(--body)}
 .tile-grid svg{width:24px;height:24px}
-.tile-grid button:hover{background:var(--wash)}
+@media(hover:hover) and (pointer:fine){.tile-grid button:hover{background:var(--wash)}}
 #actionBody>.note,#workBody>.note{padding:4px 5px 13px}
 #actionBody .choice{padding-inline:10px}
 #actionBody .choice+.choice{border-top:1px solid var(--line);border-radius:0}

@@ -768,6 +768,7 @@ async function main() {
     await tap('#vsOrient');
     check(await page.evaluate(() => document.querySelector('#vsDevice').dataset.orient === 'landscape'),
       '虚拟屏支持竖屏与横屏机身切换');
+    await tap('.vs-adb-toggle');
     await page.fill('#vsAdbHost', '127.0.0.1:41234');
     await page.fill('#vsAdbCode', '123456');
     await tap('#vsAdbPair');

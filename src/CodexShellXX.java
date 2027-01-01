@@ -983,6 +983,24 @@ public class CodexShellXX extends Activity {
 
     class Bridge {
 
+        // Use the platform's touch preference and hardware support. No vibrator
+        // permission or override flags. Ignore callbacks from a retired WebView.
+        private long lastFeedbackAt;
+
+        @JavascriptInterface
+        public void touchFeedback(boolean step) {
+            if (sUi != CodexShellXX.this) return;
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - lastFeedbackAt < 40) return;
+            lastFeedbackAt = now;
+            ui.post(() -> {
+                if (sUi != CodexShellXX.this || web == null || !web.hasWindowFocus()) return;
+                web.performHapticFeedback(step
+                        ? android.view.HapticFeedbackConstants.CLOCK_TICK
+                        : android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+            });
+        }
+
         @JavascriptInterface
         public String windowInsets() { return getWindowEdges(); }
 

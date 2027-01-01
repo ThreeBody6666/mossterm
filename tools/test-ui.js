@@ -542,8 +542,24 @@ async function main() {
       await demo.tap('#btnModel');await demo.tap('[data-profile-model="demo/tutor"]');await demo.tap('#switchProviderModel');
       check(await demo.evaluate(()=>state.engine==='direct' && state.channelModel==='demo/tutor' && !state.messages.length),
         '演示切换纯聊天模型后新建空白对话');
-      check(!errors.length,'演示未加载外部资源或发起网络请求');
       await demo.close();
+      const steps = await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+      steps.on('pageerror',err=>errors.push(err.message));
+      steps.on('request',r=>{if(!/^(file:|data:|blob:)/.test(r.url()))errors.push('external request');});
+      await steps.goto(pathToFileURL(path.resolve(process.env.WEB_DEMO)).href);
+      await steps.waitForFunction(()=>window.__cmReady && ACP.phase==='ready');
+      await steps.locator('#suggestList .sg').nth(1).tap();
+      await steps.tap('#btnSend');
+      await steps.waitForSelector('.step-group:not([open]) .agent-turn-head');
+      check(await steps.evaluate(()=>document.querySelectorAll('.step-group .activity').length===2 &&
+        !!document.querySelector('.step-group .moss-thought') && !document.querySelector('.turn-bars') &&
+        document.querySelector('.assistant .mbody').textContent.includes('空订单')),
+        '离线检查改动将星芒思考和两次读取收进一行，保留回复');
+      await steps.tap('.step-group summary');
+      await steps.waitForSelector('.step-group[open] .activity .tool-h');
+      check(await steps.locator('.step-group[open] .moss-thought').isVisible(),'点标题可回看完整示例过程');
+      check(!errors.length,'演示未加载外部资源或发起网络请求');
+      await steps.close();
     }
     console.log('ALL PASS',passed);
   } catch (e) { await shot('failure'); throw e; }

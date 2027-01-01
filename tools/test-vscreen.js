@@ -107,7 +107,26 @@ async function main() {
 
     // 4. Touch-through tap on virtual screen stage & Back key
     const box = await page.locator('#vsStage').boundingBox();
-    await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+    await page.mouse.down();
+    check(await page.evaluate(() => {
+      const before = document.querySelector('#vsStage img'), src = before.src;
+      const base64 = document.createElement('canvas').toDataURL('image/png').split(',')[1];
+      onNative('vscreen','frame',JSON.stringify({ok:true,base64}));
+      return before.isConnected && before === document.querySelector('#vsStage img') && before.src !== src;
+    }), '按住画面刷新时保留原图像节点和正在进行的手势');
+    await page.mouse.up();
+    check(await page.evaluate(() => {
+      const stage = document.querySelector('#vsStage');
+      const base64 = stage.querySelector('img').src.split(',')[1];
+      const event = { bubbles:true, pointerId:23, isPrimary:true, button:0 };
+      stage.dispatchEvent(new PointerEvent('pointerdown', event));
+      onNative('vscreen','frame',JSON.stringify({ok:false,secureBlocked:true}));
+      onNative('vscreen','frame',JSON.stringify({ok:true,base64}));
+      stage.dispatchEvent(new PointerEvent('pointerup', event));
+      stage.dispatchEvent(new MouseEvent('click', {bubbles:true,detail:1}));
+      return vsLab.actionsUsed === 1;
+    }), '画面失效后，延迟抬手和兼容点击均不操作新画面');
     await tap('#vsBack');
     check(await page.evaluate(() => vsLab.actionsUsed === 2 &&
       vsLab.calls.some(c => Array.isArray(c) && c[0] === 'action' && c[1] === 'tap') &&
