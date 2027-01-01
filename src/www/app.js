@@ -105,6 +105,7 @@ window.onWindowEdges = edges => {
   if (window.__cmReady) {
     resetDrawerDrag();
     autosize();
+    Picker.positionEffort();
     if (stickBottom && state.messages.length) scrollBottom();
   }
 };
@@ -124,7 +125,7 @@ function syncChrome() {
     const mix=(base,overlay,opacity)=>'#'+overlay.map((channel,i)=>Math.round(channel*opacity+
       parseInt(base.slice(1+2*i,3+2*i),16)*(1-opacity)).toString(16).padStart(2,'0')).join('');
     let top=paper,bottom=paper;
-    if(panel) {
+    if(panel && !(panel === 'modelPicker' && $('#modelPicker').classList.contains('quick-effort'))) {
       const sheet=$('#'+panel).classList.contains('sheet'), wide=innerWidth>=760;
       const shade=mix(paper,[8,30,26],87/255);
       if (panel==='drawer' || (wide && (sheet || innerHeight>440))) top=bottom=shade;
@@ -132,7 +133,7 @@ function syncChrome() {
       else if(panel==='termwrap') top=bottom=getComputedStyle($('#termwrap')).getPropertyValue('--paper').trim();
     }
     if ($('#permission').open) {
-      top=mix(top,[6,20,16],.54);bottom=mix(bottom,[6,20,16],.54);
+      top=mix(top,[0,0,0],.20);bottom=mix(bottom,[0,0,0],.20);
     }
     Codex.setChromeStyle($('#theme').value==='auto'?'system':$('#theme').value,top,bottom);
   } catch (_) { /* Older shells keep their default window colors. */ }
@@ -180,7 +181,8 @@ function resetChat() {
 }
 function selectProject(cwd) {
   state.cwd = cwd;
-  $('#workspaceName').textContent = '切换项目 · ' + cwd;
+  $('#workspaceName').textContent = cwd === appInfo.root ? '工作区根目录' : cwd.split('/').pop() || cwd;
+  $('#btnWorkspace').title = cwd;
   $('#settingsPath').textContent = cwd;
   $('#termRoot').textContent = termJob?.cwd || cwd;
   if(termDraftCwd && termDraftCwd!==cwd) {
@@ -663,22 +665,61 @@ function handleQuotaResult(data) {
   renderQuota();
   if (typeof Plugins !== 'undefined') Plugins.refreshAll();
 }
+// Home shows only this project's local tasks. Don't read transcripts or change the drawer's filters.
+function renderHomeTasks() {
+  if ($('#hero').hidden || Picker.direct()) return;
+  const list = $('#recentTasks');
+  const rows = state.sshHost ? [] : store.items.filter(t =>
+    t.id !== state.id && !t.archived && !t.legacy && !t.draft && t.cwd === state.cwd &&
+    (t.engine || 'codex') === state.engine && (t.channel || '') === (state.channel || '') &&
+    (t.channelModel || '') === (state.channelModel || '') &&
+    !!t.restricted === !!state.restricted
+  ).sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned) || b.updated-a.updated).slice(0,6);
+  list.hidden = !rows.length;
+  const today = new Date().setHours(0,0,0,0);
+  const groups = [['pinned','置顶'],['today','今天'],['earlier','更早']];
+  const sections = groups.map(([id,label]) => {
+    const tasks = rows.filter(t => (t.pinned ? 'pinned' : t.updated >= today ? 'today' : 'earlier') === id);
+    if (!tasks.length) return '';
+    const open = !list.querySelector('#tasks-'+id)?.hidden;
+    return '<button class="task-heading" aria-controls="tasks-'+id+'" aria-expanded="'+open+'">'+label+icon('down')+'</button>'+
+      '<div id="tasks-'+id+'"'+(open?'':' hidden')+'>'+tasks.map(t=>
+        '<button class="task-link" data-task="'+esc(t.id)+'"><span>'+esc(t.title)+'</span>'+
+        (t.pinned ? icon('pin') : t.stars ? icon('star') : '')+'</button>').join('')+'</div>';
+  }).join('');
+  if (list._html !== sections) { list.innerHTML=sections; list._html=sections; }
+  let preference;
+  try { preference=storage.getItem('codex.showSuggestions'); } catch (_) {}
+  const expand = preference == null ? !rows.length : preference === 'yes';
+  $('#suggestList').hidden=!expand;
+  $('#suggestToggle').setAttribute('aria-expanded',String(expand));
+}
+function placeSessionTools(direct) {
+  const home = !direct && !state.messages.length;
+  const target = $(home ? '#homeTools' : '#threadTools');
+  const tools = $('#launchRow');
+  if (tools.parentElement !== target) target.appendChild(tools);
+  $('#btnSearch').hidden = !home;
+  $('#btnThreadActions').hidden = home;
+  $('#projectTitle').hidden = direct || home || state.cwd === appInfo.root;
+  $('#hostName').textContent = state.sshHost?.name || '本机';
+  $('#btnState').setAttribute('aria-label','会话设置，'+(direct ? '纯聊天' : $('#hostName').textContent)+'，'+$('#engineStatus').textContent);
+  $('#btnWorkspace').hidden = !home || !!state.sshHost;
+  $('#btnTerm').hidden = direct && !termJob;
+}
 function renderSettings() {
   const canSet = Picker.canSet();
   const direct=Picker.direct();
   document.body.classList.toggle('direct-chat',direct);
-  $('#welcomeTitle').textContent=direct?'想聊点什么？':'今天做点什么？';
   $('#directIntro').hidden=!direct;
   if (direct) $('#directModel span').textContent=modelValue('model');
-  $('#projectTitle').hidden=direct || state.cwd===appInfo.root;
-  for (const id of ['#launchRow','#suggests','#btnWorkspace','#settingsWorkspace','#settingsTerm','#btnFiles']) $(id).hidden=direct;
-  $('#btnTerm').hidden=direct && !termJob;
+  for (const id of ['#suggests','#settingsWorkspace','#settingsTerm','#btnFiles']) $(id).hidden=direct;
+  if (direct) $('#recentTasks').hidden=true;
+  placeSessionTools(direct);
+  renderHomeTasks();
   const account = ACP.auth === 'logged_in' ? '已登录' : ACP.auth === 'logged_out' ? '待登录' : '登录状态未知';
   $('#engName').textContent=$('#engineValue').textContent=Picker.label();
   const both=!Picker.direct() && hasBridge && typeof Codex.acpEngine==='function';
-  $('#engOther').hidden=!both;
-  $('#engOther').textContent=Picker.anti()?'Codex':'Antigravity';
-  $('#btnEngine').classList.toggle('has-pair',both);
   $('#btnEngine').setAttribute('aria-label',(both?'切换 Codex 与 Antigravity':'切换引擎')+'，当前为'+Picker.label()+(direct?'':'，工作区 '+state.cwd));
   $('#authTitle').textContent = hasBridge ? Picker.label()+' · ' + account : 'MossTerm';
   $('#termLogin').textContent=Picker.anti()?'Antigravity 登录':'设备码登录';
@@ -727,11 +768,19 @@ function renderSettings() {
 }
 function setConfig(id, value) {
   if (!Picker.canSet() || !value || value === modelValue(id)) return;
+  const actualId=Picker.option(id)?.id;
+  applyConfig({id,value},()=>actualId && (typeof Codex.acpConfigure==='function'
+    ? Codex.acpConfigure(ACP.connectionId,actualId,value) : Codex.acpSetConfig(actualId,value)));
+}
+// session/set_mode acknowledges through acp_options. Both routes must block
+// sending, model changes and session switching until the engine confirms.
+function applyConfig(request, send) {
+  if (ACP.configPending) return;
+  ACP.configPending = request;
   try {
-    const actualId=Picker.option(id)?.id;
-    ACP.configPending = {id,value};
-    if (!actualId || (typeof Codex.acpConfigure==='function' ? Codex.acpConfigure(ACP.connectionId,actualId,value) : Codex.acpSetConfig(actualId,value)) !== 'sent') throw Error('引擎暂时不可用');
-    if (!ACP.configPending) return;
+    const result = send();
+    if (ACP.configPending !== request) return;
+    if (result !== 'sent' && !(request.viaModes && result === 'ok')) throw Error('引擎暂时不可用');
     $('#configHint').textContent = '正在更改…';
     renderSettings(); updateSendState();
     configT = setTimeout(() => finishConfig('设置超时，请检查当前配置'), 18000);
@@ -741,7 +790,10 @@ function finishConfig(error, options) {
   const request=ACP.configPending;
   clearTimeout(configT); ACP.configPending = false;
   if (Array.isArray(options)) ACP.options = options;
-  if (!error && request && modelValue(request.id)!==request.value) error='引擎未确认这次更改，请重新选择';
+  if (!error && request) {
+    const actual = request.viaModes ? Plugins.resolveOfficialModes()?.current?.value : modelValue(request.id);
+    if (actual !== request.value) error='引擎未确认这次更改，请重新选择';
+  }
   renderSettings(); updateSendState();
   Picker.complete(error);
   if (error) { $('#configHint').textContent = error; if(panel!=='modelPicker')toast('未能应用设置'); }
@@ -1280,10 +1332,17 @@ function handleAcpEvent(kind, text) {
     const update=json(text);
     if (update.modes) ACP.modes=update.modes;
     if (Array.isArray(update.configOptions)) ACP.options=update.configOptions;
+    if (ACP.configPending?.viaModes && update.modes && Plugins.resolveOfficialModes()?.current?.value === ACP.configPending.value) {
+      return finishConfig();
+    }
     renderSettings();
   } else if (kind === 'acp_config') {
     const update=json(text);
     if (update.modes) ACP.modes=update.modes;
+    if (ACP.configPending?.viaModes) {
+      if (Array.isArray(update.configOptions)) ACP.options=update.configOptions;
+      return renderSettings();
+    }
     finishConfig('',update.configOptions);
   } else if (kind === 'acp_config_error') {
     finishConfig(text || '未能更改配置');
@@ -1298,7 +1357,10 @@ function handleAcpEvent(kind, text) {
       finishWithError(text,/未授权|401|403/.test(text));
       return;
     }
-    if (auth || info.closed) { ACP.options=[]; ACP.modes=null; ACP.images=false; }
+    if (auth || info.closed) {
+      ACP.options=[]; ACP.modes=null; ACP.images=false;
+      if (ACP.configPending) finishConfig('连接中断，请重新检查会话设置');
+    }
     if (auth) state.readOnly=true;
     if (state.resuming) {
       state.resuming = false; historyNotice('恢复失败，已保留本地记录。');
@@ -1986,22 +2048,29 @@ function bindSheetDrag() {
         sheet.dataset.dragging=shade.dataset.dragging='';
       }
       d.offset=offset<0 ? offset*0.16 : Math.min(d.travel,offset);
-      const ratio=Math.max(0,Math.min(1,1-Math.max(0,d.offset)/d.travel));
+      // The scrim and sheet have different easing curves. Start at the painted
+      // opacity and interpolate to the correct endpoint in either direction.
+      const ratio=d.offset<d.start ?
+        d.opacity+(1-d.opacity)*(d.start-d.offset)/Math.max(.01,d.start) :
+        d.opacity*(d.travel-d.offset)/Math.max(.01,d.travel-d.start);
       sheet.style.transform='translate3d(0,'+d.offset.toFixed(1)+'px,0)';
-      shade.style.opacity=String(ratio);
+      shade.style.opacity=String(Math.max(0,Math.min(1,ratio)));
     }
     sheet.addEventListener('pointerdown',e=>{
       draggedPointer=null;
       if (!e.isPrimary) return resetSheetDrag();
-      if (panel!==sheet.id || window.innerWidth>=760 || e.button!==0 || e.pointerType==='mouse' ||
+      if (panel!==sheet.id || sheet.classList.contains('quick-effort') || window.innerWidth>=760 || e.button!==0 || e.pointerType==='mouse' ||
           e.target.closest('input,select,textarea')) return;
       const inHead=!!e.target.closest('.heading,.pick-head');
       const scroller=sheet.querySelector('#modelList') || sheet;
       if (!inHead && (sheet.scrollTop>0 || (scroller!==sheet && scroller.scrollTop>0))) return;
       const rect=sheet.getBoundingClientRect();
       if (!rect.height) return;
+      const transform=getComputedStyle(sheet).transform;
+      const start=transform==='none' ? 0 : Math.max(0,new DOMMatrixReadOnly(transform).m42);
       sheetDrag={node:sheet,id:e.pointerId,x:e.clientX,y:e.clientY,time:e.timeStamp,last:e.clientY,velocity:0,
-        offset:0,travel:rect.height+24};
+        start,offset:start,travel:rect.height+20,opacity:+getComputedStyle(shade).opacity};
+      if (start>.5) track(sheetDrag,start);
     });
     sheet.addEventListener('pointermove',e=>{
       const d=sheetDrag;
@@ -2009,13 +2078,13 @@ function bindSheetDrag() {
       const x=e.clientX-d.x,y=e.clientY-d.y;
       if (!d.moving) {
         if (Math.max(Math.abs(x),Math.abs(y))<8) return;
-        if (Math.abs(x)>=Math.abs(y) || y<0) return resetSheetDrag();
+        if (Math.abs(x)>=Math.abs(y) || (d.start<=.5 && y<0)) return resetSheetDrag();
         d.moving=true;
         if (e.isTrusted && !sheet.hasPointerCapture(d.id)) sheet.setPointerCapture(d.id);
       }
       d.velocity=(e.clientY-d.last)/Math.max(8,e.timeStamp-d.time);
       d.time=e.timeStamp; d.last=e.clientY;
-      track(d,y);
+      track(d,d.start+y);
     });
     sheet.addEventListener('pointerup',e=>{
       const d=sheetDrag;
@@ -2038,8 +2107,29 @@ function bindSheetDrag() {
 }
 
 /* The Android host calls onSystemBack directly. Browser previews use history. */
+// Keep only panels whose contents survive a swap. File and work views have
+// separate navigation and unsaved-edit guards.
+const panelParents = [];
+function rememberPanel(next) {
+  const returning = panelParents.findIndex(entry => entry.id === next);
+  if (returning >= 0) return panelParents.splice(returning)[0];
+  const child = {
+    drawer:['sheet'],
+    threadMenu:['sheet','termwrap','quotaSheet'],
+    sheet:['modelPicker','enginePicker','modeSheet','termwrap'],
+    modelPicker:['enginePicker','sheet'],
+    enginePicker:['sheet']
+  };
+  if (!child[panel]?.includes(next) || (panel === 'sheet' && $('#settingsBody').hidden)) {
+    panelParents.length = 0;
+    return null;
+  }
+  const area = panel === 'modelPicker' ? $('#modelList') : panel === 'drawer' ? $('#sessionList') : $('#'+panel);
+  panelParents.push({id:panel, area, scroll:area.scrollTop, focus:document.activeElement});
+}
 function showPanel(id) {
   const swap=!!panel && panel!==id;
+  const restored=swap && rememberPanel(id);
   if (swap) hidePanel(true);
   if (!panel) {
     if (!swap) previousFocus = document.activeElement;
@@ -2052,11 +2142,21 @@ function showPanel(id) {
   $('#app').inert = true;
   const node = $('#' + id);
   presentPanel(node,swap);
+  if (restored) {
+    if (id==='modelPicker' || id==='enginePicker') Picker.refresh();
+    restored.area.scrollTop=restored.scroll;
+  } else if (id==='sheet' && !swap) node.scrollTop=0;
   $('#btnDrawer').setAttribute('aria-expanded',String(id==='drawer'));
   scheduleChrome();
-  node.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+  const target=restored?.focus;
+  if (target && node.contains(target) && !target.disabled && target.getClientRects().length) {
+    target.focus({preventScroll:true});
+  } else {
+    $$('button:enabled',node).find(button=>button.getClientRects().length)?.focus({preventScroll:true});
+  }
 }
 function hidePanel(swap=false) {
+  if (panel==='modelPicker') Picker.cancelDrag();
   if (!panel) return;
   if (panel==='drawer') resetDrawerDrag();
   if (sheetDrag) resetSheetDrag();
@@ -2065,6 +2165,8 @@ function hidePanel(swap=false) {
   retirePanel($('#'+panel),clear,swap);
   panel = '';
   if (swap) return;
+  panelParents.length=0;
+  renderHomeTasks();
   delete document.body.dataset.panel;
   $('#app').inert = false;
   $('#btnDrawer').setAttribute('aria-expanded','false');
@@ -2084,6 +2186,23 @@ function dismissPanel() {
     window.history.back();
   }
 }
+function backInPanel() {
+  if (panel === 'modeSheet' && $('#modeConfirmCancel')) {
+    $('#modeConfirmCancel').click();
+    return true;
+  }
+  if (panel==='drawer' && $('#sessionSearch').value) {
+    $('#sessionSearch').value='';
+    renderSessions();
+    return true;
+  }
+  if ((panel === 'files' && files.back()) || Picker.back() || Workbench.back()) return true;
+  if (!panelParents.length) return false;
+  const parent = panelParents[panelParents.length-1].id;
+  if (parent==='sheet') openSettings();
+  else showPanel(parent);
+  return true;
+}
 // Only a settled home screen may delegate Back to Android. A second press
 // during the exit transition must not take the user out of the application.
 window.onSystemBack = function () {
@@ -2092,7 +2211,7 @@ window.onSystemBack = function () {
     if (!$('#commandList').hidden) { Workbench.dismissCommands(); return true; }
     return !!panelExit || panelBackPending;
   }
-  if ((panel === 'files' && files.back()) || Workbench.back()) return true;
+  if (backInPanel()) return true;
   dismissPanel();
   return true;
 };
@@ -2159,6 +2278,21 @@ function bindUI() {
   if ($('#btnMcp')) $('#btnMcp').onclick=()=>typeof McpManager!=='undefined' && McpManager.open(openSettings);
   if ($('#btnSsh')) $('#btnSsh').onclick=()=>typeof SshManager!=='undefined' && SshManager.open(openSettings);
   $('#btnDrawer').onclick = openDrawer;
+  $('#btnThreadActions').onclick = () => showPanel('threadMenu');
+  $('#btnThreadClose').onclick = closePanel;
+  $('#btnSearch').onclick = () => { openDrawer(); $('#sessionSearch').focus({preventScroll:true}); };
+  $('#hero').addEventListener('click',e=>{
+    const task=e.target.closest('[data-task]');
+    if (task) return switchChat(task.dataset.task);
+    const heading=e.target.closest('.task-heading');
+    if (!heading) return;
+    const body=$('#'+heading.getAttribute('aria-controls'));
+    body.hidden=!body.hidden;
+    heading.setAttribute('aria-expanded',String(!body.hidden));
+    if (heading.id==='suggestToggle') {
+      try { storage.setItem('codex.showSuggestions',body.hidden?'no':'yes'); } catch (_) {}
+    }
+  });
   bindDrawerDrag();
   bindSheetDrag();
   $('#btnCloseDrawer').onclick = $('#scrim').onclick = $('#btnSheetDone').onclick = $('#btnTermClose').onclick = closePanel;
@@ -2216,7 +2350,11 @@ function bindUI() {
     setJumpVisible(!stickBottom && !!state.messages.length);
   });
   $('#jump').onclick = () => scrollBottom(true);
-  window.addEventListener('resize', () => { resetDrawerDrag(); resetSheetDrag(); setEdgeMetrics(); syncChrome(); autosize(); if (state.messages.length) scrollBottom(); });
+  window.addEventListener('resize', () => {
+    resetDrawerDrag(); resetSheetDrag(); setEdgeMetrics(); syncChrome(); autosize();
+    Picker.positionEffort();
+    if (stickBottom && state.messages.length) scrollBottom();
+  });
   window.addEventListener('pagehide', () => { clearApprovals(); Workbench.pauseQueue(); saveCurrent(); });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { resetDrawerDrag(); resetSheetDrag(); panelExit?.finish(); saveCurrent(); }
@@ -2224,6 +2362,8 @@ function bindUI() {
   document.addEventListener('keydown', e => {
     if ($('#permission').open) return;
     if (e.key === 'Escape' && panel && !e.isComposing && e.keyCode!==229 && !e.defaultPrevented) {
+      e.preventDefault();
+      if (e.repeat) return;
       window.onSystemBack();
     }
   });
@@ -2240,7 +2380,7 @@ function bindUI() {
       if (panel) window.history.pushState({codexPanel:true},'');
       return;
     }
-    if ((panel === 'files' && files.back()) || Workbench.back()) {
+    if (backInPanel()) {
       window.history.pushState({codexPanel:true},''); return;
     }
     hidePanel();
@@ -2278,10 +2418,12 @@ function showApproval() {
   const dialog = $('#permission');
   const show = value => String(value || '').replace(/[\u202a-\u202e\u2066-\u2069]/g, '�');
   pendingApproval = id;
-  $('#approvalTitle').textContent = show(req.title);
-  $('#approvalCommand').hidden = !req.command || req.title === req.command;
+  $('#approvalHeading').textContent = req.command ? '允许执行这条命令吗？' : '允许这次操作吗？';
+  $('#approvalTitle').hidden = !req.title || req.title === req.command;
+  $('#approvalTitle').textContent = show(req.title || '');
+  $('#approvalCommand').hidden = !req.command;
   $('#approvalCommand').textContent = show(req.command);
-  $('#approvalNote').textContent = '此操作需要额外权限。超时将自动拒绝。';
+  $('#approvalNote').textContent = '超时自动拒绝';
   const official = approvalOptions(req);
   const defaultChoices = $('#approvalChoices');
   const optionChoices = $('#approvalOptionChoices');
@@ -2289,11 +2431,11 @@ function showApproval() {
   if (optionChoices) {
     optionChoices.hidden = !official.length;
     if (official.length) {
-      optionChoices.innerHTML = official.map((o, i) => {
+      optionChoices.innerHTML = official.map(o => {
         const label = show(o.name || approvalKindLabel(o.kind));
         const kind = String(o.kind || '');
         const cls = kind === 'allow_once' ? 'action' : kind.startsWith('allow') ? 'action-soft' : 'deny-opt';
-        return `<button type="button" data-approval-option="${esc(o.optionId)}" class="${cls}"${i === 0 ? ' autofocus' : ''}>${esc(label)}</button>`;
+        return `<button type="button" data-approval-option="${esc(o.optionId)}" class="${cls}">${esc(label)}</button>`;
       }).join('');
       for (const button of $$('button', optionChoices)) button.disabled = true;
     } else {
@@ -2303,6 +2445,9 @@ function showApproval() {
   $('#btnApprove').disabled = true;
   if (state.acpMsg) syncTurnHead(state.acpMsg, '等待你的授权…');
   try { dialog.showModal(); syncChrome(); } catch (_) { return answerApproval(false); }
+  // Each request starts at the top, even after scrolling a long command.
+  $('#approvalDetail').scrollTop = dialog.scrollTop = 0;
+  if (optionChoices) optionChoices.scrollTop = 0;
   // Brief guard against ghost double-tap from the preceding control without feeling frozen.
   approvalTimer = setTimeout(() => {
     if (pendingApproval === id && Date.now() < req.deadline) {

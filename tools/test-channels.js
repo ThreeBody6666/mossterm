@@ -3,6 +3,7 @@
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const {chromium}=require('playwright');
+const {tapSessionTool} = require('./ui-session');
 const {bridgeFixture}=require('./test-ui');
 const {installFixture}=require('./test-workbench');
 const root=path.resolve(process.env.WEB_ASSETS || path.join(__dirname,'../src/www'));
@@ -182,7 +183,7 @@ async function main(){
     await tap('#btnAdd');
     check(!await page.locator('#actionBody [data-go=import],#actionBody [data-go=files],#actionBody [data-go=permission]').count(),
       '纯聊天不显示项目文件、图片和工具权限');
-    await tap('#actionClose');await tap('#btnTools');
+    await tap('#actionClose');await tapSessionTool(page,'#btnTools');
     check(!await page.locator('#allTools [data-go=terminal],#allTools [data-go=changes]').count(),'纯聊天功能页不提供终端和项目操作');
     await tap('#workClose');
     await ask('给我一个简单的写作计划');await answer('先写提纲，再补一条例子。');

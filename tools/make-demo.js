@@ -3,7 +3,13 @@
  * Demo data is injected only here. None of this file is part of the Android package. */
 const fs = require('node:fs');
 const path = require('node:path');
-function demo() {
+const release = require('../version.json');
+const [, , requestedOutput, version = release.version, code = String(release.versionCode)] = process.argv;
+if (!/^\d+\.\d+\.\d+(-[A-Za-z0-9._-]+)?$/.test(version) || !/^[1-9]\d*$/.test(code)) {
+  throw new Error('Usage: node tools/make-demo.js [output.html] [version versionCode]');
+}
+
+function demo(version, versionCode) {
   const sample = {
     '': ['src/', 'test/', 'README.md', 'package.json'],
     src: ['app.js', 'colors.css'],
@@ -15,8 +21,15 @@ function demo() {
     'package.json': '{\n  "name": "example",\n  "type": "module",\n  "scripts": { "test": "node --test" }\n}',
   };
   const catalogs = { codex:[
-    {id:'model',currentValue:'演示模型',options:[{value:'演示模型'},{value:'快速演示'}]},
-    {id:'reasoning_effort',currentValue:'high',options:['low','medium','high','xhigh'].map(value=>({value}))},
+    {id:'model',currentValue:'演示模型',options:[
+      {value:'演示模型',name:'GPT-6.3-Astra'},
+      {value:'快速演示',name:'GPT-6.2-Sol'},
+      {value:'demo-6.2-astra',name:'GPT-6.2-Astra'},
+      {value:'demo-6.1-terra',name:'GPT-6.1 Terra'},
+      {value:'demo-6.1-sol',name:'GPT-6.1-Sol'},
+      {value:'demo-6-luna',name:'GPT-6-Luna'},
+    ]},
+    {id:'reasoning_effort',currentValue:'high',options:['light','medium','high','xhigh','max','ultra','persistent'].map(value=>({value}))},
     {id:'mode',category:'mode',currentValue:'default',options:[
       {value:'read-only',name:'只读分析',description:'查看文件和代码，不修改工作区。'},
       {value:'default',name:'工作区可写',description:'可修改当前项目，超出工作区时询问。'},
@@ -148,7 +161,7 @@ function demo() {
   const report = '### 空数组没有返回数值\n\n示例项目里的 `total([])` 会提前返回 `undefined`。可以保留 `reduce` 的初始值，统一处理空数组和非空数组。\n\n```js\nexport function total(items) {\n  return items.reduce(\n    (n, item) => n + item.amount, 0\n  );\n}\n```\n\n以上为演示数据，未实际运行命令或修改文件。';
   window.Codex = {
     prefs:()=>null,
-    info:()=>JSON.stringify({version:'0.5.2 · 离线演示',root:'/root',demo:true}),
+    info:()=>JSON.stringify({version,versionCode,root:'/root',demo:true}),
     acpState:()=>JSON.stringify({sessionId,cwd,engine,channel,channelModel,connectionId,localId,turnId,ready,busy,closed:!connectionId,auth:'unknown'}),
     channelList:()=>JSON.stringify([profile]),
     probeChannel:(requestId,action,id,base,model)=>{
@@ -354,10 +367,12 @@ function demo() {
 const base=path.resolve(process.env.WEB_ASSETS || path.join(__dirname,'../src/www'));
 const read = name=>fs.readFileSync(path.join(base,name),'utf8');
 const html = read('index.html')
-  .replace('<title>MossTerm</title>', '<title>MossTerm · 离线演示</title><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; connect-src \'none\'; base-uri \'none\'; form-action \'none\'">')
+  .replace('<title>MossTerm</title>', `<title>MossTerm ${version} · 离线演示</title><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">`)
   .replace('<link rel="stylesheet" href="app.css">',()=>`<style>${read('app.css')}
-    .demo-tag { font-size:12px; color:var(--green); background:var(--wash); border-radius:12px; padding:3px 9px }
-    #btnLogin,.term-actions,#authTitle,#authDetail,#version { display:none!important }
+    .demo-tag { flex:none; width:44px; line-height:1.2; text-align:center; font-size:11px; color:var(--hint) }
+    .top #btnDrawer:has(+ .demo-tag) { margin-right:0 }
+    @media(max-width:356px){.demo-tag{width:40px;font-size:10px}}
+    #btnLogin,.term-actions,#authTitle,#authDetail { display:none!important }
     .account:after { content:'离线演示 · 所有回复、模型和文件均为示例'; color:var(--hint); font-size:13px }
   </style>`)
   .replace('<link rel="stylesheet" href="picker.css">',()=>'<style>'+read('picker.css')+'</style>')
@@ -366,18 +381,14 @@ const html = read('index.html')
   .replace('<link rel="stylesheet" href="mcp.css">',()=>'<style>'+read('mcp.css')+'</style>')
   .replace('<link rel="stylesheet" href="ssh.css">',()=>'<style>'+read('ssh.css')+'</style>')
   .replace('<link rel="stylesheet" href="plugins.css">',()=>'<style>'+read('plugins.css')+'</style>')
-  .replace('<link rel="stylesheet" href="workbench.css">',()=>`<style>${read('workbench.css')}
-    .demo-tag{flex:none;font-size:11px}
-    @media(max-width:400px){.demo-tag{padding:3px 5px} .top #btnTerm{display:none}}
-    @media(max-width:349px){.demo-tag{padding:2px 4px;max-width:30px;line-height:1.2;text-align:center}}
-  </style>`)
-  .replace('<div class="spacer"></div>', '<span class="demo-tag">离线演示</span><div class="spacer"></div>')
+  .replace('<link rel="stylesheet" href="workbench.css">',()=>'<style>'+read('workbench.css')+'</style>')
+  .replace('<button class="brand" id="btnEngine"', '<span class="demo-tag">离线演示</span><button class="brand" id="btnEngine"')
   .replace('Antigravity · Google 登录','Antigravity · 离线示例')
   .replace('<div class="engine-actions">','<div class="note">离线演示仅模拟切换，无需登录或联网。</div><div class="engine-actions">')
   .replace('src="studio.svg"', 'src="data:image/svg+xml;base64,' + Buffer.from(read('studio.svg')).toString('base64') + '"')
   .replace('src="chat.svg"', 'src="data:image/svg+xml;base64,' + Buffer.from(read('chat.svg')).toString('base64') + '"')
-  .replace('<script src="conversation.js"></script>',()=>`<script>(${demo.toString()})();</script><script>${read('conversation.js')}</script>`)
+  .replace('<script src="conversation.js"></script>',()=>`<script>(${demo.toString()})(${JSON.stringify(version)},${Number(code)});</script><script>${read('conversation.js')}</script>`)
   .replace(/<script src="(workspace|project|workbench|library|plugins|mcp|ssh|picker|hive|vscreen|app)\.js"><\/script>/g,(_,f)=>`<script>${read(f+'.js')}</script>`);
-const output = process.argv[2] || path.resolve(__dirname,'../out/Codex-Mobile-demo.html');
+const output = requestedOutput || path.resolve(__dirname,'../out',`MossTerm-${version}-demo.html`);
 fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,html);
 console.log(output);

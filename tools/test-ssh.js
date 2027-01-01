@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** Offline Playwright test for SSH Remote Host Manager & v0.9.5 Toolchain UI upgrades. */
 const { chromium } = require('playwright');
+const {tapSessionTool} = require('./ui-session');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -114,7 +115,7 @@ async function main() {
     const tap = s => page.locator(s).first().tap();
 
     // 1. Settings grouped cards render SSH entry
-    await tap('#btnState');
+    await tapSessionTool(page,'#btnState');
     check(await page.evaluate(() =>
       document.querySelectorAll('#settingsBody .settings-group').length === 4 &&
       !document.querySelector('#btnSsh').hidden),
@@ -168,7 +169,7 @@ async function main() {
       '点击线程条可一键切回本机环境');
 
     // Re-open SSH panel to test double-confirm delete
-    await tap('#btnState');
+    await tapSessionTool(page,'#btnState');
     await tap('#btnSsh');
     await page.waitForSelector('.ssh-card');
 

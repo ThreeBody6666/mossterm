@@ -18,7 +18,9 @@
 <body>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <symbol id="i-menu" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3.5 8h17M3.5 16h11"/></symbol>
+    <symbol id="i-computer" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13.5" rx="2.4"/><path d="M12 17.5V21m-4.5 0h9"/></symbol>
+    <symbol id="i-switch" viewBox="0 0 24 24"><path d="m7 9 5-5 5 5m-10 6 5 5 5-5"/></symbol>
     <symbol id="i-new" viewBox="0 0 24 24"><path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M18 3a2.12 2.12 0 0 1 3 3L11 16l-4 1 1-4z"/></symbol>
     <symbol id="i-term" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="3.5"/><path d="m7 9 3 3-3 3m6 0h4"/></symbol>
     <symbol id="i-run" viewBox="0 0 24 24"><path d="m5 4 9 8-9 8m9-1h7"/></symbol>
@@ -75,12 +77,10 @@
   <header class="top">
     <button class="icon" id="btnDrawer" aria-label="会话记录" aria-controls="drawer" aria-expanded="false"><svg><use href="#i-menu"/></svg></button>
     <button class="brand" id="btnEngine" aria-label="切换引擎" aria-haspopup="dialog" aria-controls="enginePicker">
-      <span class="brand-text"><span class="engine-pair"><span id="engName">Codex</span><span id="engOther" hidden></span></span><small id="projectTitle" hidden></small></span><svg><use href="#i-down"/></svg>
+      <span class="brand-text"><span id="engName">Codex</span><small id="projectTitle" hidden></small></span><svg><use href="#i-down"/></svg>
     </button>
-    <div class="spacer"></div>
-    <button class="quota-pill" id="btnQuotaPill" aria-label="查看官方额度" aria-haspopup="dialog" aria-controls="quotaSheet" hidden><span class="quota-vial" aria-hidden="true"><span class="quota-vial-fill" id="quotaVialFill"></span></span><span id="quotaPillText">额度</span></button>
-    <button class="icon" id="btnTools" aria-label="全部功能"><svg><use href="#i-grid"/></svg></button>
-    <button class="icon" id="btnTerm" aria-label="打开终端"><svg><use href="#i-term"/></svg></button>
+    <button class="icon" id="btnThreadActions" aria-label="对话工具" aria-haspopup="dialog" aria-controls="threadMenu" hidden><svg><use href="#i-more"/></svg></button>
+    <button class="icon" id="btnSearch" aria-label="搜索会话" aria-controls="drawer" aria-haspopup="dialog"><svg><use href="#i-search"/></svg></button>
     <button class="icon" id="btnNew" aria-label="新对话"><svg><use href="#i-new"/></svg></button>
   </header>
   <div id="engineNotice" class="notice" hidden>
@@ -92,10 +92,10 @@
   <div id="threadBar" class="thread-bar" hidden></div>
   <main class="feed" id="feed" aria-label="对话内容">
     <section class="hero" id="hero">
-      <img class="hero-art" alt="" src="studio.svg" width="276" height="158">
+      <img class="hero-art studio-art" alt="" src="studio.svg" width="276" height="158">
       <img class="hero-art chat-art" alt="" src="chat.svg" width="276" height="158">
-      <h1 id="welcomeTitle">今天做点什么？</h1>
       <div id="directIntro" hidden>
+        <h1>想聊点什么？</h1>
         <button id="directModel"><svg><use href="#i-model"/></svg><span></span><svg><use href="#i-down"/></svg></button>
         <p>只发送文字，不访问项目或执行命令</p>
         <div class="suggests" aria-label="快速起草">
@@ -104,16 +104,14 @@
           <button data-sample="帮我把下面的文字改得更简洁自然，保留原意和关键信息。&#10;&#10;"><svg><use href="#i-new"/></svg>润色一段话<svg><use href="#i-arrow"/></svg></button>
         </div>
       </div>
-      <button class="workspace" id="btnWorkspace" aria-label="切换项目"><svg><use href="#i-folder"/></svg><span id="workspaceName">切换项目</span><svg><use href="#i-down"/></svg></button>
-      <div class="launch-row" id="launchRow">
-        <button data-go="files"><svg><use href="#i-folder"/></svg>项目文件</button>
-        <button data-go="changes"><svg><use href="#i-diff"/></svg>代码改动</button>
-        <button data-go="features"><svg><use href="#i-grid"/></svg>全部功能</button>
-      </div>
-      <div class="suggests" id="suggests" aria-label="快速开始">
-        <button class="sg" data-prompt="帮我读懂当前项目，找出入口文件、模块关系和本地启动方式。先只读，不改文件。"><svg><use href="#i-code"/></svg><span>读懂这个项目</span><svg><use href="#i-arrow"/></svg></button>
-        <button class="sg" data-prompt="检查当前工作区已暂存和未暂存的 Git 改动，按影响列出潜在问题和对应文件。"><svg><use href="#i-diff"/></svg><span>检查代码改动</span><svg><use href="#i-arrow"/></svg></button>
-        <button class="sg" data-prompt="找到项目的测试命令，运行现有测试并定位失败原因。先给我结果，不要修改代码。"><svg><use href="#i-test"/></svg><span>运行测试并排查问题</span><svg><use href="#i-arrow"/></svg></button>
+      <div id="recentTasks" hidden></div>
+      <div id="suggests">
+        <button class="task-heading" id="suggestToggle" aria-expanded="true" aria-controls="suggestList">快速开始<svg><use href="#i-down"/></svg></button>
+        <div id="suggestList">
+          <button class="sg" data-prompt="帮我读懂当前项目，找出入口文件、模块关系和本地启动方式。先只读，不改文件。"><svg><use href="#i-code"/></svg><span>读懂这个项目</span><svg><use href="#i-arrow"/></svg></button>
+          <button class="sg" data-prompt="检查当前工作区已暂存和未暂存的 Git 改动，按影响列出潜在问题和对应文件。"><svg><use href="#i-diff"/></svg><span>检查代码改动</span><svg><use href="#i-arrow"/></svg></button>
+          <button class="sg" data-prompt="找到项目的测试命令，运行现有测试并定位失败原因。先给我结果，不要修改代码。"><svg><use href="#i-test"/></svg><span>运行测试并排查问题</span><svg><use href="#i-arrow"/></svg></button>
+        </div>
       </div>
     </section>
   </main>
@@ -121,19 +119,28 @@
     <button id="jump" class="icon" aria-label="回到最新消息" aria-hidden="true" tabindex="-1"><svg><use href="#i-up"/></svg></button>
     <div id="commandList" role="listbox" aria-label="快捷指令" hidden></div>
     <div id="queueBar" hidden></div>
+    <div id="homeTools">
+      <div id="launchRow">
+        <button class="workspace" id="btnState" aria-label="会话设置" aria-haspopup="dialog" aria-controls="sheet">
+          <svg class="host-icon"><use href="#i-computer"/></svg><svg class="prefs-icon"><use href="#i-gear"/></svg>
+          <span class="tool-label">会话设置</span><span id="hostName">本机</span><svg class="swap"><use href="#i-switch"/></svg>
+          <i class="dot"></i><span id="engineStatus" role="status">启动中</span>
+        </button>
+        <button class="quota-pill" id="btnQuotaPill" aria-label="查看官方额度" aria-haspopup="dialog" aria-controls="quotaSheet" hidden><span class="tool-label">订阅额度</span><span class="quota-vial" aria-hidden="true"><span class="quota-vial-fill" id="quotaVialFill"></span></span><span id="quotaPillText">额度</span></button>
+        <button class="workspace" id="btnWorkspace" aria-label="切换项目"><svg><use href="#i-folder"/></svg><span id="workspaceName">切换项目</span><svg class="swap"><use href="#i-switch"/></svg></button>
+        <button class="icon" id="btnTerm" aria-label="打开终端"><svg><use href="#i-term"/></svg><span class="tool-label">终端</span></button>
+        <button class="icon" id="btnTools" aria-label="全部功能"><svg><use href="#i-grid"/></svg><span class="tool-label">全部功能</span></button>
+      </div>
+    </div>
     <div class="composer" id="composer">
       <div id="attachment" hidden></div>
       <textarea id="inp" rows="1" maxlength="24000" aria-label="输入消息" enterkeyhint="send" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="给 Codex 发消息…"></textarea>
       <div class="controls">
         <button class="icon" id="btnAdd" aria-label="添加附件与工具"><svg><use href="#i-add"/></svg></button>
-        <button class="model" id="btnModel" aria-label="模型与思考强度" aria-controls="modelPicker" aria-haspopup="dialog"><span id="modelLabel">模型</span><svg><use href="#i-down"/></svg></button>
         <button type="button" class="mode-pill-btn" id="btnMode" aria-label="运行模式" aria-controls="modeSheet" aria-haspopup="dialog" hidden>
-          <svg class="mode-shield" aria-hidden="true"><use href="#i-shield"/></svg>
-          <span class="mode-prefix" hidden>模式</span>
-          <span id="modePillLabel">模式</span>
-          <svg class="mode-chev" aria-hidden="true"><use href="#i-down"/></svg>
+          <svg class="mode-shield" aria-hidden="true"><use href="#i-shield"/></svg><span id="modePillLabel">模式</span>
         </button>
-        <button class="state" id="btnState" aria-label="引擎状态"><i class="dot"></i><span id="engineStatus" role="status">启动中</span></button>
+        <button class="model" id="btnModel" aria-label="模型与思考强度" aria-controls="modelPicker" aria-haspopup="dialog"><span id="modelLabel">模型</span><svg><use href="#i-down"/></svg></button>
         <button class="icon" id="btnMic" aria-label="语音输入" hidden><svg><use href="#i-mic"/></svg></button>
         <button class="send icon" id="btnSend" aria-label="发送" disabled><svg><use href="#i-up"/></svg></button>
       </div>
@@ -142,6 +149,10 @@
   </div>
 </div>
 <div class="scrim" id="scrim" hidden></div>
+<section class="sheet panel" id="threadMenu" role="dialog" aria-modal="true" aria-labelledby="threadMenuTitle" hidden>
+  <div class="heading"><h2 id="threadMenuTitle">对话工具</h2><button class="icon" id="btnThreadClose" aria-label="关闭对话工具"><svg><use href="#i-close"/></svg></button></div>
+  <div id="threadTools"></div>
+</section>
 <aside class="drawer panel" id="drawer" role="dialog" aria-modal="true" aria-label="会话记录" hidden>
   <div class="heading">
     <button class="icon" id="btnCloseDrawer" aria-label="关闭会话记录"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
@@ -162,6 +173,7 @@
 </aside>
 <section id="modelPicker" class="sheet panel picker" role="dialog" aria-modal="true" aria-labelledby="modelHeading" hidden>
   <div class="pick-head">
+    <button id="pickerBack" class="icon" aria-label="返回思考强度" hidden><svg><use href="#i-right"/></svg></button>
     <h2 id="modelHeading">选择模型</h2>
     <button id="pickerEngine" class="engine-link" aria-label="切换对话引擎"><span></span><svg><use href="#i-down"/></svg></button>
     <button id="modelPrefs" class="icon" aria-label="会话设置"><svg><use href="#i-gear"/></svg></button>
@@ -176,10 +188,27 @@
     <button class="action" id="switchProviderModel" hidden>新建对话</button>
   </div>
   <div id="reasonBar" hidden>
-    <div class="reason-heading"><span id="reasonTitle">思考强度</span><strong id="effortLevel" hidden></strong></div>
+    <div class="reason-heading"><span id="reasonTitle">思考强度</span></div>
+    <button id="effortModel" type="button" aria-controls="modelList" aria-label="选择模型" hidden>
+      <span id="effortLevel"></span>
+      <span class="effort-model-name"><span id="effortName"></span><svg><use href="#i-right"/></svg></span>
+    </button>
     <div id="effortTrack" hidden>
-      <div class="effort-rail" aria-hidden="true"><span id="effortMarks"></span></div>
-      <input id="effortRange" type="range" min="0" step="1" aria-labelledby="reasonTitle">
+      <div class="effort-rail" aria-hidden="true">
+        <span class="effort-fill">
+          <span class="effort-light"></span>
+          <span id="effortStars"></span>
+          <span id="effortOrbit"></span>
+        </span>
+        <span id="effortMarks"></span>
+        <span class="effort-knob"><span id="effortBurst"></span></span>
+      </div>
+      <input id="effortRange" type="range" min="0" step="1" aria-label="思考强度">
+      <button id="effortInfinity" type="button" aria-label="持续模式" aria-pressed="false" hidden>
+        <svg viewBox="0 0 32 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true">
+          <path d="M16 10C12 5 10.7 3.5 7.8 3.5a6.5 6.5 0 0 0 0 13C14 16.5 18 3.5 24.2 3.5a6.5 6.5 0 0 1 0 13C21.3 16.5 20 15 16 10Z"/>
+        </svg>
+      </button>
     </div>
     <div id="reasonList" role="group" aria-labelledby="reasonTitle"></div>
   </div>
@@ -407,13 +436,13 @@
   <div class="term-actions"><button id="termLogin">设备码登录</button><button id="termBrowser">浏览器登录</button><button id="termApiKey">API Key 登录</button><button id="termCheck">检查登录</button><button id="termReconnect">重新连接</button></div>
   <div class="tin"><span>$</span><input id="tinp" aria-label="终端命令" enterkeyhint="go" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入命令"><button id="termRun" class="icon" aria-label="执行命令"><svg><use href="#i-up"/></svg></button></div>
 </section>
-<dialog id="permission" aria-labelledby="approvalHeading" aria-describedby="approvalDetail">
-  <h2 id="approvalHeading">允许这次操作？</h2>
+<dialog id="permission" aria-labelledby="approvalHeading" aria-describedby="approvalDetail approvalNote">
+  <div class="approval-info"><span>权限请求</span><span id="approvalNote"></span></div>
+  <h2 id="approvalHeading">允许这次操作吗？</h2>
   <div id="approvalDetail">
     <p id="approvalTitle"></p>
     <pre id="approvalCommand" dir="ltr"></pre>
   </div>
-  <p id="approvalNote" class="note"></p>
   <div class="choices" id="approvalChoices"><button id="btnDeny" autofocus>拒绝</button><button class="action" id="btnApprove" disabled>仅允许这次</button></div>
   <div class="choices" id="approvalOptionChoices" hidden></div>
 </dialog>

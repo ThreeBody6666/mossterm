@@ -17,10 +17,10 @@ const Plugins = (() => {
     },
     {
       id: 'quotaVial',
-      name: '顶栏额度液位胶囊',
+      name: '剩余额度指示器',
       scope: '效率插件',
       defaultOn: true,
-      desc: '在主界面顶栏常驻迷你额度液位，点一下直接查看官方剩余配额与重置时间，并在模型列表右侧展示对应余量角标。',
+      desc: '在首页工具栏和对话工具中显示额度。点按查看剩余配额与重置时间，模型列表也会显示对应余量。',
     },
     {
       id: 'prismTheme',
@@ -274,6 +274,7 @@ const Plugins = (() => {
     const btn = $('#btnMode');
     const info = modeInfo();
     btn.hidden = !info;
+    $('#btnScope').dataset.risk = info?.current?.risk || 'normal';
     if (!info) return;
     const cur = info.current;
     const name = cur?.name || '模式';
@@ -281,9 +282,7 @@ const Plugins = (() => {
     btn.disabled = modeBlocked(info);
     btn.setAttribute('aria-label', cur ? '运行模式，当前为' + name : '运行模式');
     btn.title = cur ? '运行模式 · ' + name : '运行模式';
-    const short = name === '工作区可写' ? '可写' : name === '只读分析' ? '只读' : name === 'Default' ? '默认' : '';
-    btn.querySelector('.mode-prefix').hidden = !short;
-    $('#modePillLabel').textContent = short || name;
+    $('#modePillLabel').textContent = name === '工作区可写' ? '可写' : name === '只读分析' ? '只读' : name;
   }
 
   function openModeSheet() {
@@ -317,7 +316,11 @@ const Plugins = (() => {
           <button type="button" id="modeConfirmOk"${disabled ? ' disabled' : ''}>确认开启</button>
         </div>
       </div>`;
-      $('#modeConfirmCancel').onclick = () => { pendingMode = null; renderModeSheet(); };
+      $('#modeConfirmCancel').onclick = () => {
+        pendingMode = null;
+        renderModeSheet();
+        $$('[data-mode-val]',body).find(b=>b.dataset.modeVal===target.value)?.focus({preventScroll:true});
+      };
       $('#modeConfirmOk').onclick = () => { pendingMode = null; apply(target); };
       $('#modeConfirmCancel').focus({preventScroll:true});
     } else {
@@ -347,12 +350,11 @@ const Plugins = (() => {
       : '由 ' + Picker.label() + ' 提供，在当前对话中切换。';
 
     function apply(item) {
-      if (modeBlocked(info)) return;
+      if (panel !== 'modeSheet' || modeBlocked(info)) return;
       if (startup) return LocalEngine.applyStartupMode(item.value);
       closePanel();
       if (info.source === 'config') return setConfig('mode', item.value);
-      const result = Codex.acpSetMode(ACP.connectionId || '', item.value);
-      if (result !== 'sent' && result !== 'ok') toast('未能切换运行模式');
+      applyConfig({id:'mode',value:item.value,viaModes:true}, () => Codex.acpSetMode(ACP.connectionId || '',item.value));
     }
   }
 
@@ -1211,14 +1213,28 @@ const Plugins = (() => {
 
   /* ===== In-App Update Checker (Manual trigger only — zero automatic network calls) ===== */
   function parseSemver(v) {
-    const m = String(v || '').trim().replace(/^v/i, '').match(/^(\d+)\.(\d+)\.(\d+)/);
-    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+    const match = String(v || '').trim().match(/^v?(\d+)\.(\d+)\.(\d+)(?:-([A-Za-z0-9.-]+))?/i);
+    return {
+      core: match ? match.slice(1,4).map(Number) : [0, 0, 0],
+      prerelease: match?.[4]?.split('.') || [],
+    };
   }
 
   function compareSemver(a, b) {
-    const pa = parseSemver(a), pb = parseSemver(b);
-    for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] > pb[i] ? 1 : -1;
-    return 0;
+    const left = parseSemver(a), right = parseSemver(b);
+    for (let i = 0; i < 3; i++) {
+      if (left.core[i] !== right.core[i]) return Math.sign(left.core[i] - right.core[i]);
+    }
+    const pa = left.prerelease, pb = right.prerelease;
+    if (!pa.length || !pb.length) return Math.sign(pb.length - pa.length);
+    for (let i = 0; i < Math.min(pa.length,pb.length); i++) {
+      if (pa[i] === pb[i]) continue;
+      const numericA = /^\d+$/.test(pa[i]), numericB = /^\d+$/.test(pb[i]);
+      if (numericA && numericB) return Math.sign(Number(pa[i]) - Number(pb[i]));
+      if (numericA !== numericB) return numericA ? -1 : 1;
+      return pa[i] > pb[i] ? 1 : -1;
+    }
+    return Math.sign(pa.length - pb.length);
   }
 
   function formatBytesMB(bytes) {

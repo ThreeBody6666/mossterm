@@ -9,6 +9,7 @@ const vm=require('node:vm');
 const {pathToFileURL}=require('node:url');
 const {execFileSync}=require('node:child_process');
 const {chromium}=require('playwright');
+const {tapSessionTool} = require('./ui-session');
 const {bridgeFixture}=require('./test-ui');
 const root=path.resolve(process.env.WEB_ASSETS || path.join(__dirname,'../src/www'));
 const origin='https://workbench.invalid';
@@ -194,7 +195,7 @@ async function main(){
   const done=async text=>{await page.evaluate(t=>{fixture.chunk(t);fixture.done();},text);await visible('.assistant .macts');};
   const ask=async t=>{await fill(t);await tap('#btnSend');};
   const newChat=async()=>{await tap('#btnNew');await ready();};
-  const feature=async id=>{await tap('#btnTools');await tap('#allTools [data-go='+id+']');};
+  const feature=async id=>{await tapSessionTool(page,'#btnTools');await tap('#allTools [data-go='+id+']');};
   const action=async id=>{await tap('#btnAdd');await tap('#actionBody [data-go='+id+']');};
   const waitForIdle=()=>page.waitForFunction(()=>!state.busy && state.queue.length===0);
   const shot=async name=>{
@@ -206,7 +207,7 @@ async function main(){
   let last='';
   try {
     await page.goto(homepage);await ready();await shot('home');
-    await tap('#btnTools');await shot('features');
+    await tapSessionTool(page,'#btnTools');await shot('features');
     await el('#allSearch').fill('api key');
     check(await page.locator('#allTools [data-go=channels]').count()===1,'支持按 api key 搜索渠道设置');
     await el('#allSearch').fill('/changes');
@@ -631,7 +632,7 @@ async function main(){
       state.queue[0].images[0]==='/root/imports/photo.png' && state.queue[0].text.includes('描述')) && (await txt('#queueBar')).includes('已暂停'),
       '仅图片排队在原生拒绝后暂停并保留该项，未覆盖正在编辑的草稿');
     await tap('#queueBar [data-q=list]');await tap('[data-go=drop-0]');await hidden('#queueBar');await fill('');
-    await tap('#btnState');await tap('#btnAlerts');
+    await tapSessionTool(page,'#btnState');await tap('#btnAlerts');
     check(await txt('#alertStatus')==='已关闭' && !await page.evaluate(()=>fixture.alertCalls) && !await el('#alert-enabled').isChecked(),'后台提醒默认关闭，浏览设置不会申请权限');
     await el('#alert-enabled').check();await el('#alert-error').uncheck();await tap('#saveAlerts');
     check((await txt('#alertStatus')).includes('等待系统确认') && await page.evaluate(()=>fixture.alertCalls===1 && !fixture.alerts.error && fixture.alerts.permission && fixture.alerts.done),'保存时才请求系统权限，勾选的类别正确传给主机');

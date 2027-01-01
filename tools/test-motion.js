@@ -196,6 +196,61 @@ async function main() {
     });
     check(flicked,'快速短滑可按速度关闭，无需拖满距离');
     await settled();
+    for (const ratio of [.3,.7]) {
+      const held=await evalPage(async fraction=>{
+        const sheet=$('#enginePicker'),shade=$('#scrim'),heading=$('#engineHeading');
+        const sample=()=>[sheet.getBoundingClientRect().top,+getComputedStyle(shade).opacity];
+        const point=(type,y)=>heading.dispatchEvent(new PointerEvent(type,{
+          bubbles:true,clientX:140,clientY:y,pointerType:'touch',pointerId:12,isPrimary:true
+        }));
+        $('#btnEngine').click();
+        for(const a of [...sheet.getAnimations(),...shade.getAnimations()]) {
+          a.pause();a.currentTime=fraction*a.effect.getTiming().duration;
+        }
+        const from=sample(), y=Math.round(from[0]+28);
+        point('pointerdown',y);
+        await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+        const grabbed=sample();
+        point('pointermove',y+25);
+        const moved=sample();
+        point('pointercancel',y+25);
+        return {from,grabbed,moved,rest:sheet.offsetTop};
+      },ratio);
+      check(held.from[0]>held.rest+.5 && Math.abs(held.grabbed[0]-held.from[0])<1 &&
+        Math.abs(held.grabbed[1]-held.from[1])<.015 && Math.abs(held.moved[0]-held.from[0]-25)<1,
+        '底部面板入场 '+ratio*100+'% 接手拖动时位置和遮罩连续',held);
+      await opened('enginePicker');
+      check(await evalPage(()=>!sheetDrag && !$('#enginePicker').style.transform && !$('#scrim').style.opacity),
+        '系统取消触摸后面板复位，不残留手势样式');
+      const h=await page.locator('#engineHeading').boundingBox();
+      const x=Math.round(h.x+10),y=Math.round(h.y+h.height/2);
+      await touch('Start',x,y);
+      for (let dy=15;dy<=135;dy+=15) await touch('Move',x,y+dy);
+      await frame();
+      check(await evalPage(()=>sheetDrag?.offset>110),'标题区下拉不被原生纵向滚动抢走');
+      await page.waitForTimeout(70);await touch('End');await settled();
+      const level=await evalPage(fraction=>{
+        const picker=$('#modelPicker'),trigger=$('#btnModel');
+        const read=()=>[picker.getBoundingClientRect().top,+getComputedStyle(picker).opacity];
+        const seek=()=>{
+          for(const a of picker.getAnimations()) {a.pause();a.currentTime=fraction*a.effect.getTiming().duration;}
+          return read();
+        };
+        trigger.focus();trigger.click();
+        const opening=seek();closePanel();
+        const closing=read(),retiring=seek();
+        trigger.click();
+        return {opening,closing,retiring,reopened:read()};
+      },ratio);
+      const same=(a,b)=>Math.abs(a[0]-b[0])<1 && Math.abs(a[1]-b[1])<.015;
+      check(level.opening[1]>0 && level.opening[1]<1 && same(level.opening,level.closing) &&
+        level.retiring[1]<level.opening[1] && same(level.retiring,level.reopened),
+        '连续开关思考强度浮窗 '+ratio*100+'% 可原位反向',level);
+      await opened('modelPicker');
+      check(await evalPage(()=>document.activeElement===$('#effortModel') && !$('#effortRange').disabled &&
+        $$('.panel:not([hidden])').length===1),'旧动画不会抢走已重开浮窗的焦点');
+      await page.keyboard.press('Escape');await settled();
+    }
     // An Android WebView can report canGoBack() == false while a panel is open.
     // Exercise the actual Activity entry point without a browser history entry.
     const depth=await evalPage(()=>{appInfo.nativeBack=true;return history.length;});

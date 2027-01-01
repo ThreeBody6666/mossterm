@@ -1404,7 +1404,7 @@ const Workbench = (() => {
       ['记录与设置','export','share','选择消息导出','生成长图、网页、Markdown、纯文本或回放 JSON'],
       ['记录与设置','replay','clock','回放对话','从本地 JSON 文件逐条查看或引用'],
       ['记录与设置','appearance','palette','外观与输入','配色（含黑曜棱镜）、字号、过程折叠和快捷键'],
-      ['记录与设置','plugins','spark','扩展插件','Antigravity 思考滑条、顶栏额度液位与光学主题'],
+      ['记录与设置','plugins','spark','扩展插件','Antigravity 思考滑条、剩余额度与光学主题'],
       ['记录与设置','mcp','plug','MCP 服务器','可视化管理 Codex 与 Antigravity MCP 工具服务',supports('mcpList')],
       ['记录与设置','ssh','ssh','SSH 远程主机','手机安全遥控电脑与云服务器（0600 私钥存储）',supports('sshList')],
       ['记录与设置','settings','gear','会话设置','登录、连接和上下文用量'],
@@ -1447,8 +1447,9 @@ const Workbench = (() => {
   }
   function help() {
     const sections=[
-      ['引擎和模型','点顶部的引擎名称切换 Codex 和 Antigravity。新对话沿用项目文件，原记录、草稿和待发消息留在原对话。Antigravity 需单独登录 Google。点输入栏下的模型名，搜索名称或型号，再按需调整推理强度。可用选项由引擎提供。'],
-      ['从项目开始','点首页的项目文件，进入文件夹后选择「在此新建对话」。终端和对话将共用这个目录。要查找正文或文件名，可在全部功能中选择「搜索项目」。'],
+      ['引擎和模型','点顶部的引擎名切换 Codex 和 Antigravity。新对话沿用当前项目，原记录、草稿和待发消息留在原对话。Antigravity 需单独登录 Google。'],
+      ['思考强度和权限','点输入框下方的模型名。Codex 提供多个思考档位时，拖动滑块调整强度，点滑块上方的档位名进入模型列表。点盾牌查看或切换运行模式。可用选项由当前引擎提供。'],
+      ['从项目开始','点输入框左下角的「+」，选择「项目文件」。进入文件夹后选择「在此新建对话」，终端和对话将共用这个目录。要查找正文或文件名，可在全部功能中选择「搜索项目」。'],
       ['查看提交','在已有 Git 仓库打开「代码改动」，可查工作区、提交历史和本地分支。点分支只查看记录。查看单次提交或某个文件的差异后，可以起草审查请求，检查后再发送。'],
       ['转移项目','从 ZIP 导入到新目录，或勾选文件保存为 ZIP。隐藏项、常见密钥、依赖目录及 .git 历史会跳过。导出的 ZIP 适合分享源码，不能用作完整备份。'],
       ['模型渠道','填好 HTTPS 地址和协议后，点「拉取模型」搜索并选择模型，也可手填 ID。点「测试连接」会向所选模型发送简短请求，可能计费。保存后可在同一个渠道收藏和切换多个模型。密钥只保留到进程退出或主动清除。'],
@@ -1584,7 +1585,7 @@ const Workbench = (() => {
     $('#btnQueue').onclick=()=>stage(); $('#btnInterrupt').onclick=()=>stage(true);
     $('#actionClose').onclick=$('#workClose').onclick=closePanel;
     $('#workBack').onclick=()=>{ if (!back()) closePanel(); };
-    $('#launchRow').onclick=$('#threadBar').onclick=clickAction;
+    $('#threadBar').onclick=clickAction;
     $('#attachment').onclick=e=>{
       const b=e.target.closest('button'); if (!b) return;
       if (b.dataset.remove!=null) removeReference(state.refs[b.dataset.remove]);

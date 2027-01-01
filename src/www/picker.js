@@ -2,7 +2,7 @@
 const Picker = (() => {
   const has = method => hasBridge && typeof Codex[method] === 'function';
   const names = {codex:'Codex',antigravity:'Antigravity',direct:'纯聊天'};
-  const reasonNames = {minimal:'极低',light:'轻量',low:'低',medium:'中',high:'高',xhigh:'超高',max:'最高',ultra:'极致',auto:'自动',none:'关闭'};
+  const reasonNames = {minimal:'极低',light:'轻量',low:'低',medium:'中',high:'高',xhigh:'超高',max:'最高',ultra:'Ultra',persistent:'持续模式',auto:'自动',none:'关闭'};
   const modeOptionIds = ['mode', 'approval_mode', 'approval_policy', 'permission_mode', 'review_mode', 'sandbox_mode'];
   let requested = '', switching = '', login = null, error = '', composing = false, pendingModel='', pinnedOnly=false;
   const label = () => names[state.engine] || names.codex;
@@ -64,44 +64,301 @@ const Picker = (() => {
     return '<div class="pick-empty">'+icon('model')+'<b>'+safe(title)+'</b><p>'+safe(description)+'</p>'+
       (action?'<button class="action" data-fix>'+action+'</button>':'')+'</div>';
   }
-  // Keep the native range mounted so a progress update cannot interrupt a drag.
-  function drawEffort(steps, strength) {
-    const bar=$('#reasonBar'), track=$('#effortTrack'), range=$('#effortRange'), level=$('#effortLevel');
-    const selected=steps.findIndex(o=>o.value===strength);
-    const enabled=state.engine==='codex' && steps.length>1 && selected>=0;
-    bar.classList.toggle('codex-effort',enabled);
-    level.hidden=track.hidden=!enabled;
-    if (!enabled) return;
-    const marks=$('#effortMarks');
-    if (marks.childElementCount!==steps.length) marks.innerHTML='<i></i>'.repeat(steps.length);
-    track.style.setProperty('--effort-steps',steps.length);
-    const pending=ACP.configPending;
-    const target=pending?.id==='reasoning_effort' ? steps.findIndex(o=>o.value===pending.value) : -1;
-    range.max=String(steps.length-1);
-    range.disabled=!canSet();
-    function preview(index) {
-      const step=steps[index];
-      if (!step) return;
-      range.value=String(index);
-      const label=reasonName(step);
-      level.textContent=label;
-      range.setAttribute('aria-valuetext',label);
-      track.style.setProperty('--progress',index/(steps.length-1));
-      $$('#reasonList button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
-      [...marks.children].forEach((mark,i)=>mark.classList.toggle('filled',i<index));
+  // Only a connected Codex model with a known level can show the compact picker.
+  let modelView = 'list', effortDrag = null, restoreRangeFocus = false;
+  function cancelDrag() {
+    clearTimeout(effortDrag?.timer);
+    effortDrag = null;
+    const track = $('#effortTrack');
+    delete track.dataset.dragging;
+    delete track.dataset.holding;
+    track.style.removeProperty('--pull');
+  }
+  function supportsEffort() {
+    if (state.channel || state.engine !== 'codex' || ACP.phase !== 'ready') return false;
+    const steps = choices('reasoning_effort');
+    return steps.filter(o => o.value !== 'persistent').length > 1 && steps.some(step => step.value === modelValue('reasoning_effort'));
+  }
+  function positionEffort() {
+    const picker = $('#modelPicker');
+    if (panel !== 'modelPicker' || !picker.classList.contains('quick-effort')) return;
+    const composer = $('#composer').getBoundingClientRect();
+    const anchor = $('#btnModel').getBoundingClientRect();
+    // Use the composer edge, even when a hardware keyboard or large draft changes its height.
+    picker.style.setProperty('--anchor-x', (anchor.left + anchor.width / 2) + 'px');
+    picker.style.setProperty('--anchor-bottom', (innerHeight - composer.top + 9) + 'px');
+  }
+  function setModelView(view) {
+    const picker = $('#modelPicker');
+    cancelDrag();
+    restoreRangeFocus = false;
+    modelView = view;
+    const quick = view === 'quick';
+    picker.classList.toggle('quick-effort',quick);
+    picker.setAttribute('aria-labelledby',quick ? 'effortModel' : 'modelHeading');
+    $('#pickerBack').hidden = view !== 'browse';
+    $('#effortModel').hidden = !quick;
+    $('#modelQuery').value = '';
+    composing = false;
+    picker.scrollTop = 0;
+    if (panel === 'modelPicker') scheduleChrome();
+  }
+  function browseModels() {
+    setModelView('browse');
+    drawModels(true);
+    $('#pickerBack').focus({preventScroll:true});
+  }
+  function back() {
+    if (panel === 'enginePicker' && switching) {
+      const button = $('#engineChoices [aria-pressed=true]');
+      switching = '';
+      drawEngines();
+      button?.focus({preventScroll:true});
+      return true;
     }
-    range.oninput=()=>preview(range.valueAsNumber);
-    range.onchange=()=>{
-      const step=steps[range.valueAsNumber];
-      if (step) set('reasoning_effort',step.value);
+    if (panel !== 'modelPicker') return false;
+    if ($('#modelQuery').value) {
+      $('#modelQuery').value = '';
+      drawModels(true);
+      return true;
+    }
+    if (modelView !== 'browse' || !supportsEffort()) return false;
+    setModelView('quick');
+    drawModels(true);
+    $('#effortModel').focus({preventScroll:true});
+    return true;
+  }
+
+  // Build the two particle layers once. CSS runs only the selected layer.
+  function prepareLights(level) {
+    const orbit = level === 'persistent';
+    if (!orbit && level !== 'ultra') return;
+    const host = $(orbit ? '#effortOrbit' : '#effortStars');
+    if (host.childElementCount) return;
+    const dots = document.createDocumentFragment();
+    for (let i=0; i<(orbit ? 42 : 18); i++) {
+      const dot = document.createElement('i');
+      const layer = i % 3;
+      const period = orbit ? (5 + Math.random()*4)*1.8 : [2.9,2.2,1.7][layer];
+      const phase = orbit ? -period * (i + Math.random())/42 : [-.7,-3.2,-1.2][layer];
+      dot.style.setProperty('--period',period+'s');
+      dot.style.setProperty('--phase',phase+'s');
+      dot.style.setProperty('--size',(.6 + (orbit ? Math.random()*.4 : layer*.2))+'px');
+      if (orbit) {
+        dot.style.setProperty('--radius',(34 + Math.random()*12)+'cqw');
+      } else {
+        dot.style.left = (4 + i*5.25 + 1.7*Math.sin(4*i))+'%';
+        dot.style.top = (50 + 25*Math.cos(2.29*i))+'%';
+        dot.style.opacity = [.6,.8,.9][layer];
+      }
+      dots.append(dot);
+    }
+    host.append(dots);
+  }
+
+  function showLevel(level, gesture) {
+    const bar = $('#reasonBar'), track = $('#effortTrack'), burst = $('#effortBurst');
+    if (bar.dataset.level === level) return;
+    bar.dataset.level = level;
+    track.toggleAttribute('data-lit',level === 'ultra' || level === 'persistent');
+    burst.replaceChildren();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    prepareLights(level);
+    if (gesture && level === 'ultra') {
+      const dots = document.createDocumentFragment();
+      for (let i=0; i<16; i++) {
+        const dot = document.createElement('i');
+        const angle = i * Math.PI / 6 - 1.65 + (i>=12 ? .35 : 0);
+        const radius = i<12 ? 32 + 4*Math.sin(i*2) : 22;
+        dot.style.setProperty('--dx',Math.cos(angle)*radius+'px');
+        dot.style.setProperty('--dy',Math.sin(angle)*radius+'px');
+        dot.style.animationDelay = (i*8 % 19)+'ms';
+        dots.append(dot);
+      }
+      burst.replaceChildren(dots);
+    }
+  }
+
+  // A stable native range handles touch, keyboard and assistive technologies.
+  let lastEffort = null;
+  function drawEffort(options, strength) {
+    const infinity = $('#effortInfinity');
+    const persistent = options.find(o => o.value === 'persistent');
+    const steps = options.filter(o => o !== persistent);
+    const bar = $('#reasonBar'), track = $('#effortTrack'), range = $('#effortRange');
+    const model = modelValue('model');
+    if (steps.some(o => o.value === strength)) lastEffort = {model, strength};
+    const previous = lastEffort?.model === model ? lastEffort.strength : 'high';
+    const selected = Math.max(0,steps.findIndex(o => o.value === previous));
+    const enabled = supportsEffort();
+    const quick = modelView === 'quick';
+    bar.classList.toggle('codex-effort',enabled);
+    if (enabled) bar.hidden = modelView === 'browse';
+    track.hidden = !enabled;
+    infinity.hidden = !enabled || !persistent;
+    bar.classList.toggle('has-infinity',!infinity.hidden);
+    if (!enabled) {
+      delete bar.dataset.level;
+      track.removeAttribute('data-lit');
+      $('#reasonTitle').textContent = '思考强度';
+      cancelDrag();
+      return;
+    }
+    const marks = $('#effortMarks');
+    if (marks.childElementCount !== steps.length) marks.innerHTML = '<i></i>'.repeat(steps.length);
+    const pending = ACP.configPending;
+    const current = pending?.id === 'reasoning_effort' ? pending.value : strength;
+    const continuous = persistent && current === persistent.value;
+    const target = steps.findIndex(o => o.value === current);
+    infinity.disabled = !canSet();
+    infinity.onclick = () => {
+      if (!infinity.hidden && !effortDrag) set('reasoning_effort', continuous ? steps[selected].value : persistent.value);
     };
-    range.onpointercancel=()=>preview(selected);
-    if (range.disabled || !range.matches(':active')) preview(target<0?selected:target);
-    else preview(range.valueAsNumber);
+    const currentName = title('model') || '选择模型';
+    $('#effortName').textContent = currentName;
+    $('#effortModel').title = '切换模型 · ' + currentName;
+    range.max = String(steps.length - 1);
+    if (target >= 0 && document.activeElement === range) restoreRangeFocus = true;
+    range.disabled = !canSet();
+    if (range.disabled) cancelDrag();
+    if (restoreRangeFocus && !pending) {
+      if (!range.disabled && document.activeElement === document.body) range.focus({preventScroll:true});
+      restoreRangeFocus = false;
+    }
+    function preview(index, active = false, gesture = false) {
+      const step = active ? persistent : steps[index];
+      if (!step) return;
+      const label = reasonName(step);
+      showLevel(step.value,gesture);
+      infinity.setAttribute('aria-pressed',String(!!active));
+      range.value = String(index);
+      $('#effortLevel').textContent = label;
+      $('#effortModel').setAttribute('aria-label','选择模型，当前为' + currentName + '，思考强度' + label);
+      $('#reasonTitle').textContent = quick ? '思考强度' : '思考强度 · ' + label;
+      range.setAttribute('aria-valuetext',label);
+      if (!track.hasAttribute('data-dragging')) track.style.setProperty('--progress',index / (steps.length - 1));
+      [...marks.children].forEach((mark,i) => mark.classList.toggle('filled',i < index));
+    }
+    // Capture the full rail on models with a separate persistent endpoint.
+    // The native range remains keyboard accessible and keeps the engine's IDs.
+    const last = steps.length - 1;
+    const holdMs = 1000;
+    function move(e) {
+      const d = effortDrag;
+      if (!d || d.pointer !== e.pointerId) return;
+      const delta = e.clientX - d.start;
+      if (d.button && delta > -15 && !d.moved) return;
+      if (Math.abs(delta) >= 3) d.moved = true;
+      if (d.moved && !d.locked) track.dataset.dragging = '';
+      const offset = e.clientX - d.left;
+      const progress = Math.max(0,Math.min(1,offset/d.width));
+      const extra = offset - d.width;
+      if (extra <= d.threshold - 7) {
+        clearTimeout(d.timer);
+        d.timer = null;
+        d.locked = false;
+        delete track.dataset.holding;
+      } else if (extra >= d.threshold && !d.timer && !d.button) {
+        track.dataset.holding = '';
+        d.timer = setTimeout(() => {
+          if (d !== effortDrag || panel !== 'modelPicker' || !canSet() || document.hidden) return;
+          d.locked = true;
+          delete track.dataset.holding;
+          delete track.dataset.dragging;
+          preview(last,true);
+        },holdMs);
+      }
+      if (d.locked) return;
+      const pull = Math.max(0,Math.min(1,extra/d.threshold));
+      track.style.setProperty('--pull',26*pull*(1-.44*pull)+'px');
+      track.style.setProperty('--progress',progress);
+      preview(Math.round(progress*last),false,true);
+    }
+    track.onpointerdown = e => {
+      if (!persistent || range.disabled || !e.isPrimary || e.button !== 0 || effortDrag) return;
+      const button = infinity.contains(e.target);
+      if (button && !continuous) return;
+      const rect = range.getBoundingClientRect();
+      const thumb = parseFloat(getComputedStyle(track).getPropertyValue('--thumb'));
+      const width = rect.width - thumb, left = rect.left + thumb/2;
+      const delta = e.clientX - left - width*range.valueAsNumber/last;
+      if (width <= 0) return;
+      // On touch screens the infinity icon itself must be reachable as the target.
+      const threshold = Math.min(80,track.clientWidth - rect.width);
+      effortDrag = {pointer:e.pointerId,start:e.clientX,button,width,threshold,
+        left:left + (!button && !continuous && Math.abs(delta)<thumb/2 ? delta : 0)};
+      track.style.setProperty('--hold',holdMs+'ms');
+      track.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      move(e);
+    };
+    track.onpointermove = persistent ? move : null;
+    track.onpointerup = e => {
+      const d = effortDrag;
+      if (!persistent || !d || d.pointer !== e.pointerId) return;
+      const index = d.button && !d.moved ? selected : range.valueAsNumber;
+      cancelDrag();
+      preview(index,d.locked);
+      set('reasoning_effort',d.locked ? persistent.value : steps[index].value);
+    };
+    track.onpointercancel = track.onlostpointercapture = e => {
+      if (!persistent || effortDrag?.pointer !== e.pointerId) return;
+      cancelDrag();
+      preview(selected,continuous);
+    };
+    // The native range owns the discrete value, keyboard steps and final change.
+    // Only the paint follows the pointer between stops.
+    range.onpointerdown = e => {
+      if (persistent || range.disabled || !e.isPrimary || e.button !== 0) return;
+      const rect = range.getBoundingClientRect();
+      const thumb = parseFloat(getComputedStyle(track).getPropertyValue('--thumb'));
+      const width = rect.width - thumb;
+      if (width <= 0) return;
+      const left = rect.left + thumb / 2;
+      const delta = e.clientX - left - width * range.valueAsNumber / (steps.length - 1);
+      effortDrag = {pointer:e.pointerId, start:e.clientX, width, left:left + (Math.abs(delta) < thumb / 2 ? delta : 0)};
+    };
+    range.onpointermove = e => {
+      const d = effortDrag;
+      if (!d || d.pointer !== e.pointerId || (!track.hasAttribute('data-dragging') && Math.abs(e.clientX-d.start)<3)) return;
+      track.dataset.dragging = '';
+      track.style.setProperty('--progress',Math.max(0,Math.min(1,(e.clientX-d.left)/d.width)));
+    };
+    range.onpointerup = range.onlostpointercapture = e => {
+      if (effortDrag?.pointer !== e.pointerId) return;
+      cancelDrag();
+      preview(range.valueAsNumber,continuous && range.valueAsNumber === selected);
+    };
+    range.onpointercancel = e => {
+      if (effortDrag?.pointer !== e.pointerId) return;
+      cancelDrag();
+      preview(selected,continuous);
+    };
+    range.oninput = () => preview(range.valueAsNumber,false,true);
+    range.onchange = () => {
+      cancelDrag();
+      const step = steps[range.valueAsNumber];
+      if (step && panel === 'modelPicker' && !track.hidden && !bar.hidden && !range.disabled) set('reasoning_effort',step.value);
+    };
+    preview(effortDrag ? range.valueAsNumber : target < 0 ? selected : target, effortDrag ? effortDrag.locked : continuous);
+    positionEffort();
   }
   function drawModels(reset=false) {
     if (panel!=='modelPicker') return;
     const input=$('#modelQuery'), list=$('#modelList'), reason=$('#reasonList');
+    if (modelView !== 'list' && !supportsEffort()) setModelView('list');
+    if (modelView === 'quick') {
+      $('#providerTools').hidden = true;
+      $('#reasonBar').hidden = false;
+      $('#modelPicker').classList.remove('short-list','custom-models');
+      const status=$('#pickerStatus');
+      status.dataset.error=error?'1':'0';
+      status.textContent=error || (state.busy?'本轮结束后可以调整思考强度':
+        !canSet() && !ACP.configPending?'当前连接暂时无法切换配置':'');
+      $('#effortTrack').setAttribute('aria-busy',String(!!ACP.configPending));
+      drawEffort(choices('reasoning_effort'),modelValue('reasoning_effort'));
+      return;
+    }
     const provider=state.channel && has('openChannel') && Workbench.profile();
     const models=provider?Workbench.channelModels(provider.id):state.channel?[]:choices('model'), reasons=state.channel?[]:choices('reasoning_effort');
     const current=modelValue('model'), strength=modelValue('reasoning_effort');
@@ -132,7 +389,7 @@ const Picker = (() => {
     const prevY=reset?0:list.scrollTop, prevX=reason.scrollLeft;
     const focus=document.activeElement;
     const focusGroup=list.contains(focus)?list:reason.contains(focus)?reason:null;
-    $('#modelPicker').classList.toggle('short-list',models.length>0 && models.length<6);
+    $('#modelPicker').classList.toggle('short-list',models.length>0 && models.length<=8);
     $('#modelPicker').classList.toggle('custom-models',!!provider);
     $('#pickerEngine').setAttribute('aria-label','切换对话引擎，当前为'+label());
     $('#pickerEngine span').textContent=label();
@@ -177,7 +434,7 @@ const Picker = (() => {
     } else {
       reason.classList.remove('prism-slider-host');
       $('#reasonBar').hidden=!reasons.length;
-      reason.innerHTML=reasons.map(o=>'<button data-value="'+safe(o.value)+'" aria-pressed="'+(o.value===strength)+'" title="'+safe(o.description||o.name||o.value)+'"'+blocked+'>'+safe(reasonName(o))+'</button>').join('');
+      reason.innerHTML=supportsEffort() ? '' : reasons.map(o=>'<button data-value="'+safe(o.value)+'" aria-pressed="'+(o.value===strength)+'" title="'+safe(o.description||o.name||o.value)+'"'+blocked+'>'+safe(reasonName(o))+'</button>').join('');
       reason.scrollLeft=prevX;
     }
     drawEffort(reasons,strength);
@@ -196,9 +453,13 @@ const Picker = (() => {
     if (signIn && signingIn()) { signIn.textContent=progressLabel();signIn.disabled=true; }
   }
   function models(focusReason=false) {
-    $('#modelQuery').value=''; composing=false; error=''; pendingModel=''; pinnedOnly=false; showPanel('modelPicker');
+    error = ''; pendingModel = ''; pinnedOnly = false;
+    const quick = focusReason === true && supportsEffort();
+    setModelView(quick ? 'quick' : 'list');
+    showPanel('modelPicker');
     drawModels(true);
-    if (focusReason===true) $('#effortTrack:not([hidden]) input, #reasonList [aria-pressed=true]')?.focus({preventScroll:true});
+    if (quick) $('#effortModel').focus({preventScroll:true});
+    else if (focusReason === true) $('#reasonList [aria-pressed=true]')?.focus({preventScroll:true});
     showStrength();
   }
   function showStrength() {
@@ -206,7 +467,14 @@ const Picker = (() => {
     if(item && !$('#reasonBar').hidden) item.scrollIntoView({inline:'nearest',block:'nearest'});
   }
   function complete(problem) {
-    error=problem||''; requested='';drawModels(!problem); if(panel==='modelPicker')showStrength();
+    const returnToEffort = panel === 'modelPicker' && modelView === 'browse' && requested &&
+      !problem && requested === modelValue('model') && supportsEffort();
+    if (returnToEffort) setModelView('quick');
+    error = problem || '';
+    requested = '';
+    drawModels(!problem);
+    if (returnToEffort) $('#effortModel').focus({preventScroll:true});
+    if (panel === 'modelPicker') showStrength();
   }
   function engines() {
     switching=''; showPanel('enginePicker'); drawEngines();
@@ -276,8 +544,14 @@ const Picker = (() => {
     renderSettings();
   }
   function bind() {
-    $('#modelSelect').onclick=$('#btnModel').onclick=()=>models();
-    $('#reasonSelect').onclick=()=>models(true);
+    $('#modelSelect').onclick = () => models();
+    $('#btnModel').onclick = $('#reasonSelect').onclick = () => models(true);
+    $('#effortModel').onclick = browseModels;
+    $('#pickerBack').onclick = () => {
+      $('#modelQuery').value = '';
+      back();
+    };
+    if (typeof ResizeObserver === 'function') new ResizeObserver(positionEffort).observe($('#composer'));
     $('#modelClose').onclick=$('#engineClose').onclick=closePanel;
     $('#enginePrefs').onclick=$('#modelPrefs').onclick=openSettings;
     $('#pickerEngine').onclick=$('#btnEngine').onclick=$('#engineSelect').onclick=engines;
@@ -325,6 +599,10 @@ const Picker = (() => {
         if(appInfo.runtimeIssue)return LocalEngine.open(models);
         return reconnect();
       }
+      if (modelView === 'browse' && b.dataset.value === modelValue('model')) {
+        $('#pickerBack').click();
+        return;
+      }
       set('model',b.dataset.value);
     };
     $('#reasonList').onclick=e=>{const b=e.target.closest('button[data-value]');if(b && !b.disabled && !b.dataset.stepValue)set('reasoning_effort',b.dataset.value);};
@@ -340,5 +618,5 @@ const Picker = (() => {
       if (ACP.phase==='auth')$('#btnRetry').textContent=progressLabel();
     } else if(ACP.phase==='auth' && anti())$('#btnRetry').textContent='去登录';
   }
-  return {bind,models,engines,label,option,choices,title,anti,direct,hasDirect,refresh,complete,canSet,signIn,result};
+  return {bind,cancelDrag,models,engines,label,option,choices,title,anti,direct,hasDirect,refresh,complete,canSet,signIn,result,back,positionEffort};
 })();

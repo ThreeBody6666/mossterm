@@ -104,8 +104,11 @@ async function test(browser,[name,width,height,dpr,raw]){
     await page.touchscreen.tap(width-6,Math.round(height/2));await frame();
     check(await page.evaluate(()=>!panel && $('#drawer').hidden && $('#inp').value==='整理周末出行清单'),'遮罩收起侧栏后原草稿保留');
     await page.evaluate(()=>applyTheme('light'));
-    await click('btnModel');await grounded('modelPicker',false);
-    await safe('#modelClose #modelQuery #modelList #reasonList','模型标题、搜索、选项和档位都在安全区');
+    await click('btnModel');
+    await safe('#effortTrack #effortRange #effortModel','思考强度悬浮在安全区内');
+    await snap('effort');
+    await click('effortModel');await grounded('modelPicker',false);
+    await safe('#pickerBack #modelClose #modelQuery #modelList','模型返回、关闭、搜索和选项都在安全区');
     await snap('models');await close();
     await click('btnEngine');await grounded('enginePicker',false);
     await safe('#engineClose','引擎选择关闭按钮可见');

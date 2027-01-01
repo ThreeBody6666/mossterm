@@ -12,6 +12,7 @@
  *  - Opt-in Tier-2 Plugins: Sandbox HTML/SVG Preview & Schedules Automation
  */
 const { chromium } = require('playwright');
+const {tapSessionTool} = require('./ui-session');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -164,38 +165,45 @@ async function main() {
     // 1. Top-bar Quota Vial Pill visible (idle before query) & opens Quota Quick-Glance Sheet
     check(await page.evaluate(() => !document.querySelector('#btnQuotaPill').hidden &&
       document.querySelector('#btnQuotaPill').dataset.level === 'idle'),
-      '顶栏额度液位胶囊默认展示且未查询前处于 idle 态');
-    await tap('#btnQuotaPill');
+      '额度快捷入口默认展示且未查询前处于 idle 态');
+    await tapSessionTool(page,'#btnQuotaPill');
     await page.waitForSelector('#quotaSheet:not([hidden])');
     await page.waitForFunction(() => document.querySelector('#quotaPillText').textContent.includes('84%'));
     check(await page.evaluate(() =>
       document.querySelector('#quotaSheetBody').textContent.includes('5小时额度') &&
       document.querySelector('#quotaSheetPlan').textContent === 'Plus' &&
       !!document.querySelector('#quotaHeadPlugins')),
-      '点顶栏胶囊一键查询并展示 Codex 官方额度、套餐与插件快捷入口');
+      '点额度按钮查询并展示 Codex 官方额度、套餐与插件快捷入口');
     await tap('#quotaSheetClose');
 
     // 2. Effort lives in the picker. The adjacent composer control opens modes.
-    check(await page.evaluate(() => !document.querySelector('#btnEffort') && !document.querySelector('#btnModel + #btnMode').hidden),
+    check(await page.evaluate(() => !document.querySelector('#btnEffort') && !document.querySelector('#btnMode + #btnModel').hidden),
       '模型旁只有模式入口，不再重复显示思考强度');
     await tap('#btnModel');
     await page.waitForSelector('#modelPicker:not([hidden])');
-    check(await page.evaluate(() => document.querySelectorAll('#reasonList button').length >= 3),
-      'Codex 推理强度在模型选择器内分档显示');
-    await tap('#reasonList [data-value="medium"]');
-    await page.waitForFunction(() => !ACP.configPending && modelValue('reasoning_effort') === 'medium');
-    check(await page.evaluate(() => document.querySelector('#reasonList [aria-pressed=true]').textContent === '中'),
-      '选择 Codex 推理档位后选中状态即时同步');
+    check(await page.evaluate(() => $('#effortMarks').children.length === 4 && !$('#modelList').getClientRects().length &&
+      !$('#reasonList').getClientRects().length && $('#effortModel').title.includes($('#modelLabel').textContent)),
+      'Codex 只显示一条原生强度滑块，模型列表按需展开');
     const effort = page.locator('#effortRange');
     const {x, y, width, height} = await effort.boundingBox();
-    const touch = await page.context().newCDPSession(page);
+    const radius = await effort.evaluate(el=>parseFloat(getComputedStyle(el).getPropertyValue('--thumb'))/2);
     const centerY = Math.round(y + height / 2);
-    await touch.send('Input.dispatchTouchEvent', {
-      type:'touchStart', touchPoints:[{x:Math.round(x + 13 + (width - 26) / 3), y:centerY}],
-    });
-    await touch.send('Input.dispatchTouchEvent', {
-      type:'touchMove', touchPoints:[{x:Math.round(x + width - 13), y:centerY}],
-    });
+    const point = ratio => ({x:Math.round(x+radius+(width-radius*2)*ratio), y:centerY});
+    const touch = await page.context().newCDPSession(page);
+    const drag = (type,ratio) => touch.send('Input.dispatchTouchEvent',{type,touchPoints:ratio==null?[]:[point(ratio)]});
+    await drag('touchStart',2/3);
+    await drag('touchMove',.89);await frame();
+    check(await page.evaluate(() => Math.abs(Number($('#effortTrack').style.getPropertyValue('--progress'))-.89)<.02 &&
+      $('#effortLevel').textContent==='超高' && !lab.config.length),'拖动时滑块跟随实际触点，强度就近预览');
+    await drag('touchCancel');await frame();
+    check(await page.evaluate(() => !lab.config.length && $('#effortLevel').textContent==='高' &&
+      $('#effortRange').valueAsNumber===2),'取消手势后回到引擎确认的档位，不提交');
+    await page.touchscreen.tap(point(1/3).x,centerY);
+    await page.waitForFunction(() => !ACP.configPending && modelValue('reasoning_effort') === 'medium');
+    check(await page.evaluate(() => $('#effortLevel').textContent === '中'),
+      '点击轨道切换档位后同步标题');
+    await drag('touchStart',1/3);
+    await drag('touchMove',1);await frame();
     check(await page.evaluate(() => $('#effortLevel').textContent === '超高' &&
       lab.config.length === 1 && modelValue('reasoning_effort') === 'medium'),
       '拖动原生档位滑块即时预览，松手前不发送更改');
@@ -204,7 +212,11 @@ async function main() {
     await page.waitForFunction(() => !ACP.configPending && modelValue('reasoning_effort') === 'xhigh');
     check(await page.evaluate(() => lab.config.length === 2 &&
       $('#effortRange').getAttribute('aria-valuetext') === '超高'), '松手后仅提交一次并同步当前档位');
-    await tap('#modelClose');
+    await tap('#effortModel');
+    check(await page.isVisible('#modelList') && !await effort.isVisible(),'点击档位标题进入模型列表，不再重叠显示滑块');
+    await tap('#pickerBack');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#modelPicker',{state:'hidden'});
 
     // 2a-2. 完全权限（官方 Codex danger-full-access + never）
     await tap('#btnMode');
@@ -212,6 +224,10 @@ async function main() {
     await page.waitForSelector('#modeConfirmOk');
     check(await page.evaluate(() => !pluginLab.fullAccess && document.querySelector('#modeSheetBody').textContent.includes('逐次确认')),
       '完全权限切换先显示风险确认');
+    await page.evaluate(()=>onSystemBack());
+    check(await page.evaluate(()=>panel==='modeSheet' && !$('#modeConfirmOk') && !pluginLab.fullAccess &&
+      document.activeElement?.dataset.modeVal==='full-access'),'系统返回先取消完全权限确认并还原焦点');
+    await tap('#modeSheetBody [data-mode-val="full-access"]');
     await tap('#modeConfirmOk');
     await page.waitForFunction(() => window.pluginLab.fullAccess === true && !state.restricted);
     check(await page.evaluate(() => LocalEngine.permissionLabel() === '完全权限' && !document.querySelector('#btnMode').hidden
@@ -224,6 +240,28 @@ async function main() {
     // 2b. Official ACP choices replace startup presets when available.
     check(await page.evaluate(() => !document.querySelector('#btnMode').hidden && LocalEngine.permissionLabel() === '工作区可写'),
       '引擎未下发官方模式时仍能从输入栏切换本机权限');
+    await page.evaluate(() => {
+      pluginLab.modes={currentModeId:'read-only',availableModes:[
+        {id:'read-only',name:'Read Only'},{id:'workspace-write',name:'Workspace Write'},{id:'agent-full-access',name:'Full Access'}]};
+      pluginLab.modeCalls=[];
+      Codex.acpSetMode=(connection,id)=>{pluginLab.modeCalls.push(id);return 'sent';};
+      lab.emit('acp_options',{modes:pluginLab.modes});
+    });
+    await page.fill('#inp','权限确认前不发送');
+    await tap('#btnMode');await tap('[data-mode-val="agent-full-access"]');
+    await tap('#modeConfirmOk');
+    await page.evaluate(()=>{lab.emit('acp_options',{modes:pluginLab.modes});$('#btnSend').click();});
+    check(await page.evaluate(()=>ACP.configPending?.viaModes && $('#btnSend').disabled && $('#btnMode').disabled &&
+      $('#modePillLabel').textContent==='只读' && !lab.prompts.length && pluginLab.modeCalls.length===1),
+      'session/set_mode 等待目标模式回执，旧模式推送不会解锁发送');
+    await page.evaluate(()=>lab.emit('acp_config_error','未获授权'));
+    check(await page.evaluate(()=>!ACP.configPending && !$('#btnSend').disabled &&
+      $('#inp').value==='权限确认前不发送' && $('#modePillLabel').textContent==='只读'),'原生模式切换失败保留旧权限和草稿');
+    await tap('#btnMode');await tap('[data-mode-val="workspace-write"]');
+    await page.evaluate(()=>lab.emit('acp_options',{modes:{...pluginLab.modes,currentModeId:'workspace-write'}}));
+    check(await page.evaluate(()=>!ACP.configPending && !$('#btnMode').disabled &&
+      $('#modePillLabel').textContent==='可写' && !lab.prompts.length),'收到匹配回执后才显示新模式，草稿保持未发送');
+    await page.fill('#inp','');
     await page.evaluate(() => window.__injectCodexModes());
     await frame();
     check(await page.evaluate(() => !document.querySelector('#btnMode').hidden &&
@@ -260,7 +298,7 @@ async function main() {
       const mic = document.querySelector('#btnMic');
       const mode = document.querySelector('#btnMode');
       const lbl = document.querySelector('#modelLabel');
-      return !mic.hidden && !mode.hidden && m.nextElementSibling === mode && m.getBoundingClientRect().width >= 105 && lbl.scrollWidth <= lbl.clientWidth + 1;
+      return !mic.hidden && !mode.hidden && mode.nextElementSibling === m && m.nextElementSibling === mic && m.getBoundingClientRect().width >= 105 && lbl.scrollWidth <= lbl.clientWidth + 1;
     }), '360px 窄屏同时开启语音和模式时，模型名称完整展示不被挤压');
     await page.setViewportSize({ width: 390, height: 844 });
     await frame();
@@ -400,7 +438,7 @@ async function main() {
     await page.evaluate(() => window.__injectAntigravityVariants());
     await frame();
     // Query Antigravity quota so model picker shows inline % badges without cross-talk
-    await tap('#btnQuotaPill');
+    await tapSessionTool(page,'#btnQuotaPill');
     await page.waitForFunction(() => document.querySelector('#quotaPillText').textContent.includes('31%'));
     await tap('#quotaSheetClose');
 
@@ -444,7 +482,7 @@ async function main() {
     await tap('#modelClose');
 
     // 4. Open Plugin Center: toggle Obsidian Prism theme ON, toggle Effort Slider OFF
-    await tap('#btnState');
+    await tapSessionTool(page,'#btnState');
     await tap('#btnPlugins');
     await page.waitForSelector('#pluginCatalog');
     await page.locator('[data-toggle-plugin="prismTheme"]').tap();
@@ -469,7 +507,7 @@ async function main() {
       );
       Plugins.refreshAll();
     });
-    await tap('#btnState');
+    await tapSessionTool(page,'#btnState');
     await tap('#btnOverview');
     await page.waitForSelector('#overviewSheet:not([hidden])');
     check(await page.evaluate(() => {
@@ -478,9 +516,14 @@ async function main() {
     }), '对话总览面板正确汇总涉及文件路径与代码块清单');
     await tap('#overviewSheetClose');
 
-    await tap('#btnState');
+    await tapSessionTool(page,'#btnState');
     await tap('#btnUpdateCheck');
     await page.waitForSelector('#updateSheet:not([hidden])');
+    check(await page.evaluate(() =>
+      Plugins.compareSemver('v0.10.0','0.10.0-beta.1') > 0 &&
+      Plugins.compareSemver('v0.10.0-beta.10','0.10.0-beta.2') > 0 &&
+      Plugins.compareSemver('v0.9.9','0.10.0-beta.1') < 0
+    ), '正式版可以升级同系列预览版，预览编号按数字排序');
     check(await page.evaluate(() => pluginLab.updateCalls.length === 0), '打开检查更新面板前绝不自动发起外网请求');
     await tap('#updateCheckNow');
     await page.waitForFunction(() => document.querySelector('#updateSheetBody').textContent.includes('v9.9.9'));
@@ -502,7 +545,7 @@ async function main() {
     check(await page.evaluate(() => !document.querySelector('#testSvgCodeBlock .sandbox-open-btn')),
       '沙盒预览插件默认关闭时对代码块零侵入');
 
-    await tap('#btnState');
+    await tapSessionTool(page,'#btnState');
     await tap('#btnPlugins');
     await page.waitForSelector('#pluginCatalog');
     await page.locator('[data-toggle-plugin="sandboxPreview"]').tap();
@@ -522,7 +565,7 @@ async function main() {
     }), '沙盒预览使用严格隔离 iframe 与零外网 CSP 渲染 SVG');
     await tap('#sandboxSheetClose');
 
-    await tap('#btnState');
+    await tapSessionTool(page,'#btnState');
     await tap('#btnSchedules');
     await page.waitForSelector('#schedulesSheet:not([hidden])');
     await page.fill('#schedTitleInp', '每日巡检');
@@ -536,7 +579,7 @@ async function main() {
       '点击立即运行后收起面板并触发定时任务指令');
 
     // Disable both opt-in plugins and verify zero leftover DOM
-    await tap('#btnState');
+    await tapSessionTool(page,'#btnState');
     await tap('#btnPlugins');
     await page.locator('[data-toggle-plugin="sandboxPreview"]').tap();
     await page.locator('[data-toggle-plugin="schedules"]').tap();
@@ -557,7 +600,7 @@ async function main() {
     });
     check(await page.evaluate(() => !document.querySelector('.moss-tr-bar')),
       '思考过程翻译插件默认关闭时对思考卡片零侵入');
-    await tap('#btnState');
+    await tapSessionTool(page,'#btnState');
     await tap('#btnPlugins');
     await page.locator('[data-toggle-plugin="thoughtTranslate"]').tap();
     await tap('#workClose');
@@ -621,7 +664,7 @@ async function main() {
     check(await page.evaluate(() => window.__nativeTrCalls.length === 1),
       '思考翻译支持走原生 Codex.translateThought 桥接并接收 translate/result 回传');
 
-    await tap('#btnState');
+    await tapSessionTool(page,'#btnState');
     await tap('#btnPlugins');
     await page.locator('[data-toggle-plugin="thoughtTranslate"]').tap();
     await tap('#workClose');
@@ -636,7 +679,7 @@ async function main() {
 
     // 8. Redesigned Virtual Screen Console: orientation + wireless ADB + app chips
     await page.setViewportSize({ width: 390, height: 844 });
-    await tap('#btnState');
+    await tapSessionTool(page,'#btnState');
     await tap('#btnVscreen');
     await page.waitForSelector('#vscreenPanel:not([hidden])');
     await tap('#vsOrient');

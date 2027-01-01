@@ -2,9 +2,9 @@
 
 MossTerm（原 Codex Mobile）是一个独立的 Android 开源移动研发工作台，基于 WebView、Ubuntu / PRoot 和 ACP 桥，支持浏览编辑项目、与 Codex / 反重力 / 自定义模型商对话、查询官方订阅额度与运行本机终端命令。项目与 OpenAI、DeepSeek 和 Antigravity 均无隶属关系。
 
-**MossTerm 0.9.4（vc108）** 现已发布：补上 **「完全权限」**（官方 Codex `danger-full-access` + `approvalPolicy=never` / Antigravity `--dangerously-skip-permissions`）并重做 **运行权限** 页（只读分析 / 工作区可写 / 完全权限 + 风险确认，参考 dsh-Go）；按 dsh-Go 的过程行重做 **思考过程**（单行「思考中…」+ 3 行实时窗口 + 首行预览，点开看全文）与 **工具调用**（32px 单行「动词 · 摘要 + 状态」，点开代码井看命令/输出/diff/exit code，一轮结束折入「已完成 · N 次工具调用」过程组）。同时保留 0.9.3 的官方 ACP 模式/权限选项与原版流式协议。
+**当前开发版本为 MossTerm 0.10.0-beta.1（vc119）**。版本号由 [version.json](version.json) 管理，[更新记录](CHANGELOG.md)列出了本轮界面改动和升级方式。
 
-`v0.9.4` 使用正式包名 `com.codexmobile.terminalapp`（应用名 `MossTerm`），签名与 `v0.6.0`–`v0.9.3` 一致，已有 Ubuntu 运行时的用户可直接安装 **4.32 MB** 的 Lite 包秒速覆盖升级。
+首次安装请从 [GitHub Releases](https://github.com/ThreeBody6666/mossterm/releases) 选择带 ARM64 Ubuntu 运行时的完整 APK。已有对应签名版本和运行时的用户，可按发布说明选择 Lite 包更新。
 
 [上手指南与检查表](docs/QUICKSTART-v94.md) · [开发与测试记录](docs/APP-PROGRESS-2026-12-13.md) · [MIT License](LICENSE) · [开源致谢 NOTICE](NOTICE)
 
@@ -12,7 +12,7 @@ MossTerm（原 Codex Mobile）是一个独立的 Android 开源移动研发工�
 
 ## 免安装体验
 
-在项目根目录运行下面的命令。生成演示只需 Node.js，用浏览器打开生成的 `out/Codex-Mobile-demo.html` 即可。
+在项目根目录运行下面的命令。生成演示只需 Node.js，用浏览器打开生成的 `out/MossTerm-<版本>-demo.html` 即可。
 
 ```sh
 node tools/make-demo.js
@@ -35,7 +35,7 @@ node tools/make-demo.js
 | 会话记录 | 可搜索标题、正文和项目，按收藏、草稿或归档筛选。点「全部文件夹」切换分类，点「批量整理」移动多条会话。大屏可点侧栏外的背景返回。 |
 | 引擎 | 顶栏切换 Codex / 反重力。切换会按引擎、工作目录、渠道和连接标识新建会话；活动任务期间禁止切换，反重力不会回退到 Codex 或 HTTP 渠道。反重力需要独立登录。 |
 | 纯聊天 | 仅发送文字，可只发当前消息或附带最近 4 / 12 轮完整问答，历史上限 48,000 个字符。可预览上下文，阅读表格、引用、任务清单及代码。 |
-| 模型与思考强度 | 点输入栏的模型名，在选择器底部拖动 Codex 滑块或轻点档位。拖动时预览，松手后应用。可用档位由当前模型提供。 |
+| 模型与思考强度 | 点输入栏的模型名打开浮层，拖动滑块或轻点档位。拖动时预览，松手后应用。点浮层中的模型名称可切换模型。可用档位由当前引擎提供。 |
 | 运行模式 | 点模型旁的「模式」切换权限。优先使用引擎提供的实时选项。本机 Codex 未提供实时选项时，可通过新对话切换只读分析、工作区可写或完全权限。开启完全权限需再次确认。 |
 | 系统栏 | 状态栏、导航栏与页面使用同一底色（浅色 `#fcfdfb` / 深色 `#121816`），跟随系统或手动设置；打开面板时同步面板/遮罩底色。 |
 | 项目开发 | 在「切换项目」收藏目录，在「项目文件」新建或编辑 UTF-8 文件。按文件名或内容搜索，跳转到结果行。保存时检查外部修改。回答中的代码块可另存为文件。 |
@@ -144,7 +144,15 @@ vc94 的会话记录在独立离线测试包中通过了模拟器的边缘取色
 | `tools/test-motion.js` | 启用真实 CSS 过渡，测试面板开合、触摸、系统返回和减少动态效果 |
 | `docs/APP-PROGRESS-2026-12-13.md` | 旧版本记录、当前测试结果和复现方式 |
 
-源码不包含 APK、Ubuntu 镜像、签名密钥或账号。项目保留底包的 `classes.dex` 和运行时，替换 `classes2.dex` 与网页资源。此次基于项目的 0.3.7 签名底包构建，底包 SHA-256 见开发记录。需要 JDK 21、Android SDK 平台和构建工具、Node.js 及 Python 3。下面的 Bash 示例使用本地准备的 `ANDROID_JAR`、`BASE_APK`、`KEYSTORE` 以及 PATH 中的构建工具。
+源码不包含 APK、Ubuntu 镜像、签名密钥或账号。项目保留底包的 `classes.dex` 和运行时，替换 `classes2.dex` 与网页资源。此次基于项目的 0.3.7 签名底包构建，底包 SHA-256 见开发记录。需要 JDK 21、Android SDK 平台和构建工具、Node.js 及 Python 3。
+
+准备好 `ANDROID_JAR`、`BASE_APK` 和预览版签名密钥后，运行构建脚本生成完整包、Lite 包、离线演示，并打印校验值。脚本默认读取 `version.json`。如需覆盖版本，请同时传入 `--version` 和 `--code`。
+
+```bash
+node tools/build-release.js --preview --ks "$KEYSTORE"
+```
+
+需要逐步检查打包过程时，可使用下面的 Bash 示例。
 
 ```bash
 set -eu
@@ -154,10 +162,12 @@ javac --release 8 -parameters -encoding UTF-8 -classpath "$ANDROID_JAR" \
   -d "$build/classes" src/*.java
 d8 --lib "$ANDROID_JAR" --min-api 26 --output "$build/dex" \
   "$build"/classes/com/codexmobile/terminalapp/*.class
+version=$(node -p 'require("./version.json").version')
+code=$(node -p 'require("./version.json").versionCode')
 node tools/repack.js "$BASE_APK" "$build/unsigned.apk" src/www \
-  "$build/dex/classes.dex" 0.9.0 104
+  "$build/dex/classes.dex" "$version" "$code" --preview
 zipalign -p -f 4 "$build/unsigned.apk" "$build/aligned.apk"
-apk=out/MossTerm-0.9.0.apk
+apk="out/MossTerm-$version-preview.apk"
 apksigner sign --ks "$KEYSTORE" --out "$apk" "$build/aligned.apk"
 apksigner verify --verbose "$apk"
 zipalign -c -p 4 "$apk"
@@ -187,8 +197,8 @@ python3 tools/make-guide.py docs/QUICKSTART-v94.md out/Codex-Mobile-v94-guide.ht
 网页测试使用 Playwright 与 Chromium，工作台测试还需要 Git。`tools/test-engines.js` 通过模拟 Android 桥检查双引擎、模型面板与系统栏联动。先生成离线演示。若已经运行上面的 APK 校验，可以指定解包目录来验证实际打包的页面。省略 `WEB_ASSETS` 则读取源文件。
 
 ```bash
-node tools/make-demo.js
-WEB_ASSETS="$build/www" WEB_DEMO=out/Codex-Mobile-demo.html node tools/test-ui.js
+node tools/make-demo.js out/MossTerm-demo.html
+WEB_ASSETS="$build/www" WEB_DEMO=out/MossTerm-demo.html node tools/test-ui.js
 WEB_ASSETS="$build/www" node tools/test-workbench.js
 WEB_ASSETS="$build/www" node tools/test-engines.js
 WEB_ASSETS="$build/www" node tools/test-channels.js

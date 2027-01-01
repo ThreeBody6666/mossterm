@@ -108,14 +108,14 @@ async function test() {
     check(!stopped.busy && stopped.ready && stopped.auth==='unknown' && count('acpCancel')===1 &&
       (await page.textContent('.interrupted')).includes('已停止'),'界面收到实际引擎的取消确认，保留会话且登录状态未知');
     await page.tap('#btnModel');await page.waitForSelector('#modelPicker');
+    if (await page.isVisible('#effortModel')) await page.tap('#effortModel');
     const alternative=page.locator('#modelList button[data-i][data-value]:not(.selected):enabled').first();
     const different=await alternative.getAttribute('data-value');
     assert.ok(different && different!==await page.evaluate(()=>modelValue('model')));
     await alternative.tap();
     await until(async()=>{
       await flush();
-      return page.evaluate(id=>!ACP.configPending && modelValue('model')===id &&
-        document.querySelector('#modelList button.selected')?.dataset.value===id,different);
+      return page.evaluate(id=>!ACP.configPending && modelValue('model')===id,different);
     });
     const label=await page.evaluate(id=>{
       const option=ACP.options.find(o=>o.id==='model').options.find(o=>o.value===id);
@@ -123,6 +123,8 @@ async function test() {
     },different);
     check(count('acpConfigure')===1 && await page.textContent('#modelValue')===label &&
       await page.textContent('#modelLabel')===label,'浏览器选择的模型 ID 经过 Java 写入，面板、设置与输入栏同步显示引擎确认的模型');
+    if (await page.isVisible('#effortModel')) await page.tap('#effortModel');
+    check(await page.getAttribute('#modelList button.selected','data-value')===different,'模型列表选中引擎确认的新值');
     await page.tap('#modelClose');await page.tap('#btnSend');
     await until(async()=>{await flush();return page.evaluate(()=>!state.busy);});
     await page.waitForFunction(()=>document.querySelectorAll('.assistant .mbody')[1]?.textContent==='收到');

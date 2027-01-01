@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** Simulated Android bridge. No login, external service, credentials or device. */
 const {chromium}=require('playwright');
+const {tapSessionTool} = require('./ui-session');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
@@ -95,13 +96,16 @@ async function main(){
     for(const [width,height] of [[320,568],[360,352],[390,844],[844,390]]){
       await page.setViewportSize({width,height});await frame();
       check(await page.evaluate(()=>{
-        const other=document.querySelector('#engOther'), title=document.querySelector('#btnEngine'), top=document.querySelector('.top');
-        return other.textContent==='Antigravity' && other.clientWidth>0 && title.scrollWidth<=title.clientWidth+1 &&
-          other.getBoundingClientRect().right<=title.querySelector('svg').getBoundingClientRect().left+1 && top.scrollWidth<=top.clientWidth+1;
-      }),'顶栏直接显示双引擎入口，无重叠 '+width+'×'+height);
+        const title=document.querySelector('#btnEngine'), top=document.querySelector('.top');
+        const rect=title.getBoundingClientRect();
+        return title.ariaLabel.includes('Antigravity') && title.querySelector('#engName').textContent==='Codex' &&
+          Math.abs((rect.left+rect.right)/2-innerWidth/2)<1 && title.scrollWidth<=title.clientWidth+1 &&
+          top.scrollWidth<=top.clientWidth+1 && document.querySelector('#btnSearch').getBoundingClientRect().left>=rect.right;
+      }),'顶栏居中显示当前引擎，保留双引擎入口，无重叠 '+width+'×'+height);
     }
     await page.setViewportSize({width:390,height:844});
-    await tap('#btnModel'); await bars('system','#a9b1ae','#fcfdfb','模型上方匹配遮罩，下方匹配面板');
+    await tap('#btnModel'); await bars('system','#fcfdfb','#fcfdfb','紧凑浮窗不改变系统栏颜色');
+    await tap('#effortModel'); await bars('system','#a9b1ae','#fcfdfb','模型上方匹配遮罩，下方匹配面板');
     check(await page.evaluate(()=>document.querySelector('#modelList button').classList.contains('selected') &&
       document.querySelector('#pickerEngine').ariaLabel.includes('Codex') && document.querySelector('#modelCount').textContent==='12 个'),
       '截图样例中的 12 个模型使用应用面板，当前模型排在首位，读屏显示当前引擎');
@@ -112,16 +116,16 @@ async function main(){
     await bars('system','#a9b1ae','#fcfdfb','Android uiMode 变化优先于 WebView 默认配色');
     await page.evaluate(()=>onNative('window','theme','dark'));
     await tap('#modelClose');await bars('system','#121816','#121816','合上面板恢复一致深色');
-    await tap('#btnTerm');await bars('system','#101b17','#101b17','终端上下同色');await tap('#btnTermClose');
-    await tap('#btnState');await el('#theme').selectOption('light');await tap('#btnSheetDone');
+    await tapSessionTool(page,'#btnTerm');await bars('system','#101b17','#101b17','终端上下同色');await tap('#btnTermClose');
+    await tapSessionTool(page,'#btnState');await el('#theme').selectOption('light');await tap('#btnSheetDone');
     await bars('light','#fcfdfb','#fcfdfb','手选浅色不受系统深色影响');
     await page.evaluate(()=>onNative('window','theme','dark'));
     await bars('light','#fcfdfb','#fcfdfb','旋转及系统配置变更不覆盖手动模式');
     await page.evaluate(()=>{state.busy=true;lab.emit('acp_permission',{requestId:'p',command:'示例',title:'示例',timeoutSeconds:30});});
-    await bars('light','#777f7c','#777f7c','权限弹窗两侧匹配遮罩');
+    await bars('light','#cacac9','#cacac9','权限弹窗两侧匹配遮罩');
     await page.evaluate(()=>{lab.emit('acp_permission_clear',{requestId:'p',reason:'timeout'});state.busy=false;});
     await bars('light','#fcfdfb','#fcfdfb','权限弹窗关闭后恢复本页颜色');
-    await tap('#btnModel');await el('#modelQuery').focus();
+    await tap('#btnModel');await tap('#effortModel');await el('#modelQuery').focus();
     await page.evaluate(()=>{
       const q=document.querySelector('#modelQuery');q.dispatchEvent(new CompositionEvent('compositionstart'));
       q.value='未找到';q.dispatchEvent(new InputEvent('input',{isComposing:true}));
@@ -131,6 +135,8 @@ async function main(){
     check(await page.evaluate(()=>document.activeElement.id==='modelQuery') && await el('#modelQuery').inputValue()==='','清空搜索并保留输入焦点');
     await el('#modelQuery').fill('Sol');await page.keyboard.press('Escape');
     check(await el('#modelPicker').isVisible() && await el('#modelQuery').inputValue()==='','外接键盘 Escape 先清空，再退出选择器');
+    await page.keyboard.press('Escape');
+    check(await el('#effortRange').isVisible() && !await el('#modelList').isVisible(),'再次返回先收起模型列表并回到强度调节');
     await page.keyboard.press('Escape'); await el('#modelPicker').waitFor({state:'hidden'});
     await tap('#btnEngine');await shot('engines-light');await tap(codex);
     check(await page.evaluate(()=>lab.calls.length===1 && !panel),'再次选择当前引擎不建会话');
@@ -188,7 +194,7 @@ async function main(){
     await page.reload();await wait();
     check(await page.evaluate(()=>state.engine==='antigravity' && lab.calls.length===1 && lab.calls[0].engine==='antigravity' && lab.calls[0].sid===state.sid &&
       !!state.sid && !lab.prompts.length && document.querySelector('#inp').value==='反重力草稿'),'冷启动恢复反重力及其草稿，不重放消息');
-    await tap('#btnState');await tap('#btnLogin');
+    await tapSessionTool(page,'#btnState');await tap('#btnLogin');
     await page.evaluate(()=>{lab.info.connectionId='replaced';lab.sign({checkOnly:true,ok:false,error:'失效事件'});});
     check(await page.evaluate(()=>lab.login[0]===true && lab.calls.length===1 && ACP.auth==='logged_in'),'来自已替换连接的登录回调不污染当前账号状态');
     await tap('#btnSheetDone');await tap('#btnDrawer');await tap('[data-chat]:has-text("保留原有 Codex 草稿")');await wait();
@@ -196,6 +202,10 @@ async function main(){
     await page.evaluate(()=>newSession('/root/project','local',true,'codex'));await wait();await tap('#btnEngine');await tap(anti);
     check(await el('#engineApply').isVisible() && await page.evaluate(()=>state.engine==='codex' && state.channel==='local' && state.restricted),
       '从自定义渠道或只读模式切出需要明确确认');
+    await page.keyboard.press('Escape');
+    check(await page.evaluate(()=>panel==='enginePicker' && $('#engineApply').hidden && state.engine==='codex' &&
+      $('#engineChoices [aria-pressed=true]').dataset.engine==='codex'),'第一次返回只取消切换引擎确认，保留原渠道');
+    await tap(anti);
     await tap('#engineApply');await wait();
     check(await page.evaluate(()=>state.engine==='antigravity' && !state.channel && !state.restricted && state.cwd==='/root/project' && !lab.calls.at(-1).sid),
       '确认后只保留项目，不携带原渠道和只读标记');
@@ -238,7 +248,86 @@ async function main(){
     await page.evaluate(()=>lab.ready());await wait();
     check(await page.locator('#modelList [data-value]').count()===12 && await el('#inp').inputValue()==='保留待发草稿' &&
       await el('#engineNotice').isHidden(),'重连成功后面板直接显示新模型，未自动发送草稿');
+    await testHome(browser,check,errors);
     check(!errors.length,'无网页异常或外部请求');console.log('ALL PASS',tests);
   } catch(e){await shot('failure');throw e;} finally {await browser.close();}
+}
+async function testHome(browser,check,errors) {
+  const page=await browser.newPage({viewport:{width:360,height:568},isMobile:true,hasTouch:true,
+    locale:'zh-CN',reducedMotion:'reduce',colorScheme:'light'});
+  page.setDefaultTimeout(5000);
+  page.on('pageerror',e=>{errors.push(e.message);console.error(e);});
+  page.on('request',r=>{if(!r.url().startsWith('file:'))errors.push('unexpected request');});
+  await page.addInitScript(install);
+  await page.goto(home);
+  await page.waitForFunction(()=>window.__cmReady && ACP.phase==='ready');
+  const tap=s=>page.locator(s).tap(),back=()=>page.keyboard.press('Escape');
+  const settled=()=>page.waitForFunction(()=>!panel && !panelBackPending && !panelExit);
+  const rows=await page.evaluate(()=>{
+    const chat={cwd:'/root',engine:'codex',messages:[{role:'user',text:'历史记录'}]};
+    const samples={
+      pinned:{title:'置顶任务'},today:{title:'阅读项目 <b>源码</b>'},draft:{draft:'草稿',messages:[]},
+      archived:{},project:{cwd:'/root/another'},locked:{restricted:true},other:{engine:'antigravity'},
+      first:{channel:'custom',channelModel:'one'},second:{channel:'custom',channelModel:'two'},
+      direct:{engine:'direct',channel:'custom',channelModel:'one'}
+    };
+    for(const [id,fields] of Object.entries(samples)) {
+      if(!store.save({...chat,id,...fields}))throw Error('failed to save '+id);
+    }
+    store.flag('pinned','pinned',true);store.flag('archived','archived',true);
+    const visible=()=>{
+      renderHomeTasks();
+      return $$('#recentTasks [data-task]').map(el=>el.dataset.task).join(',');
+    };
+    state.channel='custom';state.channelModel='one';
+    const channel=visible();
+    state.channel=state.channelModel='';state.sshHost={name:'remote'};
+    const remote=visible();
+    state.sshHost=null;
+    return {channel,remote,local:visible()};
+  });
+  check(rows.local==='pinned,today' && rows.channel==='first' && !rows.remote,
+    '首页按项目、引擎、渠道模型和只读状态隔离记录，排除归档、草稿和远端会话');
+  check(await page.evaluate(()=>$('#tasks-pinned') && $('#tasks-today').textContent.includes('<b>源码</b>') &&
+    !$('#tasks-today b') && $('#suggestList').hidden),'置顶任务在前，标题按纯文字显示，有任务时收起快速开始');
+  await tap('[aria-controls=tasks-today]');await tap('#suggestToggle');
+  await page.fill('#inp','要保留的本地草稿');
+  await tap('#btnSearch');
+  check(await page.evaluate(()=>document.activeElement===$('#sessionSearch')),'首页点搜索直接聚焦会话搜索框');
+  await page.fill('#sessionSearch','置顶任务');await back();
+  check(await page.evaluate(()=>panel==='drawer' && !$('#sessionSearch').value && $$('.ditem').length>1),
+    '会话搜索第一次返回清空关键词并恢复列表');
+  await back();await settled();
+  check(await page.evaluate(()=>$('#tasks-today').hidden && !$('#suggestList').hidden &&
+    $('#suggestToggle').getAttribute('aria-expanded')==='true'),'关闭会话搜索后保留首页分组展开状态');
+  await tap('#btnState');
+  const top=await page.evaluate(()=>{
+    $('#reasonSelect').scrollIntoView({block:'center'});
+    return $('#sheet').scrollTop;
+  });
+  await tap('#reasonSelect');await tap('#effortModel');
+  await page.fill('#modelQuery','Sol');await back();
+  check(await page.evaluate(()=>panel==='modelPicker' && !$('#modelQuery').value && $$('#modelList [data-value]').length===12),
+    '返回先清空模型搜索，保留模型列表');
+  await page.goBack();
+  check(await page.evaluate(()=>panel==='modelPicker' && !$('#effortModel').hidden &&
+    document.activeElement===$('#effortModel')),'浏览器返回从模型列表回到思考强度');
+  await back();
+  check(top>0 && await page.evaluate(y=>panel==='sheet' && Math.abs($('#sheet').scrollTop-y)<2 &&
+    document.activeElement===$('#reasonSelect'),top),'从强度浮窗返回设置时恢复滚动位置和焦点');
+  await tap('#modelSelect');await tap('#pickerEngine');await back();
+  check(await page.evaluate(()=>panel==='modelPicker' && document.activeElement===$('#pickerEngine')),
+    '引擎列表可返回原模型选择器');
+  await tap('#modelClose');await settled();
+  check(await page.evaluate(()=>$('#inp').value==='要保留的本地草稿' && !lab.prompts.length &&
+    document.activeElement===$('#btnState')),'关闭按钮直接回到首页，原草稿未发送');
+  await tap('[aria-controls=tasks-today]');await tap('[data-task=today]');
+  check(await page.evaluate(()=>state.id==='today' && $('#btnSearch').hidden && !$('#btnThreadActions').hidden &&
+    $('#threadTools').contains($('#launchRow'))),'首页点记录继续对话，项目工具随对话移入更多菜单');
+  await tap('#btnThreadActions');await tap('#btnState');await back();
+  check(await page.evaluate(()=>panel==='threadMenu' && document.activeElement===$('#btnState')),
+    '设置返回到对话工具菜单，不丢失原入口');
+  await back();await settled();
+  await page.close();
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

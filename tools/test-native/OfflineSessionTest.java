@@ -283,13 +283,16 @@ public final class OfflineSessionTest {
                     "兼容旧版模型目录，只接受已公布的模型 ID");
             JSONArray group=new JSONArray().put(new JSONObject().put("options",new JSONArray().put(new JSONObject().put("value","v"))));
             JSONArray opts=new JSONArray();
-            for(String category:new String[]{"model","thought_level","mode"}) {
+            for(String category:new String[]{"model","thought_level","mode","unrelated"}) {
                 opts.put(new JSONObject().put("id","dynamic-"+category).put("category",category).put("options",group));
             }
             s.readyInfo=new JSONObject().put("configOptions",s.readOptions(new JSONObject().put("configOptions",opts))).toString();
             check(!s.legacyModel && s.configChoice("dynamic-model","v")!=null && s.configChoice("dynamic-thought_level","v")!=null
-                    && s.configChoice("dynamic-mode","v")==null && s.configChoice("dynamic-model","other")==null,
-                    "分组模型和推理配置按类别识别，不开放其它会话设置");
+                    && s.configChoice("dynamic-mode","v")!=null,
+                    "按类别识别已公布的分组模型、推理强度和运行模式");
+            check(s.configChoice("dynamic-unrelated","v")==null && s.configChoice("dynamic-mode","other")==null
+                    && s.configChoice("dynamic-model","other")==null && s.configChoice("dynamic-thought_level","other")==null,
+                    "拒绝无关会话设置和引擎未公布的模式、模型与强度值");
         } finally { s.stop(); }
         if (!"1".equals(System.getenv("TEST_ANTIGRAVITY"))) {
             System.out.println("SKIP  未提供 antigravity 可执行文件");return;

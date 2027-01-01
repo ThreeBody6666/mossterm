@@ -13,13 +13,14 @@
  *     --base /path/to/CodexUI-0.3.7-signed.apk \
  *     --android-jar /path/to/android.jar \
  *     [--ks /path/to/codexmobile.keystore --ks-pass env:KS_PASS] \
- *     [--out out] [--unsigned]
+ *     [--out out] [--unsigned] [--preview]
  */
 const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const release = require('../version.json');
 
 const REPO = path.resolve(__dirname, '..');
 
@@ -55,14 +56,18 @@ function run(cmd, args, opts = {}) {
 }
 
 function main() {
-  const version = argVal('--version', '0.9.5');
-  const code = argVal('--code', '109');
+  const versionOverride = argVal('--version');
+  const codeOverride = argVal('--code');
+  if (Boolean(versionOverride) !== Boolean(codeOverride)) throw new Error('Pass --version and --code together');
+  const version = versionOverride || release.version;
+  const code = codeOverride || String(release.versionCode);
   const baseApk = argVal('--base', process.env.BASE_APK || '');
   const androidJar = argVal('--android-jar', process.env.ANDROID_JAR || '');
   const keystore = argVal('--ks', process.env.KEYSTORE || '');
   const ksPass = argVal('--ks-pass', process.env.KS_PASS || '');
   const outDir = path.resolve(REPO, argVal('--out', 'out'));
   const unsignedOnly = hasFlag('--unsigned');
+  const preview = hasFlag('--preview') || (!versionOverride && version.includes('-'));
   const javacBin = argVal('--javac', 'javac');
   const d8Bin = argVal('--d8', 'd8');
   const zipalignBin = argVal('--zipalign', 'zipalign');
@@ -70,7 +75,7 @@ function main() {
   const pythonBin = argVal('--python', process.platform === 'win32' ? 'python' : 'python3');
 
   if (!/^\d+\.\d+\.\d+(-[A-Za-z0-9._-]+)?$/.test(version)) throw new Error('Invalid --version: ' + version);
-  if (!/^[1-9]\d*$/.test(code)) throw new Error('Invalid --code: ' + code);
+  if (!/^[1-9]\d*$/.test(code) || Number(code) > 2100000000) throw new Error('Invalid --code: ' + code);
   if (!baseApk || !fs.existsSync(baseApk)) throw new Error('Missing --base APK (or BASE_APK env)');
   if (!androidJar || !fs.existsSync(androidJar)) throw new Error('Missing --android-jar (or ANDROID_JAR env)');
   if (!unsignedOnly && !keystore) throw new Error('Missing --ks keystore (or pass --unsigned for dry-run)');
@@ -99,9 +104,10 @@ function main() {
     for (const variant of [{ name: 'full', lite: false, suffix: '' }, { name: 'lite', lite: true, suffix: '-lite' }]) {
       const rawApk = path.join(tmp, `unsigned${variant.suffix}.apk`);
       const alignedApk = path.join(tmp, `aligned${variant.suffix}.apk`);
-      const finalApk = path.join(outDir, `MossTerm-${version}${variant.suffix}${unsignedOnly ? '-unsigned' : ''}.apk`);
+      const finalApk = path.join(outDir, `MossTerm-${version}${preview ? '-preview' : ''}${variant.suffix}${unsignedOnly ? '-unsigned' : ''}.apk`);
 
       const repackArgs = ['tools/repack.js', baseApk, rawApk, 'src/www', dexPath, version, code];
+      if (preview) repackArgs.push('--preview');
       if (variant.lite) repackArgs.push('--lite');
       run(process.execPath, repackArgs);
       run(zipalignBin, ['-p', '-f', '4', rawApk, alignedApk]);
@@ -123,7 +129,7 @@ function main() {
     }
 
     const demoPath = path.join(outDir, `MossTerm-${version}-demo.html`);
-    run(process.execPath, ['tools/make-demo.js', demoPath]);
+    run(process.execPath, ['tools/make-demo.js', demoPath, version, code]);
     artifacts.push(demoPath);
 
     console.log('\n=== Release Artifacts & SHA-256 ===');

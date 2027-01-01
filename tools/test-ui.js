@@ -2,6 +2,7 @@
 /** Local Chromium only. Requires playwright and its Chromium shell. No account or Android device needed.
  * Set SCREENSHOTS to a directory for optional, simulated UI captures. */
 const { chromium } = require('playwright');
+const {tapSessionTool} = require('./ui-session');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -79,13 +80,16 @@ async function testModelPicker({page, check, el, tap, visible, hidden, text, pau
       description:i===4?'图像理解 <provider-note>示例</provider-note>':'用于离线界面检验'});
     fixture.ready();
   });
-  await tap('#btnModel');await visible('#modelPicker');await visible('#modelQuery');
+  await tap('#btnModel');await visible('#effortRange');
+  check(!await el('#modelQuery').isVisible() && await text('#effortLevel')==='中','先显示当前思考强度，不展开模型长列表');
+  await tap('#effortModel');await visible('#modelQuery');
   check(!await el('#sheet').isVisible() && await page.locator('#modelPicker select').count()===0 &&
     await page.locator('#modelList button[data-i]').count()===50,'输入栏直接打开页内模型选择器，长列表不调用系统下拉框');
   check(await page.locator(current).count()===1 && await el(current).getAttribute('data-value')==='codex-local' &&
     (await text(current)).includes('Codex Local'),'引擎当前项唯一，显示可读模型名');
   await el(current).evaluate(node=>node.click());
   check(await page.evaluate(()=>fixture.configCalls.length===0),'点击当前项不重复请求');
+  await visible('#effortRange');await tap('#effortModel');
   await shot('model-picker');
   for (const [width,height] of [[320,568],[844,390],[360,352]]) {
     await page.setViewportSize({width,height}); await pause();
@@ -118,7 +122,7 @@ async function testModelPicker({page, check, el, tap, visible, hidden, text, pau
   await tap(next);
   await page.evaluate(()=>{
     document.querySelector('#modelList button[data-value="codex-test"]').click();
-    document.querySelector('#reasonList button[data-value="high"]').click();
+    document.querySelector('#effortRange').dispatchEvent(new Event('change'));
   });
   check(await page.evaluate(()=>ACP.configPending && JSON.stringify(fixture.configCalls)==='[["model","codex-test"]]' &&
     modelValue('model')==='codex-local' && modelValue('reasoning_effort')==='medium') &&
@@ -127,13 +131,15 @@ async function testModelPicker({page, check, el, tap, visible, hidden, text, pau
   await visible('#pickerStatus');await visible(next+':enabled');
   check((await text('#pickerStatus')).includes('引擎暂时拒绝切换') && await el(current).getAttribute('data-value')==='codex-local' &&
     await page.evaluate(()=>!ACP.configPending && modelValue('model')==='codex-local'),'异步失败在面板提示，旧模型不变且允许重试');
-  await tap(next);await visible(next+'.selected');
+  await tap(next);await visible('#effortRange');
   check(await page.evaluate(()=>modelValue('model')==='codex-test' && !ACP.configPending) &&
-    await text('#modelLabel')==='Codex Test' && await page.locator(current).count()===1,'引擎确认后更新输入栏和选中态，保留选择面板');
-  await tap('#reasonList button[data-value="high"]');
+    await text('#modelLabel')==='Codex Test' && (await el('#effortModel').getAttribute('aria-label')).includes('Codex Test'),
+    '引擎确认后更新输入栏和选中态，回到强度调节');
+  await el('#effortRange').press('End');
   await page.waitForFunction(()=>!ACP.configPending && modelValue('reasoning_effort')==='high');
   check(await page.evaluate(()=>JSON.stringify(fixture.configCalls)===
     '[["model","codex-test"],["model","codex-test"],["reasoning_effort","high"]]'),'模型重试及推理变更各发送一次正确的配置 ID');
+  await tap('#effortModel');await visible(next+'.selected');
   await tap('#modelPrefs');await visible('#sheet');await hidden('#modelPicker');await shot('settings');
   check((await text('#version')).includes('0.4.1 Preview · vc90'),'设置显示预览版编号');
   check((await text('#usageValue')).includes('3,140'),'显示引擎上报的上下文用量');
@@ -141,9 +147,9 @@ async function testModelPicker({page, check, el, tap, visible, hidden, text, pau
     '会话设置同步显示已确认的模型和推理强度');
   check(await page.locator('button#modelSelect,button#reasonSelect').count()===2,'设置页模型和推理均改用页内按钮');
   await tap('#modelSelect');await visible(next+'.selected');await tap('#modelPrefs');
-  await tap('#reasonSelect');await visible('#reasonList button[data-value="high"]');await tap('#modelPrefs');
+  await tap('#reasonSelect');await visible('#effortRange');await tap('#effortModel');await tap('#modelPrefs');
   await el('#theme').selectOption('dark');await tap('#btnSheetDone');await hidden('#sheet');
-  await tap('#btnModel');await visible('#modelPicker');await pause();
+  await tap('#btnModel');await visible('#effortRange');await tap('#effortModel');await pause();
   check(await page.evaluate(()=>{
     const style=getComputedStyle(document.querySelector('#modelPicker'));
     const rgb=style.backgroundColor.match(/[0-9.]+/g)?.map(Number);
@@ -178,7 +184,12 @@ async function main() {
   const ready = async()=>page.waitForFunction(()=>document.getElementById('engineStatus').textContent==='就绪');
   try {
     await page.goto(index); await ready(); await pause();
-    check(await page.evaluate(()=>document.querySelector('.hero-art').naturalWidth > 0),'插画随离线资源加载');
+    check(await page.evaluate(()=>{
+      const art=$('.studio-art'), rect=art.getBoundingClientRect();
+      return art.naturalWidth>0 && rect.height>100 && Math.abs(rect.left+rect.width/2-innerWidth/2)<1 &&
+        rect.bottom<=$('#suggests').getBoundingClientRect().top && !$('.chat-art').clientWidth &&
+        $('#directIntro').hidden && !$('#suggestList').hidden && $('#suggestList').children.length===3;
+    }),'电脑插画居中显示在快速开始上方，保留三条项目起草建议');
     await shot('home');
     for (const [width,height] of [[320,568],[360,640],[390,844],[430,932],[768,1024],[844,390],[360,352]]) {
       await page.setViewportSize({width,height});await pause();
@@ -284,7 +295,7 @@ async function main() {
     await el('#inp').fill('检查项目目录');await tap('#btnSend');
     await page.evaluate(()=>{fixture.chunk('项目已打开');fixture.done();});await visible('.assistant .macts');
     const projectSid=await page.evaluate(()=>fixture.info.sessionId);
-    await tap('#btnTerm');await el('#tinp').fill('pwd');await tap('#termRun');
+    await tapSessionTool(page,'#btnTerm');await el('#tinp').fill('pwd');await tap('#termRun');
     check(await text('#termRoot')==='/root/src' && await page.evaluate(()=>fixture.dirs.join()==='/root/src' && fixture.commands.at(-1)==='pwd'),'终端继承所选目录');
     await page.evaluate(()=>onNative('cmd'+fixture.commands.length,'exit','0'));await tap('#btnTermClose');
     await tap('#btnAdd');await tap('#actionBody [data-go=files]');await visible('.file-entry');
@@ -309,7 +320,7 @@ async function main() {
     check(terminal.same && terminal.dir==='/root/src' && terminal.after==='/root/docs' && terminal.log.includes('以上输出来自 /root/src'),
       '旧终端的登录完成不会重连新会话，输出保留来源目录');
     // Codex 官方备选登录方式：浏览器 OAuth（codex login）与原生 API Key 登录
-    await tap('#btnTerm');await visible('#termBrowser');
+    await tapSessionTool(page,'#btnTerm');await visible('#termBrowser');
     for (const [w,h] of [[320,568],[390,844]]) {
       await page.setViewportSize({width:w,height:h});await pause();
       check(await page.evaluate(()=>{
@@ -374,7 +385,7 @@ async function main() {
       Codex.queryQuota=eng=>{fixture.quotaCalls.push(eng);return 'started';};
       renderSettings();
     });
-    await tap('#btnState');await visible('#quotaCard');
+    await tapSessionTool(page,'#btnState');await visible('#quotaCard');
     await tap('#btnQuota');
     check(await page.evaluate(()=>fixture.quotaCalls.at(-1)==='codex' && $('#btnQuota').disabled),
       '设置页可触发 Codex 官方订阅额度查询并进入加载态');
@@ -424,6 +435,8 @@ async function main() {
       demo.on('request',r=>{if(!/^(file:|data:|blob:)/.test(r.url()))errors.push('external request');});
       demo.setDefaultTimeout(6000);
       await demo.goto(pathToFileURL(path.resolve(process.env.WEB_DEMO)).href);
+      check(await demo.evaluate(()=>$('.studio-art').src.startsWith('data:image/svg+xml;base64,') &&
+        $('.studio-art').naturalWidth>0 && !!$('.studio-art').clientWidth),'离线演示内嵌首页电脑插画');
       await demo.locator('.sg').nth(2).tap();await demo.tap('#btnSend');await demo.waitForSelector('#btnApprove:enabled');
       await demo.tap('#btnApprove');await demo.waitForSelector('.assistant .macts');
       check((await demo.locator('pre code').first().textContent()).includes('reduce'),'离线演示从快捷操作到授权、流式完成');
@@ -449,14 +462,14 @@ async function main() {
       await demo.fill('#replayPaste',replay);await demo.tap('#readReplay');await demo.tap('#replayFull');
       check((await demo.locator('.replay-message:visible').count())===2 && await demo.locator('#replayPosition').textContent()==='2 / 2',
         '演示从斜线指令进入回放，重新导入刚下载的内容');
-      await demo.tap('#workClose');await demo.tap('#btnTools');await demo.tap('#allTools [data-go="changes"]');
+      await demo.tap('#workClose');await tapSessionTool(demo,'#btnTools');await demo.tap('#allTools [data-go="changes"]');
       await demo.tap('.change-row:has-text("src/app.js")');await demo.waitForSelector('#patchView .add');
       check((await demo.textContent('#patchView')).includes('if (!items.length) return;'),'演示可查看未暂存差异');
       await demo.tap('#changeOpen');await demo.tap('[data-file=edit]');
       const original=await demo.inputValue('#sourceEdit');
       await demo.fill('#sourceEdit',original.replace('  if (!items.length) return;\n',''));await demo.tap('#editSave');await demo.waitForSelector('#fileText');
       check(!(await demo.textContent('#fileText')).includes('if (!items.length) return;'),'演示编辑、保存并回读示例源文件');
-      await demo.tap('#fileClose');await demo.tap('#btnTools');await demo.tap('#allTools [data-go="changes"]');await demo.waitForSelector('.change-row');
+      await demo.tap('#fileClose');await tapSessionTool(demo,'#btnTools');await demo.tap('#allTools [data-go="changes"]');await demo.waitForSelector('.change-row');
       check(await demo.locator('.change-row').count()===1 && (await demo.textContent('.change-row')).includes('test/app.test.js'),'演示恢复文件后差异列表同步更新');
       await demo.tap('#gitHistory');await demo.waitForSelector('#historyList [data-go]');
       await demo.locator('#historyList [data-go]').first().tap();await demo.tap('#commitFiles [data-change]');await demo.waitForSelector('#patchView .add');
@@ -467,10 +480,12 @@ async function main() {
       await demo.tap('#btnAdd');await demo.tap('#actionBody [data-go=files]');await demo.locator('.file-entry').first().tap();await demo.locator('.file-entry').first().tap();
       await demo.waitForSelector('#fileText');
       check((await demo.locator('#fileText').textContent()).includes('export function total'),'离线演示使用内置示例文件');
-      await demo.tap('#fileUp');await demo.tap('#fileProject');await demo.waitForSelector('#projectTitle');
-      check((await demo.locator('#projectTitle').textContent())==='src','演示可以在示例文件夹新建会话');
+      await demo.tap('#fileUp');await demo.tap('#fileProject');await demo.waitForSelector('#workspaceName:has-text("src")');
+      check((await demo.locator('#workspaceName').textContent())==='src' && !await demo.isVisible('#projectTitle'),
+        '演示可以在示例文件夹新建会话，空白对话只在输入框上方显示项目名');
       await demo.tap('#btnWorkspace');await demo.tap('#projectList [data-favorite]');await demo.tap('#projectList [data-project]:has-text("工作区根目录")');await demo.tap('#projectStart');await demo.waitForSelector('#work',{state:'hidden'});
       check(await demo.evaluate(()=>state.cwd==='/root'),'离线演示也能收藏并切换项目');
+      if (await demo.isHidden('#suggestList')) await demo.tap('#suggestToggle');
       await demo.locator('.sg').nth(2).tap();await demo.tap('#btnSend');await demo.tap('#btnApprove:enabled');
       await demo.waitForSelector('.assistant .macts');
       check((await demo.textContent('.assistant')).includes('已移除提前返回'),'修正示例文件后再次检查，回复反映当前文件内容');
@@ -482,7 +497,7 @@ async function main() {
       check(await demo.evaluate(()=>{
         const top=document.querySelector('.top'),brand=document.querySelector('#btnEngine');
         return top.scrollWidth<=top.clientWidth+1 && brand.scrollWidth<=brand.clientWidth+1 &&
-          !!document.querySelector('#engOther').clientWidth && !!document.querySelector('.demo-tag').clientWidth;
+          brand.ariaLabel.includes('Antigravity') && !!document.querySelector('.demo-tag').clientWidth;
       }),'320 像素宽的演示页保留双引擎入口与离线标记');
       await demo.fill('#inp','仅在 Codex 保留的草稿');
       await demo.tap('#btnEngine');await demo.tap('#engineChoices [data-engine=antigravity]');
@@ -511,7 +526,8 @@ async function main() {
       check((await demo.inputValue('#storedModel'))==='demo/planner' && (await demo.textContent('#serviceStatus')).includes('离线模拟'),
         '离线拉取和测试选定模型，成功提示明确是模拟结果');
       await demo.tap('#useChannel');await demo.waitForFunction(()=>state.engine==='direct' && ACP.phase==='ready');
-      check(await demo.evaluate(()=>document.querySelector('.chat-art').naturalWidth>0 && !document.querySelector('.hero-art:not(.chat-art)').clientWidth &&
+      check(await demo.evaluate(()=>$('.chat-art').naturalWidth>0 && !!$('.chat-art').clientWidth && !$('.studio-art').clientWidth &&
+        $('#suggests').hidden && $('#recentTasks').hidden &&
         !state.messages.length && state.channelModel==='demo/planner'),'纯聊天展示独立插画和当前渠道模型');
       await demo.tap('[data-sample]');await demo.tap('#btnSend');await demo.waitForSelector('.assistant .macts');
       check(await demo.locator('.table-scroll tbody tr').count()===3 && await demo.locator('.task-item.done').count()===1 &&
