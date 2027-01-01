@@ -164,6 +164,11 @@ public class CodexShellXX extends Activity {
     TurnAlerts alerts;
     AntigravityLogin antigravityLogin;
     VirtualScreenController vscreen;
+    final java.util.concurrent.atomic.AtomicReference<ImageTask> imageJob = new java.util.concurrent.atomic.AtomicReference<>();
+    final java.util.concurrent.atomic.AtomicBoolean vsStarting = new java.util.concurrent.atomic.AtomicBoolean();
+    final DisplayLink.Result displayPermission = granted -> {
+        if (sUi==this) emit("vscreen","permission",granted ? "granted" : "denied");
+    };
     CodexLogin codexLogin;
     QuotaQuery quotaQuery;
     // Only the UI thread accesses the active dialog and unsaved credentials.
@@ -1478,6 +1483,50 @@ public class CodexShellXX extends Activity {
         }
 
         @JavascriptInterface
+        public String imageCreate(String ticket, String channelId, String model, String prompt, String size, String source) {
+            if (sUi!=CodexShellXX.this || ticket==null || !ticket.matches("[a-z0-9-]{5,70}") ||
+                    prompt==null || source==null || size==null) return "invalid";
+            MobileChannel target=channel(channelId,true);
+            if (target==null) return "locked";
+            ImageTask task=new ImageTask(ticket);
+            if (!imageJob.compareAndSet(null,task)) return "busy";
+            execPool().execute(() -> {
+                JSONObject res=new JSONObject();
+                try {
+                    res.put("id",ticket);
+                    res.put("path",task.generate(target,model,prompt,size,source));
+                } catch (Exception e) {
+                    try {
+                        String detail=e.getMessage();
+                        res.put("error", e instanceof java.net.SocketTimeoutException ? "生成超时，请先检查渠道记录" :
+                            e.getClass()==IOException.class && detail!=null && detail.matches("^[\\u4e00-\\u9fff].*") ?
+                            detail : "图片请求失败，请检查网络、模型及渠道返回格式");
+                    } catch (Exception ignored) {}
+                } finally {
+                    if (imageJob.compareAndSet(task,null) && sUi==CodexShellXX.this)
+                        emit("art","result",res.toString());
+                }
+            });
+            return "started";
+        }
+
+        @JavascriptInterface
+        public void imageCancel(String ticket) {
+            ImageTask task=imageJob.get();
+            if (task!=null && task.id.equals(ticket) && imageJob.compareAndSet(task,null)) task.cancel();
+        }
+
+        @JavascriptInterface
+        public void imageThumbnail(String path) {
+            if (path==null || !path.matches("/root/generated_images/[a-f0-9-]{36}[.](jpeg|png|webp)")) return;
+            execPool().execute(() -> {
+                JSONObject data=new JSONObject();
+                try { data.put("path",path).put("jpeg",ImageTask.thumbnail(path)); } catch (Exception ignored) {}
+                if (sUi==CodexShellXX.this) emit("art","thumbnail",data.toString());
+            });
+        }
+
+        @JavascriptInterface
         public String previewImage(String path) {
             if (sUi != CodexShellXX.this || !validWorkspace(path) || AcpSession.imageMime(path) == null) return "";
             String id = UUID.randomUUID().toString();
@@ -1775,7 +1824,49 @@ public class CodexShellXX extends Activity {
 
         /* ---- Virtual Screen Phase 3 bridge (lazy controller; fail-closed) ---- */
         @JavascriptInterface
+        public String hiveScreenPrompt(String connection,String conversation,String turn,String text,String jpeg) {
+            AcpSession s=lookupSession(connection);
+            if (s==null || s==sAcp || sUi!=CodexShellXX.this || jpeg==null || jpeg.length()>1024*1024 ||
+                    !jpeg.startsWith("/9j/") || getVscreen().state!=VirtualScreenController.State.RUNNING) return "-1";
+            synchronized (s.lock) {
+                if (!s.ready || s.closed || !s.acceptsTurn(connection,conversation,turn)) return "-1";
+                try {
+                    JSONArray parts=new JSONArray();
+                    parts.put(new JSONObject().put("type","text").put("text",text));
+                    parts.put(new JSONObject().put("type","image").put("mimeType","image/jpeg").put("data",jpeg));
+                    String result=s.sendPromptWithBlocks(parts);
+                    if (!"-1".equals(result)) s.trackTurn(conversation,turn);
+                    return result;
+                } catch (Exception e) { return "-1"; }
+            }
+        }
+
+        @JavascriptInterface
         public String vscreenState() { return getVscreen().stateJson(); }
+
+        @JavascriptInterface
+        public String vscreenAuthorize() {
+            if (sUi!=CodexShellXX.this || !DisplayLink.instance.running()) return "offline";
+            if (DisplayLink.instance.authorized()) return "granted";
+            try {
+                DisplayLink.instance.request(displayPermission);
+                return "pending";
+            } catch (Throwable e) { return "failed"; }
+        }
+
+        @JavascriptInterface
+        public String vscreenStartAsync(int w, int h, int dpi, boolean trusted) {
+            if (sUi!=CodexShellXX.this || !vsStarting.compareAndSet(false,true)) return "busy";
+            VirtualScreenController controller=getVscreen();
+            execPool().execute(() -> {
+                String result;
+                try { result=controller.start(w,h,dpi,trusted); }
+                finally { vsStarting.set(false); }
+                if (sUi==CodexShellXX.this) emit("vscreen","started",result);
+                else controller.stop();
+            });
+            return "starting";
+        }
 
         @JavascriptInterface
         public String vscreenProbe() { return getVscreen().privilege().probe(); }
@@ -4821,6 +4912,9 @@ public class CodexShellXX extends Activity {
     }
 
     @Override protected void onDestroy() {
+        ImageTask art=imageJob.getAndSet(null);
+        if (art!=null) art.cancel();
+        try { DisplayLink.instance.detach(displayPermission); } catch (Throwable ignored) {}
         launch.destroyed = true;
         if (unregisterBack != null) { unregisterBack.run(); unregisterBack = null; }
         scheduleWeb();

@@ -23,7 +23,7 @@ const VScreen = (() => {
   let frameDataUrl = '', frameNote = '', tryTrusted = true;
   let desiredOrientation = 'portrait';
   let activeTab = 'channel'; // 'channel' | 'apps' | 'safety'
-  let autoRefresh = false, autoTimer = 0;
+  let starting = false, autoRefresh = true, autoTimer = 0;
   let adbExpanded = null; // null = auto (collapse when root/shizuku active)
   let apps = [{ pkg: 'com.codexmobile.terminalapp', label: 'MossTerm 本应用' }];
   let dragStart = null, lastPointerAction = 0;
@@ -48,6 +48,7 @@ const VScreen = (() => {
   function open() {
     syncFromNative();
     loadApps();
+    if (has("vscreenAuthorize") && st.state!=="RUNNING" && ["auto","shizuku"].includes(st.privilege.preferred)) probe(true);
     activeTab = st.state === 'RUNNING' ? 'apps' : 'channel';
     showPanel('vscreenPanel');
     render();
@@ -80,7 +81,7 @@ const VScreen = (() => {
     render();
   }
 
-  function probe() {
+  function probe(quiet=false) {
     if (has('vscreenProbe')) {
       try {
         const res = json(Codex.vscreenProbe());
@@ -90,7 +91,7 @@ const VScreen = (() => {
       st.privilege = { preferred: st.privilege.preferred || 'auto', active: 'none', root: false, shizuku: false, adb: false, adbTarget: '', summary: '浏览器预览无 Android 权限' };
     }
     render();
-    toast('已完成权限检测');
+    if (quiet!==true) toast(st.privilege.summary || '已检测');
   }
 
   function setEnabled(next) {
@@ -111,6 +112,7 @@ const VScreen = (() => {
   }
 
   function setPrivilege(mode) {
+    if (starting || st.state==="RUNNING") return toast("请先停止虚拟屏");
     st.privilege.preferred = mode;
     if (mode === 'adb') adbExpanded = true;
     if (has('vscreenSetPrivilege')) {
@@ -171,11 +173,28 @@ const VScreen = (() => {
     toast('已更新包白名单');
   }
 
+  function authorize() {
+    if (!has('vscreenAuthorize')) return toast('请使用新版 Android 客户端');
+    setPrivilege('shizuku');
+    const status=Codex.vscreenAuthorize();
+    probe(true);
+    toast(({offline:'请先打开 Shizuku 启动服务，再回到这里授权',pending:'请在系统弹窗中确认',granted:'Shizuku 已授权'})[status] || '无法申请授权，请检查 Shizuku 版本');
+  }
+
   function start() {
     if (!st.enabled) return toast('请先开启「启用虚拟屏控机」授权开关');
     const land = desiredOrientation === 'landscape';
     const w = land ? 1280 : 720;
     const h = land ? 720 : 1280;
+    if (has('vscreenStartAsync')) {
+      if (starting) return;
+      if (['auto','shizuku'].includes(st.privilege.preferred)) probe(true);
+      if (st.privilege.preferred==='shizuku' && !st.privilege.shizuku) return authorize();
+      if (Codex.vscreenStartAsync(w,h,320,!!tryTrusted)==='starting') {
+        starting=true; frameNote='正在连接副屏…'; render();
+      }
+      return;
+    }
     if (has('vscreenStart')) {
       try {
         const r = json(Codex.vscreenStart(w, h, 320, !!tryTrusted));
@@ -234,6 +253,16 @@ const VScreen = (() => {
     if (!pkg) return toast('请输入包名');
     if ($('#vsPkgInp') && customPkg) $('#vsPkgInp').value = pkg;
     if (st.state !== 'RUNNING') return toast('请先启动虚拟屏');
+    if (/(settings|packageinstaller|permissioncontroller|systemui|alipay|wallet|bank|payment|wechatpay|unionpay)/i.test(pkg))
+      return toast('安全红线：禁止启动系统设置、权限或支付类应用');
+    if (has('vscreenLaunch') && !(st.allowlist || []).includes(pkg)) {
+      if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)+$/.test(pkg)) return toast('包名无效');
+      if (!confirm('允许在副屏启动 '+pkg+'？将加入当前白名单。')) return;
+      $('#vsAllowlist').value=[...(st.allowlist||[]),pkg].join(', ');
+      saveAllowlist();
+      if (!st.allowlist.includes(pkg)) return toast('未能添加应用');
+    }
+    clearProposal();
     if (has('vscreenLaunch')) {
       try {
         const r = json(Codex.vscreenLaunch(pkg));
@@ -253,6 +282,7 @@ const VScreen = (() => {
 
   function doAction(type, x = 0, y = 0, x2 = 0, y2 = 0, text = '') {
     if (st.state !== 'RUNNING') return toast('虚拟屏未运行');
+    clearProposal();
     if (has('vscreenAction')) {
       try {
         const r = json(Codex.vscreenAction(type, x, y, x2, y2, text));
@@ -271,7 +301,10 @@ const VScreen = (() => {
   function capture() {
     if (st.state !== 'RUNNING') return;
     if (has('vscreenCapture')) {
-      try { Codex.vscreenCapture(); } catch (_) {}
+      try {
+        const r=json(Codex.vscreenCapture());
+        if (r?.error) { syncFromNative(); frameNote=r.error; frameDataUrl=''; render(); }
+      } catch (_) { toast('无法刷新副屏'); }
     } else {
       frameDataUrl = makeSimFrame('MossTerm 虚拟屏 #' + st.displayId, '动作数 ' + st.actionsUsed + '/' + st.maxActions);
       render();
@@ -295,33 +328,75 @@ const VScreen = (() => {
     setTimeout(() => dot.remove(), 420);
   }
 
+  let proposal=null, session=0;
   function sendToHive() {
     if (typeof Hive === 'undefined') return;
-    const summary = `虚拟屏状态：${st.state}（displayId=${st.displayId}，内核=${st.coreMode || 'local'}，权限=${st.privilege?.active || 'none'}，已执行 ${st.actionsUsed}/${st.maxActions} 步）。请结合当前虚拟屏界面继续排查。`;
+    const jpeg=frameDataUrl.startsWith('data:image/jpeg;base64,') && !frameNote && st.state==='RUNNING'
+      ? frameDataUrl.split(',')[1] : '';
+    if (has('hiveScreenPrompt') && jpeg) {
+      Hive.open();
+      Hive.attachFrame({jpeg,session,display:st.displayId});
+      return;
+    }
     Hive.open();
-    const inp = $('#hiveInp');
-    if (inp) { inp.value = summary; inp.focus(); }
+    const inp=$('#hiveInp');
+    if (!inp.value) inp.value='虚拟屏状态 '+st.state+'，通道 '+(st.privilege?.active || 'none')+'，'+(frameNote || st.modeNote)+'。请排查，未附截图。';
+  }
+
+  function suggest(frame,text) {
+    if (!frame || frame.session!==session || frame.display!==st.displayId || st.state!=='RUNNING') return;
+    const match=text.trim().match(/(?:^|\n)MOSS (TAP|SWIPE) (\d{1,3}) (\d{1,3})(?: (\d{1,3}) (\d{1,3}))?$/);
+    if (!match || (match[1]==='SWIPE')!==!!match[4]) return;
+    const coords=match.slice(2).filter(Boolean).map(Number);
+    proposal={session,type:match[1].toLowerCase(),coords};
+    $('#vsSuggested').hidden=false;
+    $('#vsSuggested').textContent='执行建议 · '+(coords.length===2?'点按 ':'滑动 ')+coords.join('，')+'（千分比）';
+    toast('已收到建议，请打开虚拟屏核对画面后执行');
+  }
+
+  function clearProposal() {
+    proposal=null;
+    $('#vsSuggested').hidden=true;
   }
 
   function accept(id, kind, text) {
     if (id !== 'vscreen') return false;
-    const data = json(text);
+    if (kind==='permission') {
+      probe(true);
+      toast(text==='granted'?'授权成功，点启动打开副屏':'未授权，请在 Shizuku 中管理授权');
+      return true;
+    }
+    const data=json(text);
+    if (kind==='started') {
+      starting=false;
+      syncFromNative();
+      if (data.error) { frameNote=data.error; toast(data.error); }
+      else if (st.state==='RUNNING') { activeTab='apps'; updateAutoTimer(); capture(); }
+      render();
+      return true;
+    }
     if (kind === 'state') {
+      if (data.displayId!==st.displayId || data.state!=='RUNNING') {
+        session++; clearProposal(); frameDataUrl=''; frameNote='';
+        if (typeof Hive!=='undefined') Hive.attachFrame?.(null);
+      }
       st = Object.assign({}, st, data);
-      if (st.state !== 'RUNNING') stopAutoTimer();
+      if (st.state !== 'RUNNING') { frameDataUrl=''; frameNote=''; stopAutoTimer(); }
       render();
       renderSummary();
     } else if (kind === 'frame') {
+      if (st.state!=='RUNNING') return true;
       if (data.ok && data.unchanged) return true;
       if (data.ok && data.base64) {
         const mime = data.mime === 'image/jpeg' ? 'image/jpeg' : 'image/png';
         frameDataUrl = `data:${mime};base64,${data.base64}`;
         frameNote = '';
       } else if (data.secureBlocked) {
+        clearProposal();
         frameDataUrl = '';
         frameNote = data.error || '当前界面受 FLAG_SECURE 保护，已拒绝绕过';
       } else if (data.error) {
-        frameNote = data.error;
+        frameDataUrl=''; frameNote = data.error==='no frame'?'请选择下方应用投屏':data.error;
       }
       render();
     }
@@ -397,7 +472,7 @@ const VScreen = (() => {
     if (coreBadge) {
       const isCore = st.coreMode === 'core';
       coreBadge.className = 'vs-badge' + (isCore ? ' core' : '');
-      coreBadge.textContent = isCore ? `特权 Core · ${st.inputBackend || 'inject'}` : '进程内回退';
+      coreBadge.textContent = isCore ? `特权 Core · ${st.inputBackend || 'inject'}` : '本机自测';
     }
     const budgetEl = $('#vsBudget');
     if (budgetEl) budgetEl.textContent = `${st.actionsUsed}/${st.maxActions} 步`;
@@ -405,7 +480,7 @@ const VScreen = (() => {
 
     const toggle = $('#vsEnable');
     toggle.setAttribute('aria-pressed', String(st.enabled));
-    toggle.textContent = st.enabled ? '已授权启用' : '点击授权启用';
+    toggle.textContent = st.enabled ? '已启用' : '启用副屏';
     for (const b of $$('#vsTiers button[data-tier]')) {
       b.setAttribute('aria-pressed', String(b.dataset.tier === (p.preferred || 'auto')));
     }
@@ -416,7 +491,14 @@ const VScreen = (() => {
       `<span class="vs-pill">当前：${esc(p.active || 'none')}</span>`;
     syncAdbBoxCollapse(p);
 
-    $('#vsStart').disabled = !st.enabled || running;
+    const auth=$('#vsAuth');
+    auth.hidden=!has('vscreenAuthorize') || p.shizuku || running;
+    auth.disabled=starting;
+    $('#vsAuthNote').textContent=p.shizuku?'Shizuku 已连接并授权':p.shizukuRunning?'服务已启动，等待授权':'先在 Shizuku 中启动服务';
+    $('#vsStart').disabled = starting || !st.enabled || running;
+    $('#vsStart').textContent=starting?'连接中…':'启动';
+    toggle.disabled=starting;
+    $('#vsProbe').disabled=starting || running;
     $('#vsStop').disabled = !running;
     $('#vsRefresh').disabled = !running;
     $('#vsBack').disabled = !running;
@@ -442,14 +524,14 @@ const VScreen = (() => {
       stage.innerHTML = `<img src="${frameDataUrl}" alt="虚拟屏画面">`;
     } else {
       const quickCta = !running && !st.enabled
-        ? '<button type="button" class="vs-empty-cta" data-vs-quick-enable="1">立即授权启用</button>'
+        ? '<button type="button" class="vs-empty-cta" data-vs-quick-enable="1">启用副屏</button>'
         : '';
-      stage.innerHTML = `<div class="vs-stage-empty"><b>${running ? '等待首帧画面…' : '独立后台虚拟手机'}</b>${esc(frameNote || (running ? '点「刷新」捕获实时画面，直接点击或滑动即可操控' : st.enabled ? '已授权就绪，点下方「启动」即可开启独立后台屏幕' : '授权后选择 Root / Shizuku / 无线 ADB 启动，AI 在后台独立运行应用'))}${quickCta}</div>`;
+      stage.innerHTML = `<div class="vs-stage-empty"><b>${running ? '等待首帧画面…' : '独立副屏'}</b>${esc(frameNote || (running ? '点「刷新」捕获实时画面，直接点击或滑动即可操控' : st.enabled ? '完成通道授权后点「启动」' : '先启用副屏，再连接 Shizuku'))}${quickCta}</div>`;
     }
 
     const chips = $('#vsAppChips');
     if (chips) {
-      chips.innerHTML = apps.slice(0, 12).map(a =>
+      chips.innerHTML = apps.filter(a=>(a.pkg+' '+a.label).toLowerCase().includes($('#vsSearch').value.toLowerCase().trim())).slice(0, 24).map(a =>
         `<button type="button" class="vs-app-chip" data-launch-pkg="${esc(a.pkg)}"${running ? '' : ' disabled'}>${esc(a.label || a.pkg)}</button>`
       ).join('');
     }
@@ -488,10 +570,25 @@ const VScreen = (() => {
 
   function bind() {
     if (!$('#vscreenPanel')) return;
+    $('#vsSuggested').onclick=()=>{
+      const p=proposal;
+      clearProposal();
+      if (!p || p.session!==session || !frameDataUrl || st.state!=='RUNNING') return toast('画面已失效');
+      const args=p.coords.map((v,i)=>Math.floor(v*(i%2?st.height:st.width)/1000));
+      if (confirm('在当前副屏执行'+(p.type==='tap'?'点按':'滑动')+' '+args.join(', ')+'？')) doAction(p.type,...args);
+    };
     $('#vsClose').onclick = () => { stopAutoTimer(); closePanel(); };
     $('#vsEstop').onclick = emergencyStop;
     $('#vsEnable').onclick = () => setEnabled(!st.enabled);
     $('#vsProbe').onclick = probe;
+    $('#vsAuth').onclick=authorize;
+    $('#vsSearch').oninput=render;
+    document.addEventListener('visibilitychange',()=>{
+      if (panel!=='vscreenPanel') return;
+      if (document.hidden) stopAutoTimer();
+      else if (st.state==='RUNNING') { capture(); updateAutoTimer(); }
+      else if (['auto','shizuku'].includes(st.privilege.preferred)) probe(true);
+    });
     $('#vsOrient').onclick = toggleOrientation;
     $('#vsTiers').onclick = e => {
       const b = e.target.closest('button[data-tier]');
@@ -569,5 +666,5 @@ const VScreen = (() => {
     renderSummary();
   }
 
-  return { open, bind, accept, renderSummary, setTab, emergencyStop, state: () => st };
+  return { open, bind, accept, suggest, renderSummary, setTab, emergencyStop, state: () => st };
 })();

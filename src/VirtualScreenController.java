@@ -74,6 +74,7 @@ public class VirtualScreenController {
     private ImageReader imageReader;
     private Process coreProcess;
     private String coreToken = "";
+    private DisplayLink.Client displayClient;
     private int corePort = -1;
 
     public VirtualScreenController(Context context, PrivilegeBroker privilege) {
@@ -124,7 +125,7 @@ public class VirtualScreenController {
         if (csv == null) return;
         for (String s : csv.split(",")) {
             String p = s.trim();
-            if (!p.isEmpty() && p.length() <= 200 && !allowlist.contains(p)) allowlist.add(p);
+            if (!p.isEmpty() && !isSensitivePackage(p) && p.length() <= 200 && !allowlist.contains(p)) allowlist.add(p);
         }
     }
 
@@ -140,7 +141,7 @@ public class VirtualScreenController {
         return result;
     }
 
-    /** PackageManager launcher list for the virtual-screen app picker (max 30, no sensitive). */
+    /** PackageManager launcher list for the virtual-screen app picker (max 500, no sensitive). */
     public String listLaunchableApps() {
         JSONArray arr = new JSONArray();
         try {
@@ -155,7 +156,7 @@ public class VirtualScreenController {
                     context.getPackageManager().queryIntentActivities(intent, 0);
             java.util.HashSet<String> seen = new java.util.HashSet<>();
             for (android.content.pm.ResolveInfo ri : list) {
-                if (arr.length() >= 30) break;
+                if (arr.length() >= 500) break;
                 if (ri.activityInfo == null) continue;
                 String pkg = ri.activityInfo.packageName;
                 if (isSensitivePackage(pkg) || !seen.add(pkg)) continue;
@@ -174,7 +175,7 @@ public class VirtualScreenController {
         if (state != State.RUNNING) return "虚拟屏未运行";
         if (displayId <= 0 || displayId == Display.DEFAULT_DISPLAY) return "拒绝操作主屏 displayId=" + displayId;
         if (startedAt > 0 && System.currentTimeMillis() - startedAt > SESSION_TTL_MS) {
-            state = State.ERROR;
+            stop();
             return "虚拟屏会话超时";
         }
         return null;
@@ -194,9 +195,12 @@ public class VirtualScreenController {
         if (context == null) return error("无界面上下文");
         orientation = w > h ? "landscape" : "portrait";
         String coreFallback = "";
+        privilege.probe();
+        if (!"none".equals(privilege.getPreferred()) && "none".equals(privilege.getActive()))
+            return error("请先连接并授权所选通道，或选择本机自测");
         if (!"none".equals(privilege.getActive())) {
             if (tryCoreStart(w, h, dpi, tryTrusted)) return stateJson();
-            coreFallback = modeNote;
+            return error(modeNote.isEmpty() ? "虚拟屏服务启动失败" : modeNote);
         }
         try {
             coreMode = "local"; inputBackend = "local";
@@ -252,29 +256,35 @@ public class VirtualScreenController {
     }
 
     private void killCore() {
+        if (displayClient != null) { displayClient.close(); displayClient=null; }
         if (coreProcess != null) { try { coreProcess.destroyForcibly(); } catch (Throwable ignored) {} }
         coreProcess = null; corePort = -1; coreToken = "";
     }
 
-    /** Try PrivilegeBroker → MossVirtualScreenCore; false means caller seamlessly falls back local. */
+    /** Explicit privileged sessions never silently become local previews. */
     private boolean tryCoreStart(int w, int h, int dpi, boolean tryTrusted) {
         try {
-            String[] cmd = privilege.launchCoreCommand(context.getApplicationInfo().sourceDir, appPackage);
-            if (cmd == null) return false;
-            coreProcess = new ProcessBuilder(cmd).redirectErrorStream(false).start();
-            final BufferedReader br = new BufferedReader(new InputStreamReader(coreProcess.getInputStream(), StandardCharsets.UTF_8));
-            final String[] holder = new String[1];
-            Thread reader = new Thread(() -> { try { holder[0] = br.readLine(); } catch (Throwable ignored) {} }, "vscreen-core-handshake");
-            reader.setDaemon(true); reader.start();
-            reader.join(15000);
-            MossVirtualScreenCore.Handshake hs = MossVirtualScreenCore.parseHandshake(holder[0]);
-            if (hs == null) { killCore(); return false; }
-            corePort = hs.port; coreToken = hs.token;
+            if ("shizuku".equals(privilege.getActive())) {
+                displayClient = DisplayLink.instance.newClient(context);
+                displayClient.connect();
+            } else {
+                String[] cmd = privilege.launchCoreCommand(context.getApplicationInfo().sourceDir, appPackage);
+                if (cmd == null) return false;
+                coreProcess = new ProcessBuilder(cmd).redirectErrorStream(false).start();
+                final BufferedReader br = new BufferedReader(new InputStreamReader(coreProcess.getInputStream(), StandardCharsets.UTF_8));
+                final String[] holder = new String[1];
+                Thread reader = new Thread(() -> { try { holder[0] = br.readLine(); } catch (Throwable ignored) {} }, "vscreen-core-handshake");
+                reader.setDaemon(true); reader.start();
+                reader.join(15000);
+                MossVirtualScreenCore.Handshake hs = MossVirtualScreenCore.parseHandshake(holder[0]);
+                if (hs == null) { killCore(); return false; }
+                corePort = hs.port; coreToken = hs.token;
+            }
             JSONObject body = new JSONObject();
             body.put("width", w).put("height", h).put("dpi", dpi)
                     .put("orientation", orientation).put("tryTrusted", tryTrusted);
             JSONObject res = coreRequest("POST", "/create", body.toString());
-            if (!optBool(res, "ok")) { killCore(); return false; }
+            if (!optBool(res, "ok")) throw new java.io.IOException(res.optString("error","无法创建虚拟屏"));
             int id = res.optInt("displayId", -1);
             if (id <= 0) { killCore(); return false; }
             displayId = id; width = w; height = h; this.dpi = dpi;
@@ -283,19 +293,21 @@ public class VirtualScreenController {
             orientation = res.optString("orientation", orientation);
             frameSeq = optLong(res, "frameSeq", 0);
             coreMode = "core"; state = State.RUNNING; actionsUsed = 0; startedAt = System.currentTimeMillis();
-            modeNote = "特权 app_process Core";
+            modeNote = displayClient == null ? "后台虚拟屏" : "Shizuku · 独立后台屏";
             audit("start core " + w + "x" + h);
             String json = stateJson();
             CodexShellXX.emit("vscreen", "state", json);
             return true;
         } catch (Throwable failure) {
             killCore();
-            modeNote = "Core 启动失败，已降级进程内虚拟屏：" + (failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage());
+            modeNote = "虚拟屏启动失败：" + (failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage());
             return false;
         }
     }
 
     private JSONObject coreRequest(String method, String path, String body) throws Exception {
+        DisplayLink.Client client=displayClient;
+        if (client!=null) return client.call(method,path,body);
         java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(
                 "http://127.0.0.1:" + corePort + path).openConnection();
         try {
@@ -355,7 +367,7 @@ public class VirtualScreenController {
     }
 
     private void closeCore() {
-        if ("core".equals(coreMode) && corePort > 0) {
+        if ("core".equals(coreMode) && (corePort > 0 || displayClient != null)) {
             try { coreRequest("POST", "/close", "{}"); } catch (Throwable ignored) {}
         }
         killCore();
@@ -501,16 +513,20 @@ public class VirtualScreenController {
         catch (Throwable ignored) { return "{\"status\":\"started\"}"; }
     }
 
+    private final java.util.concurrent.atomic.AtomicBoolean capturing=new java.util.concurrent.atomic.AtomicBoolean();
     private String captureCore() {
+        final int wanted=displayId;
+        if (!capturing.compareAndSet(false,true)) return "{}";
         Thread t = new Thread(() -> {
             JSONObject result = new JSONObject();
             try {
                 result = coreRequest("GET", "/frame?since=" + frameSeq, null);
+                if (wanted!=displayId) return;
                 frameSeq = optLong(result, "frameSeq", frameSeq);
             } catch (Throwable ex) {
                 try { result.put("ok", false).put("error", "截取失败：" + ex.getClass().getSimpleName()); } catch (Throwable ignored) {}
-            }
-            CodexShellXX.emit("vscreen", "frame", result.toString());
+            } finally { capturing.set(false); }
+            if (wanted==displayId) CodexShellXX.emit("vscreen", "frame", result.toString());
         }, "vscreen-capture-core");
         t.setDaemon(true); t.start();
         try { return new JSONObject().put("status", "started").toString(); }

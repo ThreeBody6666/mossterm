@@ -183,8 +183,8 @@ public final class MossVirtualScreenCore {
         CoreServer(Context context, int bindPort, int fakeDisplayId) throws Exception {
             this.context = context;
             this.fake = fakeDisplayId >= 0;
-            this.socket = new ServerSocket(bindPort, 50, InetAddress.getByName("127.0.0.1"));
-            this.port = socket.getLocalPort();
+            this.socket = bindPort < 0 ? null : new ServerSocket(bindPort, 50, InetAddress.getByName("127.0.0.1"));
+            this.port = socket == null ? -1 : socket.getLocalPort();
             if (fake) {
                 active = true; displayId = fakeDisplayId;
                 width = 720; height = 1280; dpi = 320;
@@ -244,7 +244,7 @@ public final class MossVirtualScreenCore {
             if (closeAfter) closeInternal();
         }
 
-        private String handle(String method, String path, String tokenHeader, String body) {
+        synchronized String handle(String method, String path, String tokenHeader, String body) {
             lastRequestAt = System.currentTimeMillis();
             if (tokenHeader == null || !token.equals(tokenHeader))
                 return "{\"ok\":false,\"error\":\"unauthorized\"}";
@@ -280,9 +280,11 @@ public final class MossVirtualScreenCore {
             int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY;
             flags |= flag("VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH");
             flags |= flag("VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL");
-            flags |= flag("VIRTUAL_DISPLAY_FLAG_OWN_FOCUS");
+
             if (truthy(req.opt("tryTrusted")) && context.checkSelfPermission("android.permission.ADD_TRUSTED_DISPLAY")
                     == android.content.pm.PackageManager.PERMISSION_GRANTED) flags |= flag("VIRTUAL_DISPLAY_FLAG_TRUSTED");
+            if ((flags & flag("VIRTUAL_DISPLAY_FLAG_TRUSTED")) != 0)
+                flags |= flag("VIRTUAL_DISPLAY_FLAG_OWN_FOCUS") | flag("VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED");
             virtualDisplay = displayManager.createVirtualDisplay("MossTerm-VScreen", w, h, d, surface, flags);
             displayId = virtualDisplay.getDisplay().getDisplayId();
             if (displayId <= 0 || displayId == Display.DEFAULT_DISPLAY) throw new IllegalStateException("bad displayId");
@@ -309,13 +311,16 @@ public final class MossVirtualScreenCore {
                         Image img = imageReader.acquireLatestImage();
                         if (img != null) {
                             try {
-                                Bitmap b = Bitmap.createBitmap(img.getWidth(), img.getHeight(), Bitmap.Config.ARGB_8888);
-                                b.copyPixelsFromBuffer(img.getPlanes()[0].getBuffer());
+                                Image.Plane plane = img.getPlanes()[0];
+                                int stride = plane.getRowStride() / plane.getPixelStride();
+                                Bitmap padded = Bitmap.createBitmap(stride, img.getHeight(), Bitmap.Config.ARGB_8888);
+                                padded.copyPixelsFromBuffer(plane.getBuffer());
+                                Bitmap b = Bitmap.createBitmap(padded,0,0,img.getWidth(),img.getHeight());
                                 if (lastFrame == null || !lastFrame.sameAs(b)) { lastFrame = b; frameSeq++; }
                             } finally { img.close(); }
                         }
-                        Thread.sleep(33);
-                    } catch (Throwable ignored) { try { Thread.sleep(33); } catch (InterruptedException e) { break; } }
+                        Thread.sleep(100);
+                    } catch (Throwable ignored) { try { Thread.sleep(100); } catch (InterruptedException e) { break; } }
                 }
             }, "vscreen-frames");
             t.setDaemon(true); t.start();
@@ -329,7 +334,7 @@ public final class MossVirtualScreenCore {
                 if (kv.length == 2 && "since".equals(kv[0])) try { since = Long.parseLong(kv[1]); } catch (Exception ignored) {}
             }
             JSONObject o = new JSONObject();
-            if (since >= 0 && frameSeq == since) { o.put("ok", true).put("unchanged", true).put("frameSeq", frameSeq); return o.toString(); }
+            if (lastFrame != null && since >= 0 && frameSeq == since) { o.put("ok", true).put("unchanged", true).put("frameSeq", frameSeq); return o.toString(); }
             Bitmap f = lastFrame;
             if (f == null) { o.put("ok", false).put("error", "no frame"); return o.toString(); }
             if (isBlack(f)) { o.put("ok", false).put("secureBlocked", true).put("error", SECURE_BLOCKED); return o.toString(); }
@@ -353,7 +358,7 @@ public final class MossVirtualScreenCore {
 
         private String input(String body) throws Exception {
             JSONObject req = new JSONObject(body);
-            String type = req.optString("type", "").toLowerCase();
+            String type = req.optString("type", "").toLowerCase(java.util.Locale.ROOT);
             int x = req.optInt("x", 0), y = req.optInt("y", 0), x2 = req.optInt("x2", 0), y2 = req.optInt("y2", 0);
             String text = req.optString("text", "");
             String[] argv;
@@ -362,69 +367,45 @@ public final class MossVirtualScreenCore {
             else if ("text".equals(type)) argv = new String[]{"/system/bin/input", "-d", String.valueOf(displayId), "text", text};
             else if ("keyevent".equals(type)) argv = new String[]{"/system/bin/input", "-d", String.valueOf(displayId), "keyevent", text};
             else throw new IllegalArgumentException("bad input type");
-            if (tryInject(type, x, y, x2, y2, text)) { inputBackend = "inject"; return "{\"ok\":true,\"inputBackend\":\"inject\"}"; }
+            // The platform completes both halves of each gesture and targets this display explicitly.
+            if (!active || displayId <= 0 || android.os.Build.VERSION.SDK_INT < 29)
+                throw new IllegalStateException("当前系统不支持指定屏幕输入");
             inputBackend = "input_cmd";
-            Process p = new ProcessBuilder(argv).redirectErrorStream(true).start();
-            p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
-            return "{\"ok\":" + (p.exitValue() == 0) + ",\"inputBackend\":\"input_cmd\"}";
+            return runDisplayCommand(argv, "input_cmd");
         }
 
-        private boolean tryInject(String type, int x, int y, int x2, int y2, String text) {
-            if ("text".equals(type)) return false; // text always uses input command (safe argv)
+        private String runDisplayCommand(String[] argv, String backend) throws Exception {
+            Process process = new ProcessBuilder(argv).redirectErrorStream(true).start();
             try {
-                Class<?> imc = Class.forName("android.hardware.input.InputManager");
-                Object im = context.getSystemService(Context.INPUT_SERVICE);
-                java.lang.reflect.Method m = null;
-                if (im != null) {
-                    try { m = imc.getMethod("injectInputEvent", Class.forName("android.view.InputEvent"), int.class); }
-                    catch (Throwable ignored) {}
+                if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS))
+                    throw new IllegalStateException("系统操作超时");
+                BufferedReader stream = new BufferedReader(new InputStreamReader(process.getInputStream(),StandardCharsets.UTF_8));
+                String line;
+                while ((line=stream.readLine())!=null) {
+                    if (line.contains("Error") || line.contains("Exception") || line.contains("Warning: Activity not started"))
+                        throw new IllegalStateException("系统拒绝操作，应用可能不支持独立屏");
                 }
-                if (m == null) {
-                    try {
-                        Object global = Class.forName("android.hardware.input.InputManagerGlobal")
-                                .getMethod("getInstance").invoke(null);
-                        m = global.getClass().getMethod("injectInputEvent",
-                                Class.forName("android.view.InputEvent"), int.class);
-                        im = global;
-                    } catch (Throwable ignored) {}
-                }
-                if (im == null || m == null) return false;
-                long now = android.os.SystemClock.uptimeMillis();
-                Object ev;
-                if ("keyevent".equals(type)) ev = new android.view.KeyEvent(0, Integer.parseInt(text));
-                else if ("swipe".equals(type)) {
-                    android.view.MotionEvent down = android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_DOWN, x, y, 0);
-                    setDisplayId(down); m.invoke(im, down, 0);
-                    android.view.MotionEvent up = android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_UP, x2, y2, 0);
-                    setDisplayId(up); ev = up;
-                } else ev = android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_DOWN, x, y, 0);
-                setDisplayId(ev);
-                Object result = m.invoke(im, ev, 0);
-                return Boolean.TRUE.equals(result) || result == null;
-            } catch (Throwable ignored) { return false; }
-        }
-
-        private void setDisplayId(Object event) {
-            try { event.getClass().getMethod("setDisplayId", int.class).invoke(event, displayId); }
-            catch (Throwable ignored) {}
+                if (process.exitValue()!=0) throw new IllegalStateException("系统未完成操作");
+                return new JSONObject().put("ok",true).put("inputBackend",backend).toString();
+            } finally { process.destroy(); }
         }
 
         private String launch(String body) throws Exception {
             String pkg = new JSONObject(body).optString("pkg", "");
-            Process p = new ProcessBuilder(new String[]{"/system/bin/am", "start", "--display",
-                    String.valueOf(displayId), "--user", "0", pkg}).redirectErrorStream(true).start();
-            p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
-            return "{\"ok\":" + (p.exitValue() == 0) + ",\"pkg\":\"" + esc(pkg) + "\"}";
+            if (!active || displayId<=0 || !validPackage(pkg) || VirtualScreenController.isSensitivePackage(pkg))
+                throw new IllegalArgumentException("应用不可用");
+            return runDisplayCommand(new String[]{"/system/bin/am","start","--display",String.valueOf(displayId),
+                    "--user","current","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-p",pkg}, inputBackend);
         }
 
         private static String esc(String s) { return s == null ? "" : s.replace("\\", "\\\\").replace("\"", "\\\""); }
 
-        private void closeInternal() {
+        private synchronized void closeInternal() {
             running = false; frameRunning = false; active = false; lastFrame = null;
             try { if (virtualDisplay != null) virtualDisplay.release(); } catch (Throwable ignored) {}
             try { if (imageReader != null) imageReader.close(); } catch (Throwable ignored) {}
             virtualDisplay = null; imageReader = null; displayId = -1;
-            try { socket.close(); } catch (Throwable ignored) {}
+            try { if (socket!=null) socket.close(); } catch (Throwable ignored) {}
         }
 
         @Override public void close() { closeInternal(); }

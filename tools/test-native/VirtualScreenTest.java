@@ -35,6 +35,7 @@ public final class VirtualScreenTest {
             if ("pm".equals(first) && argv.length > 1 && "path".equals(argv[1]) && shizuku)
                 return new PrivilegeBroker.ExecResult(0, "package:/data/app/x/base.apk", "", false);
             if ("sh".equals(first) && shizuku) return new PrivilegeBroker.ExecResult(0, "/system/bin/rish", "", false);
+            if ("adb".equals(first) && "get-state".equals(argv[argv.length-1])) return new PrivilegeBroker.ExecResult(0, adb?"device":"offline", "", false);
             if ("settings".equals(first)) return new PrivilegeBroker.ExecResult(0, adb ? "1" : "0", "", false);
             if ("getprop".equals(first)) return new PrivilegeBroker.ExecResult(0, adb ? "running" : "stopped", "", false);
             if ("am".equals(first)) return new PrivilegeBroker.ExecResult(0, "Starting", "", false);
@@ -48,20 +49,15 @@ public final class VirtualScreenTest {
         FakeRunner all = new FakeRunner(); all.root = all.shizuku = all.adb = true;
         PrivilegeBroker b = new PrivilegeBroker(all);
         JSONObject p = parse(b.probe());
-        check("root".equals(p.optString("active")) && p.optBoolean("root") && p.optBoolean("shizuku") && p.optBoolean("adb") &&
-                "auto".equals(p.optString("preferred")) && !p.optString("summary").isEmpty(),
-                "probe auto 按 root→shizuku→adb 优先级选 root");
-        check(all.calls.stream().anyMatch(a -> a.length == 3 && "su".equals(a[0]) && "id".equals(a[2])),
-                "probe root 使用 su -c id");
-
-        FakeRunner sz = new FakeRunner(); sz.shizuku = true;
-        check("shizuku".equals(parse(new PrivilegeBroker(sz).probe()).optString("active")), "root 无时选 shizuku");
-        FakeRunner ad = new FakeRunner(); ad.adb = true;
-        check("adb".equals(parse(new PrivilegeBroker(ad).probe()).optString("active")), "root/shizuku 无时选 adb");
+        check("none".equals(p.optString("active")) && !p.optBoolean("shizuku") && !p.optBoolean("adb") && all.calls.isEmpty(),
+                "自动检测不请求 root，安装包与调试开关不表示已授权");
+        b.setPreferred("root");
+        check("root".equals(parse(b.probe()).optString("active")), "手动选择 root 后检查 UID");
         check("none".equals(parse(new PrivilegeBroker(new FakeRunner()).probe()).optString("active")),
                 "三档都不可用时 active=none，不自动提权");
 
         PrivilegeBroker pref = new PrivilegeBroker(all);
+        pref.adbConnect("127.0.0.1:5555");
         check(pref.setPreferred("adb") && "adb".equals(parse(pref.probe()).optString("active")), "setPreferred 显式选择 adb 时不选 root");
         check(pref.setPreferred("none") && "none".equals(parse(pref.probe()).optString("active")), "setPreferred none 关闭权限");
         check(!pref.setPreferred("bogus"), "setPreferred 拒绝未知模式");
@@ -206,13 +202,14 @@ public final class VirtualScreenTest {
         check(pair.optBoolean("ok") && r.calls.get(r.calls.size()-1)[0].equals("adb") &&
                 r.calls.get(r.calls.size()-1)[1].equals("pair"), "adbPair 允许 127.0.0.1 并走 adb pair");
         check(!parse(b.adbConnect("192.168.1.2:5555")).optBoolean("ok"), "adbConnect 拒绝公网 IP");
+        r.adb=true;
         JSONObject conn = parse(b.adbConnect("127.0.0.1:5555"));
         check(conn.optBoolean("ok") && "127.0.0.1:5555".equals(conn.optString("adbTarget")) &&
                 b.isAdbAvailable() && "127.0.0.1:5555".equals(b.getAdbTarget()) &&
                 parse(b.probeJson()).optString("adbTarget").equals("127.0.0.1:5555"), "adbConnect 成功记录 adbTarget 并更新 adb");
 
         FakeRunner root = new FakeRunner(); root.root = true;
-        PrivilegeBroker br = new PrivilegeBroker(root); br.probe();
+        PrivilegeBroker br = new PrivilegeBroker(root); br.setPreferred("root"); br.probe();
         String[] cr = br.launchCoreCommand("/data/app/x/base.apk", "com.example.app");
         check(cr != null && cr.length == 3 && "su".equals(cr[0]) && "-c".equals(cr[1]) &&
                 cr[2].contains("app_process") && cr[2].contains("MossVirtualScreenCore") &&
@@ -220,12 +217,11 @@ public final class VirtualScreenTest {
         FakeRunner sz = new FakeRunner(); sz.shizuku = true;
         PrivilegeBroker bs = new PrivilegeBroker(sz); bs.probe();
         String[] cs = bs.launchCoreCommand("/data/app/x/base.apk", "com.example.app");
-        check(cs != null && "rish".equals(cs[0]) && "-c".equals(cs[1]) && cs[2].contains("MossVirtualScreenCore"),
-                "launchCoreCommand shizuku 生成 rish -c");
+        check(cs == null, "未授权的 Shizuku 不启动外部命令");
         PrivilegeBroker bad = new PrivilegeBroker(new FakeRunner());
         check(bad.launchCoreCommand("/data/app/x/base.apk", "com.example.app") == null, "active=none 的 launchCoreCommand 返回 null");
         FakeRunner ad = new FakeRunner(); ad.adb = true;
-        PrivilegeBroker ba = new PrivilegeBroker(ad); ba.setPreferred("adb"); ba.probe(); ba.adbConnect("127.0.0.1:5555");
+        PrivilegeBroker ba = new PrivilegeBroker(ad); ba.setPreferred("adb"); ba.probe(); ba.adbConnect("127.0.0.1:5555"); ba.probe();
         String[] ca = ba.launchCoreCommand("/data/app/x/base.apk", "com.example.app");
         check(ca != null && "adb".equals(ca[0]) && "-s".equals(ca[1]) && "127.0.0.1:5555".equals(ca[2]) &&
                 "shell".equals(ca[3]) && ca[4].contains("MossVirtualScreenCore"), "launchCoreCommand adb 带 -s target shell");

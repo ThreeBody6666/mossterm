@@ -102,11 +102,13 @@ function main() {
       .sort()
       .map(f => path.join('src', f));
 
-    run(javacBin, ['--release', '8', '-parameters', '-encoding', 'UTF-8', '-classpath', androidJar, '-d', classesDir, ...javaFiles]);
+    javaFiles.push("src/shizuku/DisplayService.java");
+    const sdk = ["api","shared","aidl","provider"].map(name => path.join(REPO,"vendor/shizuku",name+".jar"));
+    run(javacBin, ['--release', '8', '-parameters', '-encoding', 'UTF-8', '-classpath', [androidJar,...sdk].join(path.delimiter), '-d', classesDir, ...javaFiles]);
 
     const pkgDir = path.join(classesDir, 'com', 'codexmobile', 'terminalapp');
     const classFiles = fs.readdirSync(pkgDir).filter(f => f.endsWith('.class')).map(f => path.join(pkgDir, f));
-    run(d8Bin, ['--lib', androidJar, '--min-api', '26', '--output', dexDir, ...classFiles]);
+    run(d8Bin, ['--lib', androidJar, '--min-api', '26', '--output', dexDir, ...classFiles,...sdk]);
     const dexPath = path.join(dexDir, 'classes.dex');
 
     const artifacts = [];

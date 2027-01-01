@@ -228,6 +228,12 @@ function patchAxm(buf, versionName, versionCode) {
   } else if (strings.includes('com.codexmobile.terminalapp.preview')) {
     throw new Error('请使用普通版 APK 作为基础包');
   }
+  const pool = value => strings.includes(value) ? strings.indexOf(value) : strings.push(value)-1;
+  const perm = pool('moe.shizuku.manager.permission.API_V23');
+  const support = pool('moe.shizuku.client.V3_SUPPORT');
+  const provider = pool('rikka.shizuku.ShizukuProvider');
+  const authority = pool('com.codexmobile.terminalapp'+(preview?'.preview':'')+'.shizuku');
+  const protect = pool('android.permission.INTERACT_ACROSS_USERS_FULL');
   const labelIdx = strings.push(appLabel) - 1;
   strCount = strings.length;
   if (versionName) {
@@ -320,7 +326,39 @@ function patchAxm(buf, versionName, versionCode) {
     if (versionCode && !codeSet) throw new Error('未找到 versionCode');
   }
 
-  return { buf: out, changes };
+  // Insert the SDK's permission, V3 metadata and guarded provider into the binary manifest.
+  // All Android attribute names already exist in the base resource map.
+  const required = key => {
+    const index = strings.indexOf(key);
+    if (index < 0) throw new Error('Missing manifest symbol '+key);
+    return index;
+  };
+  const element = (name,attrs) => {
+    const tag=required(name), ns=required('http://schemas.android.com/apk/res/android');
+    const entries=Object.entries(attrs).map(([k,v])=>[required(k),v]).sort((a,b)=>a[0]-b[0]);
+    const len=36+20*entries.length, b=Buffer.alloc(len+24);
+    const u=(i,v)=>b.writeUInt32LE(v>>>0,i);
+    for (const i of [0,len]) {
+      u(i,i?0x100103:0x100102); u(i+4,i?24:len); u(i+8,1);
+      u(i+12,-1); u(i+16,-1); u(i+20,tag);
+    }
+    u(24,0x140014); u(28,entries.length);
+    entries.forEach(([key,v],i)=>{
+      const a=36+20*i, bool=v===true;
+      u(a,ns); u(a+4,key); u(a+8,bool?-1:v); u(a+12,bool?0x12000008:0x03000008); u(a+16,bool?-1:v);
+    });
+    return b;
+  };
+  for (let i=8+newSpSize;i+8<=out.length;i+=out.readUInt32LE(i+4)) {
+    if (out.readUInt16LE(i)!==0x102 || strings[out.readUInt32LE(i+20)]!=='application') continue;
+    const end=i+out.readUInt32LE(i+4);
+    const result=Buffer.concat([out.subarray(0,i),element('uses-permission',{name:perm}),
+      out.subarray(i,end),element('meta-data',{name:support,value:true}),
+      element('provider',{name:provider,permission:protect,exported:true,authorities:authority}),out.subarray(end)]);
+    result.writeUInt32LE(result.length,4);
+    return {buf:result,changes};
+  }
+  throw new Error('Missing application');
 }
 
 /* ───────────────────────── main ───────────────────────── */
@@ -333,6 +371,7 @@ if (!runtime || runtime.method !== 0) throw new Error('必须提供未压缩存�
 if (lite) console.log('lite build: omitted rootfs-arm64.tar.xz');
 
 const replace = new Map();
+replace.set('assets/licenses/shizuku/LICENSE',{data:fs.readFileSync(path.join(__dirname,'../vendor/shizuku/LICENSE')),method:8});
 
 // 1) manifest
 {
@@ -350,7 +389,7 @@ const replace = new Map();
     return st.isFile();
   });
   const want = new Set(['index.html', 'app.js', 'app.css', 'acp-bridge.mjs',
-    'conversation.js', 'workspace.js', 'project.js', 'workbench.js', 'library.js', 'workbench.css', 'picker.js', 'picker.css', 'hive.js', 'hive.css', 'vscreen.js', 'vscreen.css', 'mcp.js', 'mcp.css', 'ssh.js', 'ssh.css', 'plugins.js', 'plugins.css', 'studio.svg', 'chat.svg']);
+    'conversation.js', 'art.js', 'workspace.js', 'project.js', 'workbench.js', 'library.js', 'workbench.css', 'picker.js', 'picker.css', 'hive.js', 'hive.css', 'vscreen.js', 'vscreen.css', 'mcp.js', 'mcp.css', 'ssh.js', 'ssh.css', 'plugins.js', 'plugins.css', 'studio.svg', 'chat.svg']);
   for (const f of want) if (!files.includes(f)) throw new Error('缺少网页资源 ' + f);
   for (const f of files) {
     if (!want.has(f)) continue;

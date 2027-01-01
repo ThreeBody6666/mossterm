@@ -446,3 +446,14 @@ body:not(.direct-chat) .chat-art,.direct-chat .hero-art:not(.chat-art){display:n
   #nextActions{grid-area:3/4/4/-1;border:0;padding:0;margin:0;gap:2px}
   #nextActions svg{display:none}
 }
+
+.art-form { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; padding:4px 3px 20px }
+.art-form label { display:grid; gap:7px; color:var(--hint); font-size:13px; min-width:0 }
+.art-form :is(textarea,input,select) { font:inherit; font-size:15px; line-height:1.55; color:var(--ink); width:100%; min-width:0; border:1px solid var(--line); background:var(--surface); padding:10px; border-radius:14px }
+.art-form button,.art-card button { color:var(--green); font-weight:550; padding:10px 12px; background:var(--wash); border-radius:13px; min-height:42px }
+.art-form button { justify-self:start; font-size:13px }
+#artSubmit { display:block; width:100%; padding:14px; border-radius:16px; background:var(--accent); color:var(--on-accent); font-weight:600 }
+.art-card { display:grid; gap:8px; margin-block:12px }
+.art-card .art-view { display:block; padding:0; overflow:hidden; width:100%; min-height:84px; background:var(--muted) }
+.art-view img { width:100%; max-height:52vh; object-fit:contain; display:block }
+.art-card > div { display:flex; gap:6px; flex-wrap:wrap; font-size:13px }

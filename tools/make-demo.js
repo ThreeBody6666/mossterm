@@ -388,7 +388,7 @@ const html = read('index.html')
   .replace('src="studio.svg"', 'src="data:image/svg+xml;base64,' + Buffer.from(read('studio.svg')).toString('base64') + '"')
   .replace('src="chat.svg"', 'src="data:image/svg+xml;base64,' + Buffer.from(read('chat.svg')).toString('base64') + '"')
   .replace('<script src="conversation.js"></script>',()=>`<script>(${demo.toString()})(${JSON.stringify(version)},${Number(code)});</script><script>${read('conversation.js')}</script>`)
-  .replace(/<script src="(workspace|project|workbench|library|plugins|mcp|ssh|picker|hive|vscreen|app)\.js"><\/script>/g,(_,f)=>`<script>${read(f+'.js')}</script>`);
+  .replace(/<script src="(art|workspace|project|workbench|library|plugins|mcp|ssh|picker|hive|vscreen|app)\.js"><\/script>/g,(_,f)=>`<script>${read(f+'.js')}</script>`);
 const output = requestedOutput || path.resolve(__dirname,'../out',`MossTerm-${version}-demo.html`);
 fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,html);
 console.log(output);

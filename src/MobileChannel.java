@@ -240,7 +240,7 @@ class MobileChannel {
     HttpURLConnection open(String suffix) throws Exception {
         return (HttpURLConnection)new URL(base+"/"+suffix).openConnection();
     }
-    private HttpURLConnection connect(String suffix) throws Exception {
+    HttpURLConnection connect(String suffix) throws Exception {
         if (closed || apiKey == null) throw new IOException("渠道未解锁");
         HttpURLConnection c=open(suffix);
         c.setConnectTimeout(15000);c.setReadTimeout(suffix.equals("models")?15000:180000);

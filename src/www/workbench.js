@@ -234,6 +234,7 @@ const Workbench = (() => {
     });
   }
   function submit() {
+    if (!state.busy && typeof Artwork!=='undefined' && supports('imageCreate') && Artwork.intent($('#inp').value)) return Artwork.open();
     if (useCommand(false)) return;
     if (state.busy) return stage();
     if (queueRun && state.queue.length) return toast('正在发送队列中的问题，请稍候');
@@ -1420,6 +1421,7 @@ const Workbench = (() => {
       ['对话','new','new','新对话',Picker.direct()?'以当前模型开始空白纯聊天':'沿用当前项目目录'],
       ['对话','engines','switch','切换引擎',Picker.hasDirect()?'Codex、Antigravity 与纯聊天':'Codex 与 Antigravity',supports('acpEngine') || Picker.hasDirect()],
       ['对话','model','model','选择模型','查看模型与推理强度'],
+      ['对话','image','img','图像创作','生成、编辑和保存图片',supports('imageCreate')],
       ['对话','channels','model','模型渠道','添加模型商、拉取模型、测试连接和纯聊天',supports('channelList')],
       ['对话','permission','shield','运行权限',LocalEngine.permissionLabel(),!Picker.direct() && hasBridge],
       ['对话','goal','goal','对话目标','为之后的每条消息附加目标'],
@@ -1471,6 +1473,7 @@ const Workbench = (() => {
     actions('添加到对话',`<div class="tile-grid">${tiles}</div>`+
       (Picker.direct()?note('纯聊天不访问项目文件。手动引用的内容会先放进草稿。'):
         supports('importFiles') ? note('文件将复制到 '+state.cwd+'/imports。一次最多 9 项，共 64 MiB。') : '')+
+      (supports('imageCreate')?row('img','图像创作','image','生成图片，或修改一张参考图'):'')+
       row('goal','对话目标','goal',state.goal || '附上本次对话的要求')+
       (!Picker.direct()?row('plan',state.plan?'取消计划提示':'先给计划','plan','提示模型等你确认后再修改'):'')+
       (!Picker.direct() && hasBridge?row('shield','运行权限','permission',typeof LocalEngine!=='undefined' && typeof LocalEngine.permissionLabel==='function'?LocalEngine.permissionLabel():(state.restricted?'只读分析':'工作区可写')): '')+
@@ -1506,6 +1509,7 @@ const Workbench = (() => {
       case 'features': return features();
       case 'files': return files.open();
       case 'projects': return Project.recent();
+      case 'image': return Artwork.open();
       case 'import': return importFiles();
       case 'voice': return startVoice();
       case 'changes': return Project.changes();

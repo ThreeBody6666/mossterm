@@ -202,3 +202,10 @@
 @media(min-width:760px) {
   .vs-panel { height:min(88vh,860px); width:min(94%,860px,var(--safe-width)); border-radius:25px }
 }
+
+.vs-auth { padding:12px; border-radius:14px; background:var(--wash); color:var(--green); font-size:13px }
+.vs-auth button { flex:none }
+.vs-app-chips { max-height:176px; overflow:auto; overscroll-behavior:contain }
+.vs-app-chip { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+
+.vs-frame-tag { padding:10px 13px; border-radius:14px; background:var(--wash); color:var(--green); font-size:13px; margin-bottom:6px }

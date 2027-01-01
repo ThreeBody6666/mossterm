@@ -989,6 +989,7 @@ function msgBodyHTML(m) {
   if (m.tool) return toolHTML(m.tool);
   const user = m.role === 'user';
   let content = user ? Workbench.messageExtras(m) + esc(m.text) : md(m.text);
+  if (m.art) content += Artwork.card(m);
   if (m.error) content += `<div class="failure">${esc(m.error)}${m.auth ? '<button data-action="login">'+(state.channel?'查看渠道':'去登录')+'</button>' : ''}</div>`;
   if (m.stopped || m.interrupted) content += `<p class="interrupted">${esc(m.stopped || '上次连接中断，本地回复可能不完整')}</p>`;
   if (m.pending && !m._hasTurnHead) content += `<div class="mstat">${esc(m.status || '正在思考…')}</div>`;
@@ -1053,10 +1054,12 @@ function messageNode(m) {
   const node = document.createElement('article');
   node.className = 'msg ' + (m.tool ? 'activity' : m.commentary ? 'commentary' : m.role);
   node.innerHTML = messageHTML(m);
+  if (m.art) Artwork.watch(node);
   if (m.tool) updateTool(node,m.tool);
   node.onclick = ev => {
     const button = ev.target.closest('[data-action]');
     if (!button) return;
+    if (button.dataset.action?.startsWith('art')) return Artwork.action(button.dataset.action,m);
     switch (button.dataset.action) {
       case 'code': copyText(button.closest('.code').querySelector('code').textContent); break;
       case 'copy': copyText(m.text); break;
@@ -1141,6 +1144,7 @@ function patchMsg(m, follow = true) {
     const scrollers='.table-scroll,.code pre';
     const offsets=$$(scrollers,node).map(el=>el.scrollLeft);
     node.innerHTML = messageHTML(m);
+    if (m.art) Artwork.watch(node);
     if (m._hasTurnHead) {
       node.classList.toggle('empty-turn', !String(m.text || '').trim() && !m.error && !m.stopped && !m.interrupted);
       syncTurnHead(m);
@@ -1314,6 +1318,10 @@ function disconnectTurn(m) {
 async function stopTurn() {
   const m = state.acpMsg;
   if (!m || state.stopping) return;
+  if (m.artJob) {
+    Codex.imageCancel(m.turnId);
+    return finishTurn({stopReason:'cancelled',notice:'已停止等待，渠道可能仍会完成请求'});
+  }
   state.stopping = true; ACP.queuedPrompt = null;
   clearApprovals();
   m.status = '正在停止…'; patchMsg(m); updateSendState();
@@ -1979,6 +1987,8 @@ function openTerminal(mode) {
   const out = $('#tout'); out.scrollTop = out.scrollHeight;
 }
 window.onNative = function (id,kind,text,connectionId,turnId) {
+  if (id==='art') return Artwork.receive(kind,json(text));
+  if (id==='acp' && state.acpMsg?.artJob && (!connectionId || connectionId===ACP.connectionId) && !['acp_ready','acp_status'].includes(kind)) return;
   if (id==='window' && kind==='theme') {
     appInfo.systemDark=text==='dark';
     return applyTheme($('#theme').value);

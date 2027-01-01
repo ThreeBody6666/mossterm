@@ -1,0 +1,1 @@
+Shizuku API 13.1.5 (MIT). Each JAR is the unmodified classes.jar from the corresponding [Maven Central AAR](https://repo.maven.apache.org/maven2/dev/rikka/shizuku/) under dev.rikka.shizuku. Included for reproducible offline d8 builds. See LICENSE.

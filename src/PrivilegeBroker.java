@@ -61,7 +61,7 @@ public final class PrivilegeBroker {
 
     public boolean setPreferred(String mode) {
         String m = mode == null ? "auto" : mode.trim().toLowerCase();
-        for (String valid : MODES) if (valid.equals(m)) { preferred = m; return true; }
+        for (String valid : MODES) if (valid.equals(m)) { preferred = m; active = "none"; return true; }
         return false;
     }
 
@@ -81,25 +81,19 @@ public final class PrivilegeBroker {
 
     /** Probe root -> shizuku -> adb and set active according to preference. */
     public String probe() {
-        ExecResult id = exec(new String[]{"su", "-c", "id"}, 1500);
-        root = id.ok() && id.stdout.contains("uid=0");
-
-        ExecResult pm = exec(new String[]{"pm", "path", "moe.shizuku.privileged.api"}, 1500);
-        ExecResult rish = exec(new String[]{"sh", "-c", "command -v rish"}, 1500);
-        shizuku = (pm.ok() && pm.stdout.contains("package:")) ||
-                (rish.ok() && !rish.stdout.trim().isEmpty());
-
-        ExecResult adbSet = exec(new String[]{"settings", "get", "global", "adb_enabled"}, 1500);
-        ExecResult adbd = exec(new String[]{"getprop", "init.svc.adbd"}, 1500);
-        String adbValue = adbSet.stdout.trim();
-        adb = "1".equals(adbValue) || adbValue.equalsIgnoreCase("true")
-                || adbd.stdout.contains("running");
+        boolean running = DisplayLink.instance.running();
+        shizuku = running && DisplayLink.instance.authorized();
+        if ("root".equals(preferred)) {
+            ExecResult id = exec(new String[]{"su","-c","id"}, 3000);
+            root = id.ok() && id.stdout.contains("uid=0");
+        }
+        adb = !adbTarget.isEmpty() && exec(new String[]{"adb","-s",adbTarget,"get-state"},1500).stdout.trim().equals("device");
 
         String chosen;
         if (!"auto".equals(preferred)) {
             chosen = available(preferred) ? preferred : "none";
         } else {
-            chosen = root ? "root" : shizuku ? "shizuku" : adb ? "adb" : "none";
+            chosen = shizuku ? "shizuku" : adb ? "adb" : "none";
         }
         active = chosen;
         summary = !"none".equals(chosen)
@@ -111,7 +105,7 @@ public final class PrivilegeBroker {
             o.put("preferred", preferred);
             o.put("active", active);
             o.put("root", root);
-            o.put("shizuku", shizuku);
+            o.put("shizuku", shizuku).put("shizukuRunning", running);
             o.put("adb", adb);
             o.put("adbTarget", adbTarget);
             o.put("summary", summary);
@@ -123,7 +117,7 @@ public final class PrivilegeBroker {
     public String probeJson() {
         try {
             JSONObject o = new JSONObject(lastProbeJson);
-            o.put("adbTarget", adbTarget);
+            o.put("adbTarget", adbTarget).put("preferred",preferred).put("active",active);
             return o.toString();
         } catch (Throwable ignored) { return lastProbeJson; }
     }
@@ -159,9 +153,10 @@ public final class PrivilegeBroker {
         if (!validLoopbackTarget(hostPort)) return jsonResult(false, "adbTarget", adbTarget, "", "只允许 127.0.0.1 或 localhost 的无线 ADB 地址");
         ExecResult r = exec(new String[]{"adb", "connect", hostPort}, 10000);
         String output = (r.stdout + (r.stderr.isEmpty() ? "" : r.stderr)).trim();
-        if (r.ok()) { adbTarget = hostPort; adb = true; }
-        return jsonResult(r.ok(), "adbTarget", adbTarget, output,
-                r.ok() ? "" : (r.stderr.isEmpty() ? "adb connect 失败" : r.stderr.trim()));
+        boolean connected = r.ok() && exec(new String[]{"adb","-s",hostPort,"get-state"},2000).stdout.trim().equals("device");
+        if (connected) { adbTarget = hostPort; adb = true; }
+        return jsonResult(connected, "adbTarget", adbTarget, output,
+                connected ? "" : (r.stderr.isEmpty() ? "adb connect 失败" : r.stderr.trim()));
     }
 
     private static String shellQuote(String s) {
@@ -177,7 +172,7 @@ public final class PrivilegeBroker {
                 + " /system/bin com.codexmobile.terminalapp.MossVirtualScreenCore --launch --port 0 --package "
                 + shellQuote(pkg);
         if ("root".equals(active)) return new String[]{"su", "-c", command};
-        if ("shizuku".equals(active)) return new String[]{"rish", "-c", command};
+
         if ("adb".equals(active)) {
             if (adbTarget != null && !adbTarget.isEmpty())
                 return new String[]{"adb", "-s", adbTarget, "shell", command};

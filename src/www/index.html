@@ -330,6 +330,7 @@
       <button data-mention="@Antigravity ">@Antigravity</button>
       <button data-mention="@全员 ">@全员</button>
     </div>
+    <button id="hiveFrame" class="vs-frame-tag" hidden>副屏截图 · 只发给 Codex　×</button>
     <div class="hive-input-row">
       <textarea id="hiveInp" rows="1" maxlength="8000" aria-label="蜂巢群聊消息" placeholder="下达任务，或 @Codex / @Antigravity…"></textarea>
       <button class="icon send" id="hiveSend" aria-label="发送到蜂巢"><svg><use href="#i-up"/></svg></button>
@@ -386,6 +387,7 @@
         <button id="vsToHive">发给蜂巢</button>
       </div>
     </div>
+    <button id="vsSuggested" class="vs-frame-tag" hidden></button>
     <div class="vs-tabs" id="vsTabs" role="tablist" aria-label="虚拟屏配置面板">
       <button role="tab" data-tab="channel" aria-selected="true">通道与配对</button>
       <button role="tab" data-tab="apps" aria-selected="false">应用与输入</button>
@@ -393,15 +395,17 @@
     </div>
     <div class="vs-card" data-vs-pane="channel">
       <div class="vs-row"><b>虚拟屏授权开关</b><button class="vs-toggle" id="vsEnable" aria-pressed="false">点击授权启用</button></div>
-      <div class="vs-note">优先通过 Root / Shizuku / 无线 ADB 拉起独立特权 app_process 核心；无特权时回退进程内自测，绝不触碰主屏幕。</div>
+      <div class="vs-note">推荐使用 Shizuku。先在 Shizuku 启动服务，授权 MossTerm 后再启动副屏。</div>
       <div class="vs-tiers" id="vsTiers" role="group" aria-label="权限通道">
         <button data-tier="auto" aria-pressed="true">自动</button>
         <button data-tier="root" aria-pressed="false">Root</button>
         <button data-tier="shizuku" aria-pressed="false">Shizuku</button>
         <button data-tier="adb" aria-pressed="false">无线 ADB</button>
+        <button data-tier="none" aria-pressed="false">本机自测</button>
         <button id="vsProbe" type="button">检测权限</button>
       </div>
       <div class="vs-probe-grid" id="vsProbeGrid"></div>
+      <div class="vs-row vs-auth"><span id="vsAuthNote"></span><button class="vs-toggle" id="vsAuth">授权 Shizuku</button></div>
       <div class="vs-adb-box">
         <div class="vs-row"><b>无线 ADB 直连（免 Root / 免电脑）</b></div>
         <div class="vs-note">在系统「开发者选项 → 无线调试」查看本机端口与 6 位配对码，仅允许 127.0.0.1 本机回环。</div>
@@ -417,8 +421,8 @@
       <label class="vs-note"><input type="checkbox" id="vsTrusted" checked> 尝试启用特权显示标志（SUPPORTS_TOUCH / TRUSTED）</label>
     </div>
     <div class="vs-card" data-vs-pane="apps" hidden>
-      <div class="vs-row"><b>快捷投屏启动</b><span class="vs-note">点选已允许的应用直接投屏到虚拟屏</span></div>
-      <div class="vs-app-chips" id="vsAppChips"></div>
+      <div class="vs-row"><b>快捷投屏启动</b><span class="vs-note">首次使用需确认加入白名单</span></div>
+      <div class="vs-inline"><input id="vsSearch" type="search" placeholder="搜索应用名称或包名"></div><div class="vs-app-chips" id="vsAppChips"></div>
       <div class="vs-inline"><input id="vsPkgInp" placeholder="或输入包名（需在白名单内）" value="com.codexmobile.terminalapp"><button id="vsLaunch" disabled>投屏启动</button></div>
       <div class="vs-inline"><input id="vsTextInp" placeholder="向虚拟屏输入 ASCII 文本…"><button id="vsSendText" disabled>发送文本</button></div>
     </div>
@@ -471,6 +475,7 @@
 <script src="conversation.js"></script>
 <script src="workspace.js"></script>
 <script src="project.js"></script>
+<script src="art.js"></script>
 <script src="workbench.js"></script>
 <script src="library.js"></script>
 <script src="plugins.js"></script>

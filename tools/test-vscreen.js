@@ -72,7 +72,7 @@ async function main() {
   page.setDefaultTimeout(6000);
   page.on('pageerror', e => errors.push(e.message));
   page.on('request', r => { if (!r.url().startsWith('file:')) errors.push(r.url()); });
-  await page.addInitScript({ content: baseFixture + vsFixture });
+  await page.addInitScript({ content: baseFixture + vsFixture + require("./test-hive").hiveFixture });
 
   try {
     await page.goto(home);
@@ -113,6 +113,35 @@ async function main() {
       vsLab.calls.some(c => Array.isArray(c) && c[0] === 'action' && c[1] === 'tap') &&
       vsLab.calls.some(c => Array.isArray(c) && c[0] === 'action' && c[1] === 'keyevent')),
       '点击预览画面可穿透虚拟屏坐标，返回键动作正常记录审计日志');
+
+    // The preview is staged until Send. A model response cannot authorize input.
+    await page.evaluate(() => {
+      Codex.hiveScreenPrompt = (conn, local, turn, text, jpeg) => {
+        vsLab.attached = jpeg.startsWith('/9j/');
+        setTimeout(() => {
+          const update = { sessionUpdate:'agent_message_chunk', content:{ type:'text', text:'MOSS TAP 500 250' } };
+          onNative('acp', 'acp_update', JSON.stringify({update}), conn, turn);
+          onNative('acp', 'acp_done', JSON.stringify({stopReason:'end_turn'}), conn, turn);
+        }, 30);
+        return '1';
+      };
+      const base64 = document.createElement('canvas').toDataURL('image/jpeg').split(',')[1];
+      const frame = JSON.stringify({ok:true, base64, mime:'image/jpeg'});
+      Codex.vscreenCapture = () => { onNative('vscreen','frame',frame); return '{}'; };
+      Codex.vscreenCapture();
+      document.querySelector('#vsToHive').click();
+    });
+    await page.waitForSelector('#hiveFrame');
+    check(await page.evaluate(() => !vsLab.attached), '副屏截图等待蜂巢发送');
+    await page.fill('#hiveInp','找到入口');
+    await tap('#hiveSend');
+    await page.waitForFunction(() => !document.querySelector('#vsSuggested').hidden);
+    check(await page.evaluate(() => vsLab.attached && vsLab.actionsUsed===2), '收到建议后不自动执行');
+    await tap('#hiveVscreen');
+    page.once('dialog', d => d.accept());
+    await tap('#vsSuggested');
+    check(await page.evaluate(() => vsLab.calls.some(c => c[0]==='action' && c[1]==='tap' &&
+      c[2]===360 && c[3]===320) && vsLab.actionsUsed===3), '确认后换算副屏坐标并只执行一次');
 
     // 5. Blocked sensitive package rejected cleanly
     await page.fill('#vsPkgInp', 'com.android.settings');

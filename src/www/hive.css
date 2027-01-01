@@ -40,7 +40,9 @@
 .hive-seat .dot { width:7px; height:7px; border-radius:50%; background:var(--faint) }
 .hive-seat[data-state=ready] .dot { background:#22a06b; box-shadow:0 0 0 3px color-mix(in srgb,#22a06b 18%,transparent) }
 .hive-seat[data-state=busy] .dot { background:#d7983c; animation:pulse-dot 1.4s ease-in-out infinite }
-.hive-seat[data-state=error] .dot { background:var(--bad) }
+.hive-seat[data-state=starting] .dot { background:#4b83d6; animation:pulse-dot 1.4s ease-in-out infinite }
+.hive-seat[data-state=error] .dot, .hive-seat[data-state=closed] .dot { background:var(--bad) }
+.hive-seat[data-state=error], .hive-seat[data-state=closed] { border-color:color-mix(in srgb,var(--bad) 45%,var(--line)); color:var(--bad) }
 .hive-seat small { color:var(--hint); font-size:11px }
 .hive-seat.mode-chip[aria-pressed=true] { background:var(--wash); border-color:color-mix(in srgb,var(--green) 30%,transparent); color:var(--green); font-weight:620 }
 
@@ -68,6 +70,28 @@
 .hive-bubble pre { margin:6px 0; padding:10px; border-radius:10px; background:#172620; color:#edf6ef; overflow-x:auto; font:12.5px/1.55 var(--mono) }
 .hive-bubble code { font:.88em var(--mono); background:var(--muted); padding:1px 4px; border-radius:4px }
 .hive-bubble pre code { background:none; padding:0 }
+.hive-msg[data-status=failed] .hive-bubble { border-color:color-mix(in srgb,var(--bad) 42%,var(--line)) }
+.hive-msg[data-status=stopped] .hive-bubble { opacity:.86 }
+.hive-msg-error { margin-top:8px; padding:8px 10px; border-radius:10px; background:color-mix(in srgb,var(--bad) 10%,var(--surface)); color:var(--bad); font-size:12.5px; line-height:1.5; overflow-wrap:anywhere }
+.hive-msg-meta { display:flex; flex-wrap:wrap; align-items:center; gap:3px 6px; min-width:0; padding:0 2px; font-size:11px; line-height:1.45; color:var(--hint) }
+.hive-msg-meta span { min-width:0; overflow-wrap:anywhere }
+.hive-msg-meta i { font-style:normal; opacity:.55 }
+.hive-status { font-weight:600 }
+.hive-status[data-status=queued] { color:var(--hint) }
+.hive-status[data-status=running] { color:#b4761f }
+.hive-status[data-status=done] { color:var(--green) }
+.hive-status[data-status=failed] { color:var(--bad) }
+.hive-status[data-status=stopped] { color:var(--hint) }
+.hive-msg-actions { display:flex; flex-wrap:wrap; gap:6px }
+.hive-act { min-height:30px; padding:0 11px; border-radius:9px; font-size:12px; font-weight:600; background:var(--surface); border:1px solid var(--line); color:var(--body); white-space:nowrap }
+.hive-act:active { background:var(--wash) }
+.hive-act.primary { background:var(--wash); border-color:transparent; color:var(--green) }
+.hive-perm { margin-top:8px; padding:8px 10px; border-radius:10px; background:var(--muted); border:1px solid var(--line); display:flex; flex-direction:column; gap:6px; font-size:12px; min-width:0 }
+.hive-perm-title { font-weight:600; color:var(--ink); overflow-wrap:anywhere }
+.hive-perm-cmd { display:block; padding:6px 8px; border-radius:8px; background:var(--surface); color:var(--body); font:11.5px/1.5 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; max-height:96px; overflow:auto }
+.hive-perm-actions { display:flex; flex-wrap:wrap; gap:6px }
+.hive-pk-card[data-status=failed] { border-color:color-mix(in srgb,var(--bad) 42%,var(--line)) }
+.hive-pk-card .hive-msg-meta { padding:0 }
 
 /* Dual PK side-by-side / stacked comparison card */
 .hive-pk { display:grid; grid-template-columns:1fr; gap:8px; padding:10px; border-radius:16px; background:var(--muted); border:1px solid var(--line) }
