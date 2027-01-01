@@ -233,6 +233,7 @@ async function main() {
     });
     check(!await el('#permission').isVisible() && await page.evaluate(()=>fixture.grants.length===2),'超时请求关闭，不发送允许');
     await page.evaluate(()=>{
+      fixture.chunk('先查看调用位置。');
       fixture.update({sessionUpdate:'tool_call',toolCallId:'a',title:'读取 src/app.js',status:'in_progress'});
       fixture.update({sessionUpdate:'tool_call_update',toolCallId:'a',status:'completed',content:[{type:'text',text:'已读取 132 行，找到 2 处调用。'}]});
       fixture.chunk('### 检查结果\n\n发现一处重复调用。在 `app.js` 里，建议先保存返回值，再更新视图。\n\n```js\nconst data = await load();\nrender(data);\n```\n\n');
@@ -242,7 +243,11 @@ async function main() {
     });
     await visible('.code'); await visible('.assistant .macts');
     check(await text('.code code')==='const data = await load();\nrender(data);' && (await text('.tool-st'))==='完成','多段回复、代码与工具卡渲染');
+    await visible('.step-group:not([open]) > summary .agent-turn-head');
+    check(!await el('.tool-h').isVisible() && !await el('.commentary').isVisible() &&
+      await el('.step-group .commentary').count()===1,'单次工具调用与阶段说明自动折入身份栏，最终回复仍可见');
     await shot('chat');
+    await tap('.step-group summary');await visible('.commentary');
     await tap('.tool-h');await visible('.tool-b');
     check(!await page.evaluate(()=>JSON.stringify(localStorage).includes('已读取 132 行')),'工具详情只保留在内存');
     await testModelPicker({page,check,el,tap,visible,hidden,text,pause,shot});
@@ -440,6 +445,7 @@ async function main() {
       await demo.locator('.sg').nth(2).tap();await demo.tap('#btnSend');await demo.waitForSelector('#btnApprove:enabled');
       await demo.tap('#btnApprove');await demo.waitForSelector('.assistant .macts');
       check((await demo.locator('pre code').first().textContent()).includes('reduce'),'离线演示从快捷操作到授权、流式完成');
+      await demo.tap('.step-group summary');
       await demo.tap('.activity [data-action=tool]');
       await demo.waitForSelector('.activity [aria-expanded=true] + .tool-b');
       check((await demo.textContent('.activity')).includes('预期 0') && (await demo.textContent('.activity')).includes('未执行命令'),'示例授权后可展开结果，明确没有运行命令');

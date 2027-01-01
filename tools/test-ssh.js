@@ -203,7 +203,9 @@ async function main() {
       window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '处理完成。' } } });
       window.lab.emit('acp_done', { mobileTurn: turnId, stopReason: 'end_turn' });
     });
-    await page.waitForSelector('.step-group[data-has-bad="true"] .tool[data-status="bad"]');
+    await page.waitForSelector('.step-group[data-has-bad="true"]:not([open]) > summary');
+    check(!await page.isVisible('.tool[data-status="bad"]'),'失败工具默认收起，只在标题提示失败');
+    await tap('.step-group summary');
     check(await page.evaluate(() => {
       const sum = document.querySelector('.step-group summary')?.textContent || '';
       const execSum = document.querySelector('.step-group .tool[data-kind="execute"] .tool-sum')?.textContent || '';
@@ -220,8 +222,8 @@ async function main() {
       const head = document.querySelector('.agent-turn-head');
       const group = document.querySelector('.step-group');
       const tb = document.querySelector('.tool[data-status="bad"] .tool-b');
-      return !!head && !!group && (head.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && tb && !tb.hidden;
-    }), 'Agent 身份头位于工具过程组上方且失败工具自动展开报错');
+      return !!head && group?.querySelector('summary .agent-turn-head') === head && tb && !tb.hidden;
+    }), '点开 Agent 身份栏可直接查看失败详情并修复');
     await tap('.tool[data-status="bad"] .tool-fix');
     check(await page.evaluate(() => {
       const v = document.querySelector('#inp')?.value || '';

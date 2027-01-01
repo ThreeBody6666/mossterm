@@ -87,7 +87,6 @@ const Plugins = (() => {
 
   // Live streaming thought & tool tracking (memory-only, never persisted to storage)
   const thoughtState = { active: false, text: '', startedAt: 0, elapsedMs: 0, open: true, userToggled: false, node: null, turnId: '', timer: 0 };
-  let turnThoughtNodes = [];
   const thoughtTrCache = new Map();
   const thoughtCardMeta = new WeakMap();
   const thoughtTrPending = new Map();
@@ -648,13 +647,10 @@ const Plugins = (() => {
         syncThoughtTranslateCard(card, src, nextOpen, false);
       }
     };
-    const msgNodes = $$('.msg', feed);
-    const activeIdx = state?.acpMsg ? state.messages.indexOf(state.acpMsg) : -1;
-    const anchor = activeIdx >= 0 ? msgNodes[activeIdx] : null;
+    const anchor = messageNodes.get(state.acpMsg);
     if (anchor && anchor.parentElement === feed) feed.insertBefore(card, anchor);
     else feed.appendChild(card);
     thoughtState.node = card;
-    if (!turnThoughtNodes.includes(card)) turnThoughtNodes.push(card);
     return card;
   }
 
@@ -842,8 +838,7 @@ const Plugins = (() => {
     const piece = extractThoughtChunkText(u);
     if (!piece) return;
     const curTurn = state?.acpMsg?.turnId || '';
-    if (curTurn !== thoughtState.turnId || !turnThoughtNodes.some(n => n && n.isConnected)) {
-      turnThoughtNodes = turnThoughtNodes.filter(n => n && n.isConnected && curTurn === thoughtState.turnId);
+    if (curTurn !== thoughtState.turnId || !thoughtState.node?.isConnected) {
       thoughtState.turnId = curTurn;
       thoughtState.active = false;
       thoughtState.node = null;
@@ -869,57 +864,28 @@ const Plugins = (() => {
     updateThoughtDom();
   }
 
-  function foldThoughtWithSteps(thoughts, toolNodes, toolMsgs = [], preOrder = []) {
-    const liveThoughts = (Array.isArray(thoughts) ? thoughts : [thoughts]).filter(n => n && n.isConnected);
-    if (!liveThoughts.length) return;
-    if (typeof Workbench !== 'undefined' && typeof Workbench.foldEnabled === 'function' && !Workbench.foldEnabled()) return;
-    const feed = $('#feed');
-    if (!feed) return;
-    const liveTools = toolNodes.filter(n => n && n.isConnected);
-    const existingGroups = [...new Set(liveTools.map(n => n.closest && n.closest('.step-group')).filter(Boolean))];
-    const orderMap = new Map(preOrder.map((n, i) => [n, i]));
-    const docOrder = (a, b) => {
-      if (a === b) return 0;
-      const ai = orderMap.has(a) ? orderMap.get(a) : -1;
-      const bi = orderMap.has(b) ? orderMap.get(b) : -1;
-      if (ai >= 0 && bi >= 0) return ai - bi;
-      return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1;
-    };
-    const pool = [...new Set([...liveThoughts, ...liveTools])].sort(docOrder);
-    if (!pool.length) return;
-    const firstAnchor = existingGroups.reduce((best, g) => (!best || docOrder(g, best) < 0 ? g : best), pool[0]);
-    const lastItem = pool[pool.length - 1];
-    // Include any inline commentary between firstAnchor and lastItem of this same turn.
-    for (const c of $$('.msg.commentary', feed)) {
-      if (orderMap.has(c) && orderMap.has(firstAnchor) && orderMap.has(lastItem)) {
-        const ci = orderMap.get(c);
-        if (ci >= Math.min(...pool.map(x => orderMap.get(x) ?? Infinity)) && ci <= Math.max(...pool.map(x => orderMap.get(x) ?? -1)) && !pool.includes(c)) pool.push(c);
-      } else if (docOrder(firstAnchor, c) <= 0 && docOrder(c, lastItem) <= 0 && !pool.includes(c)) pool.push(c);
-    }
-    pool.sort(docOrder);
-    const msgBad = toolMsgs.filter(m => m?.tool?.status === 'bad').length;
-    const domBad = pool.filter(n => n.querySelector && n.querySelector('.tool[data-status="bad"]')).length;
-    const bad = Math.max(domBad, msgBad);
-    const toolCount = Math.max(pool.filter(n => n.classList && n.classList.contains('activity')).length, toolMsgs.length);
-    const thoughtCount = liveThoughts.length;
-    const section = document.createElement('details');
-    section.className = 'step-group';
-    if (bad) section.dataset.hasBad = 'true';
-    const parts = [];
-    if (toolCount) parts.push(`${toolCount} 次工具调用`);
-    if (thoughtCount) parts.push(`${thoughtCount} 段思考`);
-    const label = parts.length ? `已完成 · ${parts.join(' · ')}` : '已完成';
-    const badge = bad ? `<span class="step-bad">${bad} 项失败</span>` : '<span></span>';
-    section.innerHTML = `<summary>${icon(bad ? 'info' : 'check')}<span>${label}</span>${badge}${icon('down')}</summary>`;
-    section.open = !!bad;
-    const anchorParent = existingGroups.includes(firstAnchor) || firstAnchor.parentElement === feed ? firstAnchor : existingGroups[0];
-    if (anchorParent && anchorParent.parentElement === feed) feed.insertBefore(section, anchorParent);
-    else feed.appendChild(section);
-    pool.forEach(n => section.appendChild(n));
-    existingGroups.forEach(g => { if (g !== section && g.isConnected && !g.querySelector('.tool,.moss-thought,.commentary')) g.remove(); });
+  function finishTurnThoughts() {
+    finishThought(true);
+    thoughtState.node = null;
+    thoughtState.turnId = '';
   }
 
-  function wrapNativeStreaming() {
+  function handleThoughtUpdate(u) {
+    switch (u.sessionUpdate) {
+      case 'agent_thought_chunk': case 'thought_chunk': case 'reasoning_chunk':
+        if (!state.stopping) handleThoughtChunk(u);
+        break;
+      case 'agent_message_chunk':
+        if (u.content?.type !== 'text' || !u.content.text) break;
+        if (thoughtState.active) finishThought();
+        break;
+      case 'tool_call': case 'tool_call_update':
+        if (thoughtState.active) finishThought();
+        break;
+    }
+  }
+
+  function wrapTranslationResults() {
     if (nativeWrapped || typeof window.onNative !== 'function') return;
     nativeWrapped = true;
     const orig = window.onNative;
@@ -933,44 +899,6 @@ const Plugins = (() => {
           else pending.reject(new Error(data.error || '翻译失败'));
         }
         return;
-      }
-      if (id === 'acp') {
-        const connOk = !connectionId || !ACP.connectionId || connectionId === ACP.connectionId;
-        if (connOk && kind === 'acp_update') {
-          const turnOk = !turnId || !state.acpMsg?.turnId || turnId === state.acpMsg.turnId;
-          if (turnOk) {
-            const payload = json(text);
-            const u = payload?.update || {};
-            const type = u.sessionUpdate || '';
-            if (type === 'agent_thought_chunk' || type === 'thought_chunk' || type === 'reasoning_chunk') {
-              handleThoughtChunk(u);
-              return;
-            }
-            if (type === 'tool_call' || type === 'tool_call_update') {
-              if (thoughtState.active) finishThought(true);
-              return orig.apply(this, arguments);
-            }
-            if (type === 'agent_message_chunk') {
-              const c = u.content || {};
-              if (c.type === 'text' && typeof c.text === 'string' && c.text.length > 0) finishThought(true);
-              return orig.apply(this, arguments);
-            }
-          }
-        }
-        if (connOk && (kind === 'acp_done' || kind === 'acp_error' || kind === 'acp_auth')) {
-          const thoughts = turnThoughtNodes.slice();
-          if (thoughtState.node && !thoughts.includes(thoughtState.node)) thoughts.push(thoughtState.node);
-          const preOrder = kind === 'acp_done' && $('#feed') ? $$('.msg.activity, .msg.commentary, .moss-thought', $('#feed')) : [];
-          const toolMsgs = kind === 'acp_done' ? Object.values(state.acpTools || {}) : [];
-          const toolNodes = toolMsgs.map(m => messageNodes.get(m)).filter(n => n && n.isConnected);
-          finishThought(true);
-          turnThoughtNodes = [];
-          thoughtState.node = null;
-          thoughtState.turnId = '';
-          const res = orig.apply(this, arguments);
-          if (kind === 'acp_done' && thoughts.length) foldThoughtWithSteps(thoughts, toolNodes, toolMsgs, preOrder);
-          return res;
-        }
       }
       return orig.apply(this, arguments);
     };
@@ -1144,11 +1072,7 @@ const Plugins = (() => {
 
   function jumpToMessageIndex(idx) {
     closePanel();
-    const nodes = $$('#feed .msg, .feed .msg');
-    const target = nodes[idx];
-    if (target && typeof target.scrollIntoView === 'function') {
-      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+    Workbench.locate(idx);
   }
 
   function openOverview() {
@@ -1773,7 +1697,7 @@ const Plugins = (() => {
     syncToneFromPrefs(document.documentElement?.dataset?.tone || 'forest');
     injectAuxControls();
     ensureAuxSheets();
-    wrapNativeStreaming();
+    wrapTranslationResults();
     syncSandboxObserver();
     syncScheduleTimer();
     const qPill = $('#btnQuotaPill');
@@ -1799,7 +1723,7 @@ const Plugins = (() => {
     compareSemver, checkUpdates, openUpdater, renderUpdateSheet,
     scanSandboxBlocks, openSandbox, buildSandboxSrcdoc,
     addSchedule, runScheduleTask, openSchedules, renderSchedulesSheet,
-    needsThoughtTranslation, syncAllThoughtTranslateBars,
+    needsThoughtTranslation, syncAllThoughtTranslateBars, handleThoughtUpdate, finishTurnThoughts,
     refreshAll, bind,
   };
 })();

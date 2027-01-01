@@ -1032,7 +1032,7 @@ function render() {
   const feed = $('#feed');
   $('#hero').hidden = !!state.messages.length;
   $$('.agent-turn-head',feed).forEach(el => el.remove());
-  $$('.step-group',feed).forEach(el => el.remove());
+  $$('.step-group, .moss-thought',feed).forEach(el => el.remove());
   $$('.msg',feed).forEach(el => el.remove());
   let firstStepNode = null;
   for (const m of state.messages) {
@@ -1203,6 +1203,7 @@ function send(text, queued = null) {
 function finishTurn(result = {}) {
   const m = state.acpMsg;
   if (!m) return;
+  if (typeof Plugins !== 'undefined') Plugins.finishTurnThoughts?.();
   const stopping = state.stopping;
   clearApprovals();
   clearTimeout(cancelT);
@@ -1418,6 +1419,7 @@ function handleAcpUpdate(raw) {
     if (payload.mobileSequence <= (state.acpMsg.sequence || 0)) return;
     state.acpMsg.sequence = payload.mobileSequence;
   }
+  if (typeof Plugins !== 'undefined') Plugins.handleThoughtUpdate?.(u);
   switch (u.sessionUpdate) {
     case 'agent_message_chunk':
       if (u.content?.type === 'text') appendChunk(u.content.text);

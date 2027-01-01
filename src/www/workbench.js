@@ -128,6 +128,8 @@ const Workbench = (() => {
     const node = messageNodes.get(state.messages[at]);
     if (!node) return;
     stickBottom = false;
+    const group = node.closest('.step-group');
+    if (group) group.open = true;
     requestAnimationFrame(()=>{
       node.scrollIntoView({block:'center'}); node.classList.add('located');
       setTimeout(()=>node.classList.remove('located'),1800);
@@ -680,25 +682,42 @@ const Workbench = (() => {
     bar.hidden=!html;
   }
   function foldSteps() {
-    if (prefs.fold===false || state.busy) return;
-    let run=[];
-    // Single calls retain the familiar tool button. Group consecutive calls once a turn ends.
-    const flush=()=>{
-      if (run.length<2) { run=[]; return; }
-      const nodes=run.map(m=>messageNodes.get(m));
-      const feed=$('#feed');
-      if (nodes.some(node=>!node || node.parentElement!==feed)) { run=[]; return; }
-      const bad=run.filter(m=>m.tool.status==='bad').length;
-      const stopped=run.some(m=>m.tool.status==='stopped');
-      const section=document.createElement('details'); section.className='step-group';
-      if (bad) section.dataset.hasBad='true';
-      const badge=bad?`<span class="step-bad">${bad} 项失败</span>`:stopped?'<span class="step-stop">已中断</span>':'<span></span>';
-      section.innerHTML=`<summary>${icon(bad?'info':'check')}<span>已完成 · ${run.length} 次工具调用</span>${badge}${icon('down')}</summary>`;
-      section.open=!!bad || run.some(m=>m.tool.open);
-      feed.insertBefore(section,nodes[0]); nodes.forEach(n=>section.appendChild(n)); run=[];
-    };
-    for (const m of state.messages) { if (m.tool) run.push(m); else flush(); }
-    flush();
+    if (prefs.fold === false) return;
+    const feed = $('#feed');
+    const tools = new Map();
+    for (const m of state.messages) {
+      const node = messageNodes.get(m);
+      if (m.tool) tools.set(node, m.tool);
+      if (!node || m.tool || m.commentary || m.role !== 'assistant' || m === state.acpMsg) continue;
+      // Walk just this reply's live siblings. Existing groups stay in the state the reader chose.
+      const steps = [];
+      let prev = node.previousElementSibling;
+      while (prev && (tools.has(prev) || prev.classList.contains('commentary') || prev.classList.contains('moss-thought'))) {
+        steps.push(prev);
+        prev = prev.previousElementSibling;
+      }
+      if (!steps.length) continue;
+      steps.reverse();
+      const calls = steps.map(n => tools.get(n)).filter(Boolean);
+      const thoughts = steps.filter(n => n.classList.contains('moss-thought')).length;
+      const bad = calls.filter(t => t.status === 'bad').length;
+      const stopped = m.stopped || m.interrupted || calls.some(t => t.status === 'stopped');
+      const head = turnHeads.get(m);
+      const hasHead = head && prev === head && head.parentElement === feed;
+      const section = document.createElement('details');
+      section.className = 'step-group';
+      if (bad) section.dataset.hasBad = 'true';
+      const parts = [];
+      if (calls.length) parts.push(`${calls.length} 次工具调用`);
+      if (thoughts) parts.push(`${thoughts} 段思考`);
+      const label = parts.join(' · ') || '执行过程';
+      const badge = bad ? `<span class="step-bad">${bad} 项失败</span>` :
+        stopped ? '<span class="step-stop">已中断</span>' : '';
+      section.innerHTML = `<summary><span class="step-label">${label}</span>${badge}${icon('down')}</summary>`;
+      feed.insertBefore(section, hasHead ? head : steps[0]);
+      if (hasHead) section.firstElementChild.prepend(head);
+      for (const step of steps) section.appendChild(step);
+    }
   }
   function editGoal() {
     actions('本对话目标',note('每次发送时附在问题前。可随时修改或清空，已排队的问题保留原有目标。')+
@@ -1298,7 +1317,7 @@ const Workbench = (() => {
         <h3 class="section-title">强调色</h3><div class="tones">${colors.map(([value,label])=>`<button data-tone="${value}" aria-label="${label}"><i>${icon('check')}</i>${label}</button>`).join('')}</div>`+
         select('size','消息字号',{small:'小 · 14',normal:'标准 · 16',large:'大 · 18',xl:'特大 · 20'})+
         select('theme','界面明暗',{auto:'跟随系统',light:'浅色',dark:'深色'})+
-        select('fold','连续工具步骤',{yes:'结束后折叠',no:'始终展开'})+
+        select('fold','思考与工具过程',{yes:'回复结束后折叠',no:'始终展开'})+
         select('enter','Enter 键',{yes:'发送或排队',no:'换行'})+
         note('Shift + Enter 换行，Ctrl / ⌘ + Enter 发送或排队。Ctrl / ⌘ + K 打开全部功能，Ctrl / ⌘ + F 在当前对话中查找。'),
       foot:'<button id="resetPrefs" class="row">恢复默认外观与输入设置</button>',back:openSettings
@@ -1318,7 +1337,15 @@ const Workbench = (() => {
       if (key==='reset') prefs={};
       else if (key!=='theme') prefs[key]=['enter','fold'].includes(key)?value==='yes':value;
       write('ui',prefs); applyPrefs(); display();
-      if (before!==prefs.fold && !state.busy) render();
+      if (before !== prefs.fold) {
+        if (prefs.fold !== false) foldSteps();
+        else for (const group of $$('#feed > .step-group')) {
+          // Keep in-memory thought cards, tool output and their event handlers intact.
+          const head = group.querySelector('.agent-turn-head');
+          if (head) group.before(head);
+          group.replaceWith(...Array.from(group.children).slice(1));
+        }
+      }
     }
     $('.tones').onclick=e=>{const b=e.target.closest('[data-tone]');if (b) update('tone',b.dataset.tone);};
     $('#workBody').onchange=e=>update(e.target.id.slice(5),e.target.value);
@@ -1610,6 +1637,6 @@ const Workbench = (() => {
     document.addEventListener('visibilitychange',()=>{ if (document.hidden && state.queue.length) pauseQueue(); });
   }
   return {bind,reset,refresh,renderThread,back,canLeave,hidden,submit,afterTurn,pauseQueue,enterSends:()=>prefs.enter!==false,
-    attach,renderRefs,native,share,messageAction,messageExtras,messageActions,foldSteps,foldEnabled:()=>prefs.fold!==false,locate,suggest,dismissCommands,commandKey,previewImage,
+    attach,renderRefs,native,share,messageAction,messageExtras,messageActions,foldSteps,locate,suggest,dismissCommands,commandKey,previewImage,
     page,actions,go,features,inputText,exportFile,search,note,empty,row,profile,channelDetail,channelModels,pinModel,alertSummary,setTone,openPlugins};
 })();

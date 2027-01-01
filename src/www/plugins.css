@@ -239,32 +239,25 @@
 .prism-locked b { color:var(--green); font-weight:640 }
 
 /* ===== 4. Live Streaming Thought Card & Tool Output Enhancements ===== */
-.moss-thought {
-  width:min(calc(100% - 10px), 712px);
-  margin:0 0 0 max(10px, calc((100% - 722px) / 2 + 10px));
-  padding:1px 0 1px 14px;
-  border-left:1.5px solid var(--line);
-}
-.step-group .moss-thought { width:100%; margin:0; padding:1px 0 1px 4px; border-left:0 }
 .moss-thought-head {
-  display:flex; align-items:center; gap:7px; width:100%;
-  min-height:30px; padding:3px 6px 3px 2px; text-align:left;
+  display:flex; align-items:center; gap:10px; width:100%;
+  min-height:40px; padding:4px; text-align:left;
   font-size:13px; color:var(--hint); border-radius:8px;
 }
 .moss-thought-head:active { background:var(--wash) }
 .moss-thought-glyph {
   width:18px; height:18px; border-radius:5px; flex:none;
-  display:grid; place-items:center; background:transparent; color:var(--green);
+  display:grid; place-items:center; background:transparent; color:var(--hint);
 }
 .moss-thought-glyph svg { width:14px; height:14px }
-.moss-thought[data-live=true] .moss-thought-glyph { animation:pulse-dot 1.2s ease-in-out infinite }
-.moss-thought-title { flex:none; font-weight:620; color:var(--ink) }
+.moss-thought[data-live=true] .moss-thought-glyph { color:var(--green); animation:pulse-dot 1.2s ease-in-out infinite }
+.moss-thought-title { flex:none; font-weight:540; color:var(--body) }
 .moss-thought-preview { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:var(--hint) }
 .moss-thought-chev { display:grid; place-items:center; width:15px; height:15px; color:var(--faint); flex:none; transition:transform 200ms var(--ease-out) }
 .moss-thought-chev svg { width:15px; height:15px }
 .moss-thought[data-open=true] .moss-thought-chev { transform:rotate(180deg) }
 .moss-thought-body {
-  margin:3px 0 8px 28px; padding:8px 11px;
+  margin:3px 0 8px 32px; padding:8px 11px;
   border-left:2px solid var(--line); border-radius:0 10px 10px 0;
   background:var(--muted);
   color:var(--body); font-size:12.5px;

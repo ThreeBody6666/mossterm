@@ -67,9 +67,9 @@ const pluginFixture = `
         name: 'MossTerm v9.9.9',
         html_url: 'https://github.com/ThreeBody6666/mossterm/releases/tag/v9.9.9',
         published_at: '2026-12-28T00:00:00Z',
-        body: 'MossTerm-9.9.9-lite.apk SHA-256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+        body: 'MossTerm-9.9.9-preview-lite.apk SHA-256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
         assets: [
-          { name: 'MossTerm-9.9.9-lite.apk', size: 4510000, browser_download_url: 'https://example.invalid/lite.apk' },
+          { name: 'MossTerm-9.9.9-preview-lite.apk', size: 4510000, browser_download_url: 'https://example.invalid/lite.apk' },
           { name: 'MossTerm-9.9.9.apk', size: 242900000, browser_download_url: 'https://example.invalid/full.apk' },
         ],
       }),
@@ -400,6 +400,15 @@ async function main() {
         && !cmdText.includes('bash -lc');
     }), '多段思考交错回合全部按序折入过程组、显示模型可读名称且剥离展开命令 bash -lc 壳层');
 
+    await page.evaluate(() => Workbench.go('appearance'));
+    await page.selectOption('#pref-fold', 'no');
+    check(await page.evaluate(() => !document.querySelector('.step-group') &&
+      document.querySelectorAll('.moss-thought').length === 3), '始终展开保留已有思考和工具');
+    await page.selectOption('#pref-fold', 'yes');
+    await tap('#workClose');
+    check(await page.evaluate(() => document.querySelectorAll('.step-group:not([open])').length === 2 &&
+      document.querySelectorAll('.step-group .moss-thought').length === 3), '重新折叠不会丢失思考或合并不同回合');
+
     // 2d. Official session/request_permission options rendered as buttons
     await page.evaluate(() => {
       state.busy = true;
@@ -529,7 +538,7 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('#updateSheetBody').textContent.includes('v9.9.9'));
     check(await page.evaluate(() => {
       const txt = document.querySelector('#updateSheetBody').textContent;
-      return txt.includes('MossTerm-9.9.9-lite.apk') && txt.includes('0123456789abcdef') && txt.includes('有新版本可升级');
+      return txt.includes('MossTerm-9.9.9-preview-lite.apk') && txt.includes('0123456789abcdef') && txt.includes('有新版本可升级');
     }), '手动检查更新展示 Lite 升级包推荐与 SHA-256 校验值');
     await tap('#updateSheetClose');
 
@@ -590,14 +599,18 @@ async function main() {
       '关闭沙盒预览与定时任务插件后立即清理按钮与入口');
 
     // 6b. Opt-in Tier-2 Plugin: Thought Process Translation
+    await page.evaluate(() => { if (state.acpMsg) lab.done('检查完成'); });
+    await page.fill('#inp', '测试思考翻译');
+    await tap('#btnSend');
     await page.evaluate(() => {
-      const conn = ACP.connectionId;
-      onNative('acp', 'acp_update', JSON.stringify({
-        sessionId: 's-tr',
-        update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Inspecting repository architecture and planning the minimal safe patch.' } },
-      }), conn);
-      onNative('acp', 'acp_done', JSON.stringify({ stopReason: 'end_turn' }), conn);
+      const { sessionId, turnId } = lab.info;
+      const update = { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Inspecting repository architecture and planning the minimal safe patch.' } };
+      lab.emit('acp_update', { sessionId, mobileTurn: turnId, update });
+      lab.done('检查完成');
+      lab.emit('acp_update', { sessionId, mobileTurn: turnId, update });
     });
+    check(await page.evaluate(() => document.querySelector('.step-group:not([open]) .moss-thought') &&
+      !document.querySelector('#feed > .moss-thought')), '仅有思考也会收起，迟到的事件不会露出新步骤');
     check(await page.evaluate(() => !document.querySelector('.moss-tr-bar')),
       '思考过程翻译插件默认关闭时对思考卡片零侵入');
     await tapSessionTool(page,'#btnState');
@@ -631,6 +644,8 @@ async function main() {
       '思考翻译支持双语对照视图切换');
 
     // Verify native Codex.translateThought bridge path (when __mossThoughtTranslate is absent)
+    await page.fill('#inp', '测试原生翻译');
+    await tap('#btnSend');
     await page.evaluate(() => {
       delete window.__mossThoughtTranslate;
       window.__nativeTrCalls = [];
@@ -641,12 +656,11 @@ async function main() {
         })), 15);
         return 'started';
       };
-      const conn = ACP.connectionId;
-      onNative('acp', 'acp_update', JSON.stringify({
-        sessionId: 's-tr-native',
+      const { sessionId, turnId } = lab.info;
+      lab.emit('acp_update', { sessionId, mobileTurn: turnId,
         update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Verifying native translation bridge callback.' } },
-      }), conn);
-      onNative('acp', 'acp_done', JSON.stringify({ stopReason: 'end_turn' }), conn);
+      });
+      lab.done('原生翻译检查完成');
       const cards = Array.from(document.querySelectorAll('.moss-thought'));
       const last = cards[cards.length - 1];
       last.closest('.step-group')?.setAttribute('open', '');
