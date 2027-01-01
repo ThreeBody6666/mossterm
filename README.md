@@ -2,7 +2,7 @@
 
 MossTerm（原 Codex Mobile）是一个独立的 Android 开源移动研发工作台，基于 WebView、Ubuntu / PRoot 和 ACP 桥，支持浏览编辑项目、与 Codex / 反重力 / 自定义模型商对话、查询官方订阅额度与运行本机终端命令。项目与 OpenAI、DeepSeek 和 Antigravity 均无隶属关系。
 
-**当前开发版本为 MossTerm 0.10.1（vc123）**。版本号由 [version.json](version.json) 管理，[更新记录](CHANGELOG.md)列出了本轮改动和升级方式。
+**当前开发版本为 MossTerm 0.10.2（vc124）**。版本号由 [version.json](version.json) 管理，[更新记录](CHANGELOG.md)列出了本轮改动和升级方式。
 
 从 [GitHub Releases](https://github.com/ThreeBody6666/mossterm/releases/latest) 下载带 ARM64 Ubuntu 运行时的完整 APK。
 
@@ -148,7 +148,7 @@ vc94 的会话记录在独立离线测试包中通过了模拟器的边缘取色
 
 源码不包含 APK、Ubuntu 镜像、签名密钥或账号。项目保留底包的 `classes.dex` 和运行时，替换 `classes2.dex` 与网页资源。构建底包可从 [MossTerm-build-base.zip](https://github.com/ThreeBody6666/mossterm/releases/download/v0.10.0/MossTerm-build-base.zip) 获取。解压后用 ZIP 内的 SHA-256 校验原始 APK，再将 `BASE_APK` 指向该文件。需要 JDK 21、Android SDK 平台和构建工具、Node.js 及 Python 3。
 
-准备好 `ANDROID_JAR`、`BASE_APK`、预览版签名密钥和解压后的 Codex ARM64 工具宿主。工具宿主的官方文件链接和 SHA-256 在 [tools/codex-host.json](tools/codex-host.json)。构建脚本核验该文件并将其加入完整包和 Lite 包，同时生成离线演示。脚本默认读取 `version.json`。如需覆盖版本，请同时传入 `--version` 和 `--code`。
+准备好 `ANDROID_JAR`、`BASE_APK` 和预览版签名密钥。将 `CODEX_HOST_BINARY` 指向解压后的 [Codex ARM64 工具宿主](tools/codex-host.json)，将 `MOSS_PYTHON_ARCHIVE` 指向[独立版 Python](tools/python-runtime.json) 原始 tar.gz。两个 JSON 文件列出了下载地址和 SHA-256。构建脚本校验后将二者加入完整和 Lite 包。脚本默认读取 `version.json`。如需覆盖版本，请同时传入 `--version` 和 `--code`。
 
 ```bash
 node tools/build-release.js --preview --ks "$KEYSTORE" --codex-host "$CODEX_HOST_BINARY"
@@ -167,7 +167,7 @@ d8 --lib "$ANDROID_JAR" --min-api 26 --output "$build/dex" \
 version=$(node -p 'require("./version.json").version')
 code=$(node -p 'require("./version.json").versionCode')
 node tools/repack.js "$BASE_APK" "$build/unsigned.apk" src/www \
-  "$build/dex/classes.dex" "$version" "$code" --preview --codex-host="$CODEX_HOST_BINARY"
+  "$build/dex/classes.dex" "$version" "$code" --preview --codex-host="$CODEX_HOST_BINARY" --python-runtime="$MOSS_PYTHON_ARCHIVE"
 zipalign -p -f 4 "$build/unsigned.apk" "$build/aligned.apk"
 apk="out/MossTerm-$version-preview.apk"
 apksigner sign --ks "$KEYSTORE" --out "$apk" "$build/aligned.apk"

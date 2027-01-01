@@ -338,6 +338,7 @@ const LocalEngine=(()=>{
       ['当前任务',state.stopping?'正在停止':info.queued?'等待启动':state.busy||info.busy?'运行中':'空闲'],
       ['待发消息',state.queue.length+' 条']
     ];
+    if(live && info.toolStatus)details.push(['本机工具',info.toolStatus]);
     if(app.nativeAbi)details.push(['首选架构',app.nativeAbi]);
     if(app.libraryAbi)details.push(['已装原生库架构',app.libraryAbi]);
     if(issue)details.push([app.runtimeIssue?'本机限制':'环境提示',issue]);

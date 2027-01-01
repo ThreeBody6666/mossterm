@@ -1258,7 +1258,8 @@ const Plugins = (() => {
     const tag = String(raw?.tag_name || raw?.name || '').trim();
     const curVer = (typeof appInfo !== 'undefined' && appInfo?.version) ? appInfo.version : '0.0.0';
     const assets = Array.isArray(raw?.assets) ? raw.assets : [];
-    const apks = assets.filter(a => typeof a?.name === 'string' && a.name.toLowerCase().endsWith('.apk'));
+    const preview = appInfo.pkg?.endsWith('.preview') === true;
+    const apks = assets.filter(a => /-preview(?:-lite)?[.]apk$/i.test(a?.name) === preview && typeof a?.name === 'string' && a.name.toLowerCase().endsWith('.apk'));
     const lite = apks.find(a => /lite/i.test(a.name)) || null;
     const full = apks.find(a => !/lite/i.test(a.name)) || null;
     const body = String(raw?.body || '').trim();
@@ -1269,7 +1270,8 @@ const Plugins = (() => {
       publishedAt: raw?.published_at ? String(raw.published_at).slice(0, 10) : '',
       notes: body.slice(0, 900),
       curVer,
-      hasUpdate: !!tag && compareSemver(tag, curVer) > 0,
+      compatible: apks.length > 0,
+      hasUpdate: apks.length > 0 && !!tag && compareSemver(tag, curVer) > 0,
       lite: lite ? {
         name: lite.name,
         size: formatBytesMB(lite.size),
@@ -1342,7 +1344,7 @@ const Plugins = (() => {
       const clock = formatClock(updateState.checkedAt);
       footNote.textContent = clock ? `上次检查 ${clock} · 仅点击时联网` : '仅在点击按钮时请求 GitHub Releases';
     }
-    let detailHtml = '<div class="note">点击下方「立即检查更新」获取最新正式版与约 4.3 MB 的 Lite 轻量升级包（保留已有 Ubuntu 运行时）。</div>';
+    let detailHtml = '<div class="note">仅显示与当前应用包名对应的安装包。首次安装请使用完整包。</div>';
     if (updateState.checking) {
       detailHtml = '<div class="mstat">正在向 GitHub Releases 查询最新版本…</div>';
     } else if (updateState.error) {
@@ -1351,7 +1353,7 @@ const Plugins = (() => {
       const d = updateState.data;
       const assets = [];
       if (d.lite) {
-        assets.push(`<div class="upd-asset lite"><div class="upd-asset-info"><b>推荐 · ${esc(d.lite.name)}</b><small>${esc(d.lite.size || '约 4.3 MB')} · 老用户秒速覆盖升级</small></div><a class="upd-dl" href="${esc(d.lite.url)}" target="_blank" rel="noopener noreferrer">下载 Lite</a></div>`);
+        assets.push(`<div class="upd-asset lite"><div class="upd-asset-info"><b>推荐 · ${esc(d.lite.name)}</b><small>${esc(d.lite.size || 'Lite')} · 仅适用于已安装 Ubuntu 且签名相同的版本</small></div><a class="upd-dl" href="${esc(d.lite.url)}" target="_blank" rel="noopener noreferrer">下载 Lite</a></div>`);
         if (d.lite.sha256) assets.push(`<div class="upd-sha">Lite SHA-256: ${esc(d.lite.sha256)}</div>`);
       }
       if (d.full) {
@@ -1360,7 +1362,7 @@ const Plugins = (() => {
       detailHtml = `
         <div class="upd-row">
           <b>最新正式版 ${esc(d.tag || d.name)}</b>
-          <span class="upd-badge${d.hasUpdate ? ' new' : ''}">${d.hasUpdate ? '有新版本可升级' : '已是最新版本'}</span>
+          <span class="upd-badge${d.hasUpdate ? ' new' : ''}">${!d.compatible ? '暂无同包名安装包' : d.hasUpdate ? '有新版本可升级' : '已是最新版本'}</span>
         </div>
         ${d.publishedAt ? `<div class="note">发布日期：${esc(d.publishedAt)}</div>` : ''}
         ${assets.join('')}

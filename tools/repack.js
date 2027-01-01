@@ -21,11 +21,12 @@ const preview = rawArgs.includes('--preview');
 const lite = rawArgs.includes('--lite');
 const labelArg = rawArgs.find(s => s.startsWith('--label='));
 const hostArg = rawArgs.find(s => s.startsWith('--codex-host='));
+const pythonArg = rawArgs.find(s => s.startsWith('--python-runtime='));
 const appLabel = labelArg ? labelArg.slice('--label='.length) : (preview ? 'MossTerm Preview' : 'MossTerm');
-const args = rawArgs.filter(s => s !== '--preview' && s !== '--lite' && !s.startsWith('--label=') && !s.startsWith('--codex-host='));
+const args = rawArgs.filter(s => s !== '--preview' && s !== '--lite' && !s.startsWith('--label=') && !s.startsWith('--codex-host=') && !s.startsWith('--python-runtime='));
 const [srcApk, outApk, wwwDir, newDex, versionName, versionCodeStr] = args;
 if (!srcApk || !outApk || !wwwDir || !newDex || args.length > 6 || args.some(s => s.startsWith('--'))) {
-  console.error('usage: node repack.js <src.apk> <out.apk> <wwwDir> <newClasses2.dex> [versionName] [versionCode] [--preview] [--lite] [--label=Name] [--codex-host=/path/to/binary]');
+  console.error('usage: node repack.js <src.apk> <out.apk> <wwwDir> <newClasses2.dex> [versionName] [versionCode] [--preview] [--lite] [--label=Name] --codex-host=/path/to/binary --python-runtime=/path/to/python.tar.gz');
   process.exit(2);
 }
 if (path.resolve(srcApk) === path.resolve(outApk)) throw new Error('请勿覆盖基础 APK');
@@ -362,13 +363,24 @@ const replace = new Map();
 }
 
 // The companion is included in both variants so existing rootfs installs can be repaired.
-if (hostArg) {
+if (!hostArg || !pythonArg) throw new Error('缺少 --codex-host 或 --python-runtime');
+{
   const host = require('./codex-host.json');
   const binary = fs.readFileSync(hostArg.slice('--codex-host='.length));
   const digest = require('node:crypto').createHash('sha256').update(binary).digest('hex');
   if (digest !== host.binarySha256) throw new Error('Codex 工具宿主 SHA-256 不匹配');
   replace.set('assets/runtime/codex-code-mode-host', { data: binary, method: 8 });
   replace.set('assets/runtime/codex-code-mode-host.version', { data: Buffer.from(host.version), method: 0 });
+  const python = require('./python-runtime.json');
+  const archive = fs.readFileSync(pythonArg.slice('--python-runtime='.length));
+  if (require('node:crypto').createHash('sha256').update(archive).digest('hex') !== python.archiveSha256) {
+    throw new Error('Python 运行时 SHA-256 不匹配');
+  }
+  replace.set('assets/runtime/python.tar.gz', { data: archive, method: 0 });
+  const setup = fs.readFileSync(path.join(__dirname, '../src/runtime-tools.sh'));
+  replace.set('assets/runtime/tools.sh', { data: setup, method: 8 });
+  const metadata = [host.version, host.binarySha256, python.version, python.archiveSha256].join('\n');
+  replace.set('assets/runtime/tools.lock', { data: Buffer.from(metadata), method: 0 });
   for (const name of ['LICENSE', 'NOTICE']) {
     const data = fs.readFileSync(path.join(__dirname, '../src/licenses/codex', name));
     replace.set('assets/licenses/codex/' + name, { data, method: 8 });

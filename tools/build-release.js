@@ -14,6 +14,7 @@
  *     --android-jar /path/to/android.jar \
  *     [--ks /path/to/codexmobile.keystore --ks-pass env:KS_PASS] \
  *     --codex-host /path/to/codex-code-mode-host \
+ *     --python-runtime /path/to/python.tar.gz \
  *     [--out out] [--unsigned] [--preview]
  */
 const { execFileSync } = require('node:child_process');
@@ -65,6 +66,7 @@ function main() {
   const baseApk = argVal('--base', process.env.BASE_APK || '');
   const androidJar = argVal('--android-jar', process.env.ANDROID_JAR || '');
   const codexHost = argVal('--codex-host', process.env.CODEX_HOST_BINARY || '');
+  const pythonRuntime = argVal('--python-runtime', process.env.MOSS_PYTHON_ARCHIVE || '');
   const keystore = argVal('--ks', process.env.KEYSTORE || '');
   const ksPass = argVal('--ks-pass', process.env.KS_PASS || '');
   const outDir = path.resolve(REPO, argVal('--out', 'out'));
@@ -82,6 +84,9 @@ function main() {
   if (!androidJar || !fs.existsSync(androidJar)) throw new Error('Missing --android-jar (or ANDROID_JAR env)');
   if (!codexHost || !fs.existsSync(codexHost)) throw new Error('Missing --codex-host (or CODEX_HOST_BINARY). See tools/codex-host.json.');
   if (sha256File(codexHost) !== require('./codex-host.json').binarySha256) throw new Error('Codex host SHA-256 does not match tools/codex-host.json');
+  if (!pythonRuntime || sha256File(pythonRuntime) !== require('./python-runtime.json').archiveSha256) {
+    throw new Error('Pass --python-runtime or MOSS_PYTHON_ARCHIVE matching tools/python-runtime.json');
+  }
   if (!unsignedOnly && !keystore) throw new Error('Missing --ks keystore (or pass --unsigned for dry-run)');
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mossterm-rel-'));
@@ -112,6 +117,7 @@ function main() {
 
       const repackArgs = ['tools/repack.js', baseApk, rawApk, 'src/www', dexPath, version, code];
       repackArgs.push('--codex-host=' + path.resolve(codexHost));
+      repackArgs.push('--python-runtime=' + path.resolve(pythonRuntime));
       if (preview) repackArgs.push('--preview');
       if (variant.lite) repackArgs.push('--lite');
       run(process.execPath, repackArgs);

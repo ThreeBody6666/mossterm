@@ -117,6 +117,7 @@ public class CodexShellXX extends Activity {
     static final Object CODEX_HOST_LOCK = new Object();
     static volatile CodexShellXX sUi;
     static volatile String sFilesDir;
+    static volatile android.content.res.AssetManager runtimeAssets;
     /** exec 的线程池跨 Activity 重建共享：否则旋屏时 shutdownNow 会中断
      *  正在 pump 常驻 node 桥 stdout 的线程。 */
     static ExecutorService sExecPool;
@@ -185,6 +186,7 @@ public class CodexShellXX extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         createdAt = android.os.SystemClock.elapsedRealtime();
+        runtimeAssets = getApplicationContext().getAssets();
         sFilesDir = getFilesDir().getAbsolutePath();
         sUi = this;
         root = new FrameLayout(this);
@@ -2259,6 +2261,7 @@ public class CodexShellXX extends Activity {
                 o.put("serviceActive",s!=null && s.runtimeServiceAcquired);
                 o.put("queued", s == null ? 0 : s.queue.size());
                 o.put("lastError", s == null ? "" : s.lastError);
+                o.put("toolStatus", s == null ? "" : s.toolStatus);
                 o.put("startupDiagnostic", s == null ? "" : s.startupDiagnostic);
                 o.put("status", s == null ? "" : s.status);
                 o.put("busy", s != null && s.busy);
@@ -2401,53 +2404,76 @@ public class CodexShellXX extends Activity {
         return true;
     }
 
-    /** The packaged Codex looks for its tool host beside its own executable. */
-    static void prepareCodexHost(AcpSession session) {
-        CodexShellXX activity = sUi;
-        if (activity == null || sFilesDir == null || session.isAntigravity()
-                || (session.sshHostId != null && !session.sshHostId.isEmpty())) return;
-        final String guestBin = "/root/.codex-mobile/bin";
-        final String asset = "runtime/codex-code-mode-host";
+    static String runtimeText(String asset) throws IOException {
+        try (InputStream in = runtimeAssets.open("runtime/" + asset)) {
+            return readTranscript(in);
+        }
+    }
+
+    static String stageRuntimeFile(String asset, List<File> cleanup) throws IOException {
+        File files = new File(sFilesDir).getCanonicalFile();
+        File base = new File(files, "runtime/rootfs/root/.codex-mobile");
+        if (!base.isDirectory() || !base.equals(base.getCanonicalFile()))
+            throw new IOException("无法定位 Ubuntu 工具目录");
+        File tmp = File.createTempFile(".moss-", ".tmp", base);
+        cleanup.add(tmp);
+        try (InputStream in = runtimeAssets.open("runtime/" + asset);
+             OutputStream out = new FileOutputStream(tmp)) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+        }
+        return "/root/.codex-mobile/" + tmp.getName();
+    }
+
+    static int runToolSetup(AcpSession session, String host, String python) throws Exception {
+        String[] lock = runtimeText("tools.lock").split("\\n");
+        if (lock.length != 4) throw new IOException("工具清单不完整");
+        Map<String,String> env = new HashMap<>();
+        env.put("HOME", "/root");
+        env.put("PATH", "/root/.codex-mobile/bin:/root/.local/bin:/usr/local/bin:/usr/bin:/bin");
+        List<String> args = java.util.Arrays.asList("/bin/bash", "-c", runtimeText("tools.sh"),
+                "mossterm-tools", "/root/.codex-mobile", "/usr/local/bin",
+                lock[0], lock[1], lock[2], lock[3], host, python);
+        Process setup = launchProc(session.runtime, session.mLaunch, env, "/root", args);
+        try {
+            setup.getOutputStream().close();
+            if (!setup.waitFor(120, TimeUnit.SECONDS)) throw new IOException("本机工具准备超时，请重新连接");
+            return setup.exitValue();
+        } finally {
+            setup.destroy();
+        }
+    }
+
+    static void prepareCodexHost(AcpSession session) throws Exception {
+        if (runtimeAssets == null || session.isAntigravity() || !session.sshHostId.isEmpty()) return;
         synchronized (CODEX_HOST_LOCK) {
-            Process probe = null;
-            java.nio.file.Path staged = null;
-            try {
-                File privateFiles = new File(sFilesDir).getCanonicalFile();
-                File bin = new File(privateFiles, "runtime/rootfs/root/.codex-mobile/bin");
-                File host = new File(bin, "codex-code-mode-host");
-                if (session.closed || !bin.isDirectory() || java.nio.file.Files.exists(
-                        host.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
-                if (!bin.getCanonicalFile().equals(bin.getAbsoluteFile())) return;
-                String required;
-                try (BufferedReader expected = new BufferedReader(new InputStreamReader(
-                        activity.getAssets().open(asset + ".version"), StandardCharsets.US_ASCII))) {
-                    required = expected.readLine();
+            if (session.closed) return;
+            session.event("acp_status", "正在检查 Codex 工具和 Python…");
+            int code = runToolSetup(session, "", "");
+            if (code >= 41 && code <= 43 && !session.closed) {
+                int missing = code - 40;
+                session.event("acp_status", "正在安装缺少的本机工具…");
+                List<File> cleanup = new ArrayList<>();
+                try {
+                    String host = (missing & 1) != 0 ? stageRuntimeFile("codex-code-mode-host", cleanup) : "";
+                    String python = (missing & 2) != 0 ? stageRuntimeFile("python.tar.gz", cleanup) : "";
+                    code = runToolSetup(session, host, python);
+                } finally {
+                    for (File tmp : cleanup) if (tmp.exists() && !tmp.delete()) Log.w(TAG, "Tool staging cleanup failed");
                 }
-                Map<String, String> env = new HashMap<>();
-                env.put("HOME", "/root");
-                env.put("PATH", guestBin + ":/usr/local/bin:/usr/bin:/bin");
-                probe = launchProc(session.runtime, session.mLaunch, env, "/root",
-                        java.util.Arrays.asList(guestBin + "/codex", "--version"));
-                if (!probe.waitFor(5, TimeUnit.SECONDS) || probe.exitValue() != 0) return;
-                try (BufferedReader installed = new BufferedReader(new InputStreamReader(probe.getInputStream(), StandardCharsets.US_ASCII))) {
-                    if (!("codex-cli " + required).equals(installed.readLine())) return;
-                }
-                if (session.closed) return;
-                try (InputStream payload = activity.getAssets().open(asset)) {
-                    staged = java.nio.file.Files.createTempFile(bin.toPath(), ".code-mode-host-", ".tmp");
-                    java.nio.file.Files.copy(payload, staged, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    if (!staged.toFile().setExecutable(true, true)) throw new IOException("tool host chmod failed");
-                    java.nio.file.Files.move(staged, host.toPath());
-                }
-            } catch (java.io.FileNotFoundException ignored) {
-                // Legacy developer builds can omit the companion asset.
-            } catch (Exception e) {
-                Log.w(TAG, "Codex tool host preparation failed: " + e.getClass().getSimpleName());
-            } finally {
-                if (probe != null) probe.destroy();
-                if (staged != null) {
-                    try { java.nio.file.Files.deleteIfExists(staged); } catch (IOException ignored) {}
-                }
+            }
+            Log.i(TAG, "Codex tool setup exit=" + code);
+            switch (code) {
+                case 0: session.toolStatus = "宿主可执行，Python 3 可用"; return;
+                case 20: session.toolStatus = "自定义 CLI，未检查配套工具"; return;
+                case 14: case 15: case 16:
+                    session.toolStatus = "宿主可执行，Python 安装或启动失败 (" + code + ")"; return;
+                case 10: throw new IOException("无法读取 Codex CLI 版本");
+                case 11: throw new IOException("工具宿主路径被占用，请检查 codex-code-mode-host");
+                case 12: throw new IOException("工具宿主校验或安装失败，请检查剩余空间");
+                case 13: throw new IOException("codex-code-mode-host 无法执行");
+                default: throw new IOException("本机工具准备失败 (" + code + ")");
             }
         }
     }
@@ -2529,6 +2555,7 @@ public class CodexShellXX extends Activity {
         Thread readerThread;
         Thread errThread;
         boolean readerEnded;
+        volatile String toolStatus = "";
         volatile String startupHint = "";
         volatile String startupDiagnostic = "";
         String startupStage = "握手";
@@ -4370,7 +4397,7 @@ public class CodexShellXX extends Activity {
         }
     }
 
-    static String readTranscript(InputStream in) throws Exception {
+    static String readTranscript(InputStream in) throws IOException {
         if (in == null) throw new IOException();
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         byte[] buf = new byte[8192]; int n;

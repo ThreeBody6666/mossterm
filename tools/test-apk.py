@@ -59,6 +59,14 @@ def main():
             check(pkg.read(asset + '.version').decode('ascii') == host['version'], '工具宿主与内置 Codex 版本匹配')
             with pkg.open(asset) as binary:
                 check(digest(binary) == host['binarySha256'], '工具宿主 SHA-256 与锁定值一致')
+            python = json.loads(Path(__file__).with_name('python-runtime.json').read_text(encoding='utf-8'))
+            with pkg.open('assets/runtime/python.tar.gz') as archive:
+                check(digest(archive) == python['archiveSha256'], 'Python ARM64 离线包与锁定值一致')
+            check(pkg.read('assets/runtime/tools.sh') == (www.parent / 'runtime-tools.sh').read_bytes(),
+                  '工具检测与安装脚本与源码一致')
+            check(pkg.read('assets/runtime/tools.lock').decode('ascii').splitlines() ==
+                  [host['version'], host['binarySha256'], python['version'], python['archiveSha256']],
+                  '运行时校验清单与构建参数一致')
         info = json.loads(pkg.read(meta))
         rootfs_name = 'assets/runtime/' + info['rootfs']
         if args.lite:
