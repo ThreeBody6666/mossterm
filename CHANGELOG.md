@@ -1,5 +1,9 @@
 # MossTerm 更新记录
 
+## 0.10.1
+
+Android 版本代码为 123。Codex 思考强度滑轨统一为品牌绿色。Ultra 和 ∞ 使用深绿、翡翠绿和薄荷绿流光，文字、粒子和焦点颜色按浅色、深色背景调整。
+
 ## 0.10.0
 
 Android 版本代码为 122，应用包名为 `com.codexmobile.terminalapp`。完整 APK 包含 Codex 0.177.3 的 ARM64 工具宿主。启动本机 Codex 时，应用会为已有的 Ubuntu 运行时补齐缺失文件。

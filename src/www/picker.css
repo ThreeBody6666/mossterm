@@ -62,23 +62,29 @@ body:has(#modelPicker.quick-effort:not([hidden])) #scrim { background:transparen
   max-width:100%; min-width:74px; min-height:44px; padding:2px 12px;
   margin:0 auto 5px; gap:2px; border-radius:11px;
 }
-#effortLevel { max-width:100%; font-size:18px; font-weight:550; color:#086bdb; transition:color .3s ease }
+#effortLevel { max-width:100%; font-size:18px; font-weight:550; color:var(--effort-label); transition:color .3s ease }
 .effort-model-name { display:flex; align-items:center; max-width:100%; font-size:14px; color:var(--hint) }
 #effortLevel,#effortName { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #effortModel svg { flex:none; width:14px; height:14px; margin-right:-6px }
 #effortModel:active { background:var(--muted) }
 @media(hover:hover) and (pointer:fine) { #effortModel:hover { background:var(--muted) } }
+.codex-effort {
+  --effort-label:#08654f; --effort-active-label:#067451;
+  --effort-base:#158365; --effort-jade:#0b9067; --effort-mint:#77e5b2;
+  --effort-deep:#075b44; --effort-orbit-glow:#70e7ad;
+}
+:root[data-theme=dark] .codex-effort {
+  --effort-label:#88deba; --effort-active-label:#a0f1c7;
+  --effort-base:#36ab84; --effort-jade:#12a778; --effort-mint:#9af0c4;
+  --effort-deep:#096b51; --effort-orbit-glow:#9cf0bc;
+}
 .codex-effort .reason-heading { margin:0 4px 4px; font-weight:520 }
 #effortTrack {
   --thumb:28px; --progress:0; --reserve:0px; --snap:.3s cubic-bezier(.23,1,.32,1);
-  --blue:#0285ff; --purple:#924ff7; --deep:#4b1dbc; --pale:#b48bff;
   position:relative; min-width:0; height:48px; flex:1;
 }
 .has-infinity #effortTrack { --reserve:36px; touch-action:pan-y }
-:root[data-theme=dark] #effortTrack { --deep:#4525a0; --pale:#b28cff }
-:root[data-theme=dark] #effortLevel { color:#74afff }
-#reasonBar:is([data-level=ultra],[data-level=persistent]) #effortLevel { color:#8644e7 }
-:root[data-theme=dark] #reasonBar:is([data-level=ultra],[data-level=persistent]) #effortLevel { color:#bf9aff }
+#reasonBar:is([data-level=ultra],[data-level=persistent]) #effortLevel { color:var(--effort-active-label) }
 .effort-rail {
   --end:calc(var(--thumb)/2 + (100% - var(--reserve) - var(--thumb)) * var(--progress) + var(--pull,0px));
   position:absolute; inset:50% 0 auto; transform:translateY(-50%); height:24px;
@@ -87,7 +93,7 @@ body:has(#modelPicker.quick-effort:not([hidden])) #scrim { background:transparen
 }
 [data-level=persistent] .effort-rail { --end:calc(100% - var(--thumb)/2) }
 .effort-fill {
-  position:absolute; inset:0; border-radius:inherit; overflow:hidden; background:#3883f6;
+  position:absolute; inset:0; border-radius:inherit; overflow:hidden; background:var(--effort-base);
   clip-path:inset(0 calc(100% - var(--end)) 0 0); transition:clip-path var(--snap);
 }
 .effort-knob,#effortInfinity::before {
@@ -106,7 +112,7 @@ body:has(#modelPicker.quick-effort:not([hidden])) #scrim { background:transparen
 }
 #effortInfinity::before { content:''; left:50%; transition:opacity var(--snap) }
 #effortInfinity svg { position:relative; width:18px; height:14px; transition:transform .3s ease }
-#effortInfinity[aria-pressed=true] { color:var(--deep) }
+#effortInfinity[aria-pressed=true] { color:var(--effort-deep) }
 #effortInfinity[aria-pressed=true]::before { opacity:0 }
 #effortInfinity:active:enabled svg { transform:scale(1.1) }
 #effortMarks {
@@ -126,17 +132,22 @@ body:has(#modelPicker.quick-effort:not([hidden])) #scrim { background:transparen
 #effortRange:disabled { cursor:default }
 #effortRange::-webkit-slider-thumb { appearance:none; width:var(--thumb); height:var(--thumb) }
 #effortRange::-moz-range-thumb { box-sizing:border-box; width:var(--thumb); height:var(--thumb) }
-#effortTrack:has(input:focus-visible) .effort-knob { outline:2px solid #3883f6; outline-offset:1px }
+#effortTrack:has(input:focus-visible) .effort-knob { outline:2px solid var(--effort-label); outline-offset:1px }
 #effortTrack:has(input:disabled):not([aria-busy=true]) { opacity:.68 }
 
 /* The gradient spans two tiles so its 3s loop joins without a seam. */
 .effort-light,#effortStars,#effortOrbit {
   position:absolute; inset:0; opacity:0; transition:opacity var(--snap);
 }
-.effort-light { width:200%; background:linear-gradient(90deg,var(--blue),#237bfe 12.5%,#805afa 37.5%,var(--purple),#805afa 62.5%,#237bfe 87.5%,var(--blue)) 0 0/50% 100% }
+.effort-light {
+  width:200%;
+  background:linear-gradient(90deg,var(--effort-deep),var(--effort-jade) 22%,
+    var(--effort-mint) 50%,var(--effort-jade) 78%,var(--effort-deep)) 0 0/50% 100%;
+}
 .effort-light::after {
   content:''; position:absolute; inset:0; opacity:0; transition:opacity var(--snap);
-  background:radial-gradient(ellipse 50% 350% at top,var(--deep),var(--deep) 20%,var(--pale)) 0 0/50% 100%;
+  background:radial-gradient(ellipse 50% 350% at top,var(--effort-deep),
+    var(--effort-jade) 32%,var(--effort-orbit-glow)) 0 0/50% 100%;
 }
 [data-lit] .effort-light { opacity:1; animation:effort-stream 3s linear infinite }
 @keyframes effort-stream { from { transform:translateX(-50%) } to { transform:translateX(0) } }
@@ -146,7 +157,7 @@ body:has(#modelPicker.quick-effort:not([hidden])) #scrim { background:transparen
 [data-level=ultra] #effortStars,[data-level=persistent] #effortOrbit { opacity:1; transition:opacity .35s ease-in-out .15s }
 #effortOrbit i,#effortStars i {
   position:absolute; width:6px; height:6px; margin:-3px;
-  background:radial-gradient(circle,#ffffffb8 var(--size),#ffffff0f calc(var(--size) + .4px),transparent 3px);
+  background:radial-gradient(circle,#effff2d9 var(--size),#baffd61f calc(var(--size) + .4px),transparent 3px);
 }
 [data-level=ultra] #effortStars i { animation:effort-float var(--period) ease-in-out var(--phase) infinite alternate }
 @keyframes effort-float { from { transform:translateY(-3px) } to { transform:translateY(3px) } }
@@ -162,9 +173,9 @@ body:has(#modelPicker.quick-effort:not([hidden])) #scrim { background:transparen
 }
 #effortBurst i {
   position:absolute; top:50%; left:50%; margin:-2.5px; width:5px; height:5px; border-radius:50%;
-  background:var(--purple); animation:effort-burst .62s cubic-bezier(.25,1,.5,1) both;
+  background:var(--effort-jade); animation:effort-burst .62s cubic-bezier(.25,1,.5,1) both;
 }
-#effortBurst i:nth-child(odd) { background:#6861fa }
+#effortBurst i:nth-child(odd) { background:var(--effort-mint) }
 @keyframes effort-burst {
   from { opacity:0; transform:scale(.25) }
   22% { opacity:1; transform:scale(1.28) }

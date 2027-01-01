@@ -2,7 +2,7 @@
 
 MossTerm（原 Codex Mobile）是一个独立的 Android 开源移动研发工作台，基于 WebView、Ubuntu / PRoot 和 ACP 桥，支持浏览编辑项目、与 Codex / 反重力 / 自定义模型商对话、查询官方订阅额度与运行本机终端命令。项目与 OpenAI、DeepSeek 和 Antigravity 均无隶属关系。
 
-**当前版本为 MossTerm 0.10.0（vc122）**。版本号由 [version.json](version.json) 管理，[更新记录](CHANGELOG.md)列出了本轮改动和升级方式。
+**当前开发版本为 MossTerm 0.10.1（vc123）**。版本号由 [version.json](version.json) 管理，[更新记录](CHANGELOG.md)列出了本轮改动和升级方式。
 
 从 [GitHub Releases](https://github.com/ThreeBody6666/mossterm/releases/latest) 下载带 ARM64 Ubuntu 运行时的完整 APK。
 
