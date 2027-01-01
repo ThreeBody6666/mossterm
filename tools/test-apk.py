@@ -30,6 +30,7 @@ def main():
     parser.add_argument('shell', type=Path, help='D8 output classes.dex')
     parser.add_argument('--web-out', type=Path, help='new directory for UI tests')
     parser.add_argument('--lite', action='store_true', help='lite APK omits assets/runtime/rootfs-arm64.tar.xz')
+    parser.add_argument('--codex-host', action='store_true', help='require the pinned Codex tool host asset')
     args = parser.parse_args()
     www = Path(__file__).resolve().parents[1] / 'src' / 'www'
     expected = {f.name for f in www.iterdir() if f.is_file() and not f.name.startswith('.')}
@@ -52,6 +53,12 @@ def main():
                   '自适应、方形及圆形启动图标与源码一致')
         meta = 'assets/runtime/manifest.json'
         check(pkg.read(meta) == base.read(meta), '运行时清单与底包一致')
+        if args.codex_host:
+            host = json.loads(Path(__file__).with_name('codex-host.json').read_text(encoding='utf-8'))
+            asset = 'assets/runtime/codex-code-mode-host'
+            check(pkg.read(asset + '.version').decode('ascii') == host['version'], '工具宿主与内置 Codex 版本匹配')
+            with pkg.open(asset) as binary:
+                check(digest(binary) == host['binarySha256'], '工具宿主 SHA-256 与锁定值一致')
         info = json.loads(pkg.read(meta))
         rootfs_name = 'assets/runtime/' + info['rootfs']
         if args.lite:

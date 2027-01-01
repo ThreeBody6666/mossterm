@@ -20,11 +20,12 @@ const rawArgs = process.argv.slice(2);
 const preview = rawArgs.includes('--preview');
 const lite = rawArgs.includes('--lite');
 const labelArg = rawArgs.find(s => s.startsWith('--label='));
+const hostArg = rawArgs.find(s => s.startsWith('--codex-host='));
 const appLabel = labelArg ? labelArg.slice('--label='.length) : (preview ? 'MossTerm Preview' : 'MossTerm');
-const args = rawArgs.filter(s => s !== '--preview' && s !== '--lite' && !s.startsWith('--label='));
+const args = rawArgs.filter(s => s !== '--preview' && s !== '--lite' && !s.startsWith('--label=') && !s.startsWith('--codex-host='));
 const [srcApk, outApk, wwwDir, newDex, versionName, versionCodeStr] = args;
 if (!srcApk || !outApk || !wwwDir || !newDex || args.length > 6 || args.some(s => s.startsWith('--'))) {
-  console.error('usage: node repack.js <src.apk> <out.apk> <wwwDir> <newClasses2.dex> [versionName] [versionCode] [--preview] [--lite] [--label=Name]');
+  console.error('usage: node repack.js <src.apk> <out.apk> <wwwDir> <newClasses2.dex> [versionName] [versionCode] [--preview] [--lite] [--label=Name] [--codex-host=/path/to/binary]');
   process.exit(2);
 }
 if (path.resolve(srcApk) === path.resolve(outApk)) throw new Error('请勿覆盖基础 APK');
@@ -357,6 +358,20 @@ const replace = new Map();
     // HTML/CSS/JS 用 deflate（体积小很多）；.mjs 同样
     replace.set('assets/www/' + f, { data, method: 8 });
     console.log('www:', f, data.length, 'bytes', old ? '(replace)' : '(new)');
+  }
+}
+
+// The companion is included in both variants so existing rootfs installs can be repaired.
+if (hostArg) {
+  const host = require('./codex-host.json');
+  const binary = fs.readFileSync(hostArg.slice('--codex-host='.length));
+  const digest = require('node:crypto').createHash('sha256').update(binary).digest('hex');
+  if (digest !== host.binarySha256) throw new Error('Codex 工具宿主 SHA-256 不匹配');
+  replace.set('assets/runtime/codex-code-mode-host', { data: binary, method: 8 });
+  replace.set('assets/runtime/codex-code-mode-host.version', { data: Buffer.from(host.version), method: 0 });
+  for (const name of ['LICENSE', 'NOTICE']) {
+    const data = fs.readFileSync(path.join(__dirname, '../src/licenses/codex', name));
+    replace.set('assets/licenses/codex/' + name, { data, method: 8 });
   }
 }
 

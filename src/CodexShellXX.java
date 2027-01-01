@@ -114,6 +114,7 @@ public class CodexShellXX extends Activity {
     static final int MAX_SEATS = HiveCoordinator.MAX_SEATS;
     static final HiveCoordinator hive = new HiveCoordinator();
     static final Object INSTALL_LOCK = new Object();
+    static final Object CODEX_HOST_LOCK = new Object();
     static volatile CodexShellXX sUi;
     static volatile String sFilesDir;
     /** exec 的线程池跨 Activity 重建共享：否则旋屏时 shutdownNow 会中断
@@ -2400,6 +2401,57 @@ public class CodexShellXX extends Activity {
         return true;
     }
 
+    /** The packaged Codex looks for its tool host beside its own executable. */
+    static void prepareCodexHost(AcpSession session) {
+        CodexShellXX activity = sUi;
+        if (activity == null || sFilesDir == null || session.isAntigravity()
+                || (session.sshHostId != null && !session.sshHostId.isEmpty())) return;
+        final String guestBin = "/root/.codex-mobile/bin";
+        final String asset = "runtime/codex-code-mode-host";
+        synchronized (CODEX_HOST_LOCK) {
+            Process probe = null;
+            java.nio.file.Path staged = null;
+            try {
+                File privateFiles = new File(sFilesDir).getCanonicalFile();
+                File bin = new File(privateFiles, "runtime/rootfs/root/.codex-mobile/bin");
+                File host = new File(bin, "codex-code-mode-host");
+                if (session.closed || !bin.isDirectory() || java.nio.file.Files.exists(
+                        host.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
+                if (!bin.getCanonicalFile().equals(bin.getAbsoluteFile())) return;
+                String required;
+                try (BufferedReader expected = new BufferedReader(new InputStreamReader(
+                        activity.getAssets().open(asset + ".version"), StandardCharsets.US_ASCII))) {
+                    required = expected.readLine();
+                }
+                Map<String, String> env = new HashMap<>();
+                env.put("HOME", "/root");
+                env.put("PATH", guestBin + ":/usr/local/bin:/usr/bin:/bin");
+                probe = launchProc(session.runtime, session.mLaunch, env, "/root",
+                        java.util.Arrays.asList(guestBin + "/codex", "--version"));
+                if (!probe.waitFor(5, TimeUnit.SECONDS) || probe.exitValue() != 0) return;
+                try (BufferedReader installed = new BufferedReader(new InputStreamReader(probe.getInputStream(), StandardCharsets.US_ASCII))) {
+                    if (!("codex-cli " + required).equals(installed.readLine())) return;
+                }
+                if (session.closed) return;
+                try (InputStream payload = activity.getAssets().open(asset)) {
+                    staged = java.nio.file.Files.createTempFile(bin.toPath(), ".code-mode-host-", ".tmp");
+                    java.nio.file.Files.copy(payload, staged, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    if (!staged.toFile().setExecutable(true, true)) throw new IOException("tool host chmod failed");
+                    java.nio.file.Files.move(staged, host.toPath());
+                }
+            } catch (java.io.FileNotFoundException ignored) {
+                // Legacy developer builds can omit the companion asset.
+            } catch (Exception e) {
+                Log.w(TAG, "Codex tool host preparation failed: " + e.getClass().getSimpleName());
+            } finally {
+                if (probe != null) probe.destroy();
+                if (staged != null) {
+                    try { java.nio.file.Files.deleteIfExists(staged); } catch (IOException ignored) {}
+                }
+            }
+        }
+    }
+
     // A path is an argv value, never shell syntax. Re-check the physical directory in the guest
     // before every command, in case a saved project was removed or replaced by a symlink.
     static List<String> shellArgs(String command, String cwd) {
@@ -2612,6 +2664,7 @@ public class CodexShellXX extends Activity {
                 ensureRuntime(this);
                 acquireRuntimeService();
                 runtimeReady = true;
+                prepareCodexHost(this);
                 event("acp_status", "Ubuntu 已就绪，正在连接"+engineName()+"…");
                 boot();
             } catch (Throwable t) {

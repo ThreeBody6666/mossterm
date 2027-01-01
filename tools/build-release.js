@@ -13,6 +13,7 @@
  *     --base /path/to/CodexUI-0.3.7-signed.apk \
  *     --android-jar /path/to/android.jar \
  *     [--ks /path/to/codexmobile.keystore --ks-pass env:KS_PASS] \
+ *     --codex-host /path/to/codex-code-mode-host \
  *     [--out out] [--unsigned] [--preview]
  */
 const { execFileSync } = require('node:child_process');
@@ -63,6 +64,7 @@ function main() {
   const code = codeOverride || String(release.versionCode);
   const baseApk = argVal('--base', process.env.BASE_APK || '');
   const androidJar = argVal('--android-jar', process.env.ANDROID_JAR || '');
+  const codexHost = argVal('--codex-host', process.env.CODEX_HOST_BINARY || '');
   const keystore = argVal('--ks', process.env.KEYSTORE || '');
   const ksPass = argVal('--ks-pass', process.env.KS_PASS || '');
   const outDir = path.resolve(REPO, argVal('--out', 'out'));
@@ -78,6 +80,8 @@ function main() {
   if (!/^[1-9]\d*$/.test(code) || Number(code) > 2100000000) throw new Error('Invalid --code: ' + code);
   if (!baseApk || !fs.existsSync(baseApk)) throw new Error('Missing --base APK (or BASE_APK env)');
   if (!androidJar || !fs.existsSync(androidJar)) throw new Error('Missing --android-jar (or ANDROID_JAR env)');
+  if (!codexHost || !fs.existsSync(codexHost)) throw new Error('Missing --codex-host (or CODEX_HOST_BINARY). See tools/codex-host.json.');
+  if (sha256File(codexHost) !== require('./codex-host.json').binarySha256) throw new Error('Codex host SHA-256 does not match tools/codex-host.json');
   if (!unsignedOnly && !keystore) throw new Error('Missing --ks keystore (or pass --unsigned for dry-run)');
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mossterm-rel-'));
@@ -107,6 +111,7 @@ function main() {
       const finalApk = path.join(outDir, `MossTerm-${version}${preview ? '-preview' : ''}${variant.suffix}${unsignedOnly ? '-unsigned' : ''}.apk`);
 
       const repackArgs = ['tools/repack.js', baseApk, rawApk, 'src/www', dexPath, version, code];
+      repackArgs.push('--codex-host=' + path.resolve(codexHost));
       if (preview) repackArgs.push('--preview');
       if (variant.lite) repackArgs.push('--lite');
       run(process.execPath, repackArgs);
@@ -122,7 +127,7 @@ function main() {
         run(apksignerBin, ['verify', '--verbose', finalApk]);
       }
       run(zipalignBin, ['-c', '-p', '4', finalApk]);
-      const testApkArgs = ['tools/test-apk.py', finalApk, baseApk, dexPath];
+      const testApkArgs = ['tools/test-apk.py', finalApk, baseApk, dexPath, '--codex-host'];
       if (variant.lite) testApkArgs.push('--lite');
       run(pythonBin, testApkArgs);
       artifacts.push(finalApk);

@@ -12,3 +12,6 @@ projects:
 
 These projects are acknowledged as architecture and interaction references only. No
 GPL-licensed code is included in this repository or its distributed binaries.
+
+MossTerm bundles OpenAI Codex's code-mode host as a separate executable. Its
+Apache License 2.0 and notices are in src/licenses/codex and in the Android package.

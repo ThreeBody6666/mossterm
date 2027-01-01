@@ -1,5 +1,9 @@
 # MossTerm 更新记录
 
+## 0.10.0-beta.2
+
+Android 版本代码为 121。完整包和 Lite 包都带上了与内置 Codex 0.177.3 匹配的工具宿主。更新后启动本机 Codex 时，应用会检查并补齐缺失文件。Lite 包包含该修复，体积有所增加。
+
 ## 0.10.0-beta.1
 
 Android 版本代码为 119。此版本使用 `com.codexmobile.terminalapp.preview`，配套资产名以 `MossTerm-0.10.0-beta.1` 开头。

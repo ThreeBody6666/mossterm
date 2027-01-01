@@ -2,7 +2,7 @@
 
 MossTerm（原 Codex Mobile）是一个独立的 Android 开源移动研发工作台，基于 WebView、Ubuntu / PRoot 和 ACP 桥，支持浏览编辑项目、与 Codex / 反重力 / 自定义模型商对话、查询官方订阅额度与运行本机终端命令。项目与 OpenAI、DeepSeek 和 Antigravity 均无隶属关系。
 
-**当前开发版本为 MossTerm 0.10.0-beta.1（vc119）**。版本号由 [version.json](version.json) 管理，[更新记录](CHANGELOG.md)列出了本轮界面改动和升级方式。
+**当前开发版本为 MossTerm 0.10.0-beta.2（vc121）**。版本号由 [version.json](version.json) 管理，[更新记录](CHANGELOG.md)列出了本轮改动和升级方式。
 
 首次安装请从 [GitHub Releases](https://github.com/ThreeBody6666/mossterm/releases) 选择带 ARM64 Ubuntu 运行时的完整 APK。已有对应签名版本和运行时的用户，可按发布说明选择 Lite 包更新。
 
@@ -146,10 +146,10 @@ vc94 的会话记录在独立离线测试包中通过了模拟器的边缘取色
 
 源码不包含 APK、Ubuntu 镜像、签名密钥或账号。项目保留底包的 `classes.dex` 和运行时，替换 `classes2.dex` 与网页资源。此次基于项目的 0.3.7 签名底包构建，底包 SHA-256 见开发记录。需要 JDK 21、Android SDK 平台和构建工具、Node.js 及 Python 3。
 
-准备好 `ANDROID_JAR`、`BASE_APK` 和预览版签名密钥后，运行构建脚本生成完整包、Lite 包、离线演示，并打印校验值。脚本默认读取 `version.json`。如需覆盖版本，请同时传入 `--version` 和 `--code`。
+准备好 `ANDROID_JAR`、`BASE_APK`、预览版签名密钥和解压后的 Codex ARM64 工具宿主。工具宿主的官方文件链接和 SHA-256 在 [tools/codex-host.json](tools/codex-host.json)。构建脚本核验该文件并将其加入完整包和 Lite 包，同时生成离线演示。脚本默认读取 `version.json`。如需覆盖版本，请同时传入 `--version` 和 `--code`。
 
 ```bash
-node tools/build-release.js --preview --ks "$KEYSTORE"
+node tools/build-release.js --preview --ks "$KEYSTORE" --codex-host "$CODEX_HOST_BINARY"
 ```
 
 需要逐步检查打包过程时，可使用下面的 Bash 示例。
@@ -165,7 +165,7 @@ d8 --lib "$ANDROID_JAR" --min-api 26 --output "$build/dex" \
 version=$(node -p 'require("./version.json").version')
 code=$(node -p 'require("./version.json").versionCode')
 node tools/repack.js "$BASE_APK" "$build/unsigned.apk" src/www \
-  "$build/dex/classes.dex" "$version" "$code" --preview
+  "$build/dex/classes.dex" "$version" "$code" --preview --codex-host="$CODEX_HOST_BINARY"
 zipalign -p -f 4 "$build/unsigned.apk" "$build/aligned.apk"
 apk="out/MossTerm-$version-preview.apk"
 apksigner sign --ks "$KEYSTORE" --out "$apk" "$build/aligned.apk"
