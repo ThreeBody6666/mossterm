@@ -8,7 +8,7 @@ MossTerm（原 Codex Mobile）是一个独立的 Android 开源移动研发工�
 
 **从 0.9.x 升级需要重装。** 自 0.10.0 起启用新的正式签名。卸载旧版前，请先导出要保留的项目和会话。
 
-[上手指南与检查表](docs/QUICKSTART-v94.md) · [开发与测试记录](docs/APP-PROGRESS-2026-12-13.md) · [MIT License](LICENSE) · [开源致谢 NOTICE](NOTICE)
+[当前交接记录](HANDOFF.md) · [上手指南与检查表](docs/QUICKSTART-v94.md) · [开发与测试记录](docs/APP-PROGRESS-2026-12-13.md) · [MIT License](LICENSE) · [开源致谢 NOTICE](NOTICE)
 
 ![会话记录对比，从左到右为 vc93、vc94 浅色和 vc94 深色。使用签名包网页与本地示例数据。](docs/assets/history-v94.webp)
 
