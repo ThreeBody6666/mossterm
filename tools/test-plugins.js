@@ -339,6 +339,23 @@ async function main() {
       const txt = tb?.textContent || '';
       return tb && !tb.hidden && txt.includes('line 1') && txt.includes('line 2') && txt.split('line 1').length === 2;
     }), '点开工具行后展示去重后的实时输出');
+    check(await page.evaluate(async () => {
+      const { turnId, sessionId } = lab.info;
+      const out = document.querySelector('.activity .tool-out');
+      const button = document.querySelector('.activity .tool-h');
+      const append = async delta => {
+        lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: {
+          sessionUpdate: 'tool_call_update', toolCallId: 'stream-1', delta,
+        }});
+        await new Promise(r => requestAnimationFrame(r));
+      };
+      button.focus();
+      await append('test output\n'.repeat(60));
+      if (out.scrollTop <= 0 || out.scrollHeight - out.clientHeight - out.scrollTop > 2) return false;
+      out.scrollTop = 60;
+      await append('last line\n');
+      return out.isConnected && out.scrollTop === 60 && document.activeElement === button;
+    }), '日志在底部时跟随输出，上翻时保持位置和焦点');
     await tap('.activity .tool-h');
     await frame();
 
@@ -408,6 +425,37 @@ async function main() {
     await tap('#workClose');
     check(await page.evaluate(() => document.querySelectorAll('.step-group:not([open])').length === 2 &&
       document.querySelectorAll('.step-group .moss-thought').length === 3), '重新折叠不会丢失思考或合并不同回合');
+
+    await page.fill('#inp', '检查日志滚动和视口定位');
+    await tap('#btnSend');
+    await page.evaluate(() => {
+      const { sessionId, turnId } = lab.info;
+      const emit = update => lab.emit('acp_update', { sessionId, mobileTurn: turnId, update });
+      emit({ sessionUpdate:'tool_call', toolCallId:'read', kind:'read', title:'read',
+        status:'in_progress', rawInput:{ path:'/root/src/cart.ts' } });
+      emit({ sessionUpdate:'tool_call_update', toolCallId:'read', status:'completed', title:'read',
+        rawOutput:{ stdout:'cart contents' } });
+      emit({ sessionUpdate:'agent_message_chunk', content:{ type:'text', text:'说明段落。\n\n'.repeat(50) } });
+    });
+    await frame();
+    check(await page.locator('#feed > .activity .tool-sum').textContent() === 'src/cart.ts',
+      '延迟完成事件省略参数时保留实际文件路径');
+    await page.evaluate(() => {
+      document.querySelector('#feed > .activity .tool-h').click();
+      const feed = document.querySelector('#feed');
+      feed.scrollTop = document.querySelector('#feed > .assistant:last-child').offsetTop + 140;
+    });
+    await frame();
+    const delta = await page.evaluate(async () => {
+      const answer = document.querySelector('#feed > .assistant:last-child');
+      const before = answer.getBoundingClientRect().top;
+      if (stickBottom || before >= document.querySelector('#feed').getBoundingClientRect().top) return Infinity;
+      lab.done('已完成');
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      return Math.abs(answer.getBoundingClientRect().top - before);
+    });
+    check(delta < 2 && !await page.locator('.tool-h').last().isVisible(),
+      '正在阅读长回复时也收起此前打开的工具，保持阅读位置', delta);
 
     // 2d. Official session/request_permission options rendered as buttons
     await page.evaluate(() => {

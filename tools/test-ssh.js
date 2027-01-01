@@ -191,7 +191,7 @@ async function main() {
     });
     await page.waitForSelector('.tool-live-line');
     check(await page.evaluate(() =>
-      document.querySelector('.tool-live-line')?.textContent.includes('PASS 12/13')),
+      document.querySelector('.tool-live-line')?.textContent === 'PASS 12/13'),
       '运行中工具行在折叠态下展示单行实时输出尾行');
 
     await page.evaluate(() => {

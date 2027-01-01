@@ -36,6 +36,19 @@ input[type=checkbox]{flex:none;height:19px;width:19px;margin:0;cursor:pointer}
 .step-group[open] > summary > svg{transform:none}
 .step-group + .msg.assistant{margin-top:0}
 .step-group[open] + .msg.assistant{margin-top:10px}
+@supports (interpolate-size:allow-keywords) and selector(details::details-content){
+  @media (prefers-reduced-motion:no-preference){
+    .step-group::details-content{
+      interpolate-size:allow-keywords;
+      height:0;
+      overflow:clip;
+      transition:height 180ms var(--ease-out),content-visibility 180ms allow-discrete;
+    }
+    .step-group[open]::details-content{height:auto}
+    .step-group.locating::details-content{transition:none}
+    .step-group + .msg.assistant{transition:margin-top 180ms var(--ease-out)}
+  }
+}
 .thread-bar{width:min(100%,770px);padding:4px var(--pad);margin:0 auto;display:flex;overflow-x:auto;gap:6px;flex:none;scrollbar-width:none}
 .thread-bar button,.file-tools button,.compact-buttons button,.link{display:flex;align-items:center;justify-content:center;gap:6px;min-height:38px;padding:0 11px;font-size:13px;line-height:1.25;color:var(--green);background:var(--wash);white-space:nowrap;border-radius:12px;flex:none}
 .thread-bar button{max-width:80%;min-height:33px;border-radius:30px}

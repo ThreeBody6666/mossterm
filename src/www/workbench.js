@@ -129,9 +129,13 @@ const Workbench = (() => {
     if (!node) return;
     stickBottom = false;
     const group = node.closest('.step-group');
-    if (group) group.open = true;
+    if (group) {
+      group.classList.add('locating');
+      group.open = true;
+    }
     requestAnimationFrame(()=>{
       node.scrollIntoView({block:'center'}); node.classList.add('located');
+      group?.classList.remove('locating');
       setTimeout(()=>node.classList.remove('located'),1800);
     });
   }

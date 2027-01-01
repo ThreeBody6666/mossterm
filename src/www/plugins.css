@@ -250,12 +250,12 @@
   display:grid; place-items:center; background:transparent; color:var(--hint);
 }
 .moss-thought-glyph svg { width:14px; height:14px }
-.moss-thought[data-live=true] .moss-thought-glyph { color:var(--green); animation:pulse-dot 1.2s ease-in-out infinite }
+.moss-thought[data-live=true] .moss-thought-glyph { color:var(--green) }
 .moss-thought-title { flex:none; font-weight:540; color:var(--body) }
 .moss-thought-preview { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:var(--hint) }
-.moss-thought-chev { display:grid; place-items:center; width:15px; height:15px; color:var(--faint); flex:none; transition:transform 200ms var(--ease-out) }
+.moss-thought-chev { display:grid; place-items:center; width:14px; height:14px; color:var(--faint); flex:none; transform:rotate(-90deg); transition:transform 180ms var(--ease-out) }
 .moss-thought-chev svg { width:15px; height:15px }
-.moss-thought[data-open=true] .moss-thought-chev { transform:rotate(180deg) }
+.moss-thought[data-open=true] .moss-thought-chev { transform:none }
 .moss-thought-body {
   margin:3px 0 8px 32px; padding:8px 11px;
   border-left:2px solid var(--line); border-radius:0 10px 10px 0;

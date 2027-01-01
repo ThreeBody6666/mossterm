@@ -876,42 +876,89 @@ function displayModelName(raw) {
   return id;
 }
 function toolLiveTail(text) {
-  if (!text) return '';
-  const out = [];
-  const lines = String(text).split(/\r?\n/);
-  for (let i = lines.length - 1; i >= 0 && out.length < 3; i--) {
-    const l = lines[i].trimEnd();
-    if (l.trim()) out.unshift(l.length > 140 ? l.slice(0, 140) + '…' : l);
-  }
-  return out.join('\n');
+  const last = String(text || '').trimEnd().split(/[\r\n]/).pop();
+  return last.length > 160 ? last.slice(0, 160) + '…' : last;
 }
 function toolHTML(t) {
-  const label = { run:'运行中', ok:'完成', bad:'失败', stopped:'已停止' }[t.status] || '已结束';
-  const verb = t.verb || '工具', summary = t.summary || t.name || '';
-  const stats = t.diffStats || (t.diff ? diffStats(t.diff) : null);
-  const statHtml = stats
-    ? `<span class="tool-diff-stat">${stats.add ? `<i class="add">+${stats.add}</i>` : ''}${stats.del ? `<i class="del">-${stats.del}</i>` : ''}</span>` : '';
-  const durText = t.status !== 'run' ? displayDuration(t.durationMs, 50) : '';
-  const durHtml = durText ? `<span class="tool-dur">${esc(durText)}</span>` : '';
-  const exit = Number.isFinite(t.exitCode)
-    ? `<span class="tool-exit${t.exitCode === 0 ? '' : ' bad'}">exit ${t.exitCode}</span>` : '';
-  const liveTail = (t.status === 'run' && !t.open) ? toolLiveTail(t.output) : '';
-  const liveHtml = liveTail ? `<div class="tool-live-line">${esc(liveTail)}</div>` : '';
-  const showOut = !!t.output || (!t.diff && t.status === 'run') || (!t.diff && !t.cmd);
-  const copyable = !!(t.output || t.diff || t.cmd);
-  const cleanCmd = t.cmd ? stripShellWrapper(t.cmd) : '';
-  const fixBtn = t.status === 'bad' && !t.archived
-    ? '<button type="button" class="tool-fix" data-action="fixTool">让 AI 修复</button>' : '';
-  const footLeft = `${exit}${!durHtml && t.status !== 'run' && t.durationMs >= 50 ? `<span class="tool-dur">${esc(formatDuration(t.durationMs))}</span>` : ''}`;
-  const detail = t.archived ? '<p class="note">本地记录只保留工具的执行状态。</p>' : (
-    (cleanCmd ? `<div class="tool-cmd"><span class="tool-prompt">$</span>${esc(cleanCmd)}</div>` : '') +
-    (t.diff ? `<pre class="tool-diff">${diffHTML(t.diff)}</pre>` : '') +
-    (showOut ? `<pre class="tool-out">${esc(t.output || (t.status === 'run' ? '等待输出…' : '无输出'))}</pre>` : '') +
-    `<div class="tool-foot"><div class="tool-meta-left">${footLeft}</div><div class="tool-meta-right">${fixBtn}${copyable ? '<button type="button" class="tool-copy" data-action="copyTool">复制内容</button>' : ''}</div></div>`);
-  return `<div class="tool" data-status="${esc(t.status || '')}" data-kind="${esc(t.kind || '')}">
-    <button class="tool-h" data-action="tool" aria-expanded="${!!t.open}">
-    <span class="tool-ic" aria-hidden="true">${icon(toolIcon(t))}</span><span class="tool-nm"><b class="tool-verb">${esc(verb)}</b><span class="tool-sep">·</span><span class="tool-sum">${esc(summary)}</span></span>${statHtml}${durHtml}<span class="tool-st ${esc(t.status)}">${label}</span>${icon('down')}
-    </button>${liveHtml}<div class="tool-b"${t.open ? '' : ' hidden'}>${detail}</div></div>`;
+  const header = `<button type="button" class="tool-h" data-action="tool">
+    <span class="tool-ic" aria-hidden="true"></span>
+    <span class="tool-nm"><b class="tool-verb"></b><span class="tool-sum"></span></span>
+    <span class="tool-diff-stat"></span><span class="tool-st"></span>${icon('down')}
+  </button>`;
+  const detail = t.archived ? '<p class="note">本地记录只保留工具的执行状态。</p>' :
+    `<div class="tool-cmd"><span class="tool-prompt">$</span><span class="tool-command"></span></div>
+     <pre class="tool-diff"></pre><pre class="tool-out"></pre>
+     <div class="tool-foot">
+       <div class="tool-meta-left"><span class="tool-exit"></span><span class="tool-dur"></span></div>
+       <div class="tool-meta-right"></div>
+     </div>`;
+  return `<div class="tool">${header}<div class="tool-b" hidden>${detail}</div><div class="tool-tail" hidden></div></div>`;
+}
+
+// Keep the disclosure, focus and scrolling output mounted across stream updates.
+function updateTool(node, t) {
+  const tool = $('.tool', node);
+  const setText = (selector, value) => {
+    const el = $(selector, tool);
+    if (el.textContent !== value) el.textContent = value;
+    el.hidden = !value;
+    return el;
+  };
+  const status = t.status || 'ended';
+  const open = !!t.open;
+  const body = $('.tool-b', tool);
+  const opening = open && body.hidden;
+  tool.dataset.kind = t.kind || '';
+  tool.dataset.status = status;
+  $('.tool-h',tool).setAttribute('aria-expanded',String(open));
+  const glyph = $('.tool-ic', tool);
+  const name = toolIcon(t);
+  if (glyph.dataset.icon !== name) {
+    glyph.dataset.icon = name;
+    glyph.innerHTML = icon(name);
+  }
+  setText('.tool-verb', t.verb || '工具');
+  setText('.tool-sum', t.summary || t.name || '');
+  const label = { run:'运行中', ok:'完成', bad:'失败', stopped:'已停止' }[status] || '已结束';
+  setText('.tool-st', label).className = 'tool-st ' + status;
+  const stats = t.diffStats;
+  const stat = $('.tool-diff-stat', tool);
+  stat.hidden = !stats;
+  if (stats && stat.dataset.counts !== stats.add + '/' + stats.del) {
+    stat.dataset.counts = stats.add + '/' + stats.del;
+    stat.innerHTML = (stats.add ? `<i class="add">+${stats.add}</i>` : '') +
+      (stats.del ? `<i class="del">-${stats.del}</i>` : '');
+  }
+  const tail = setText('.tool-tail', status === 'run' && !open ? toolLiveTail(t.output) : '');
+  tail.classList.toggle('tool-live-line', !tail.hidden);
+  body.hidden = !open;
+  if (t.archived) return;
+  const cmd = stripShellWrapper(t.cmd);
+  $('.tool-cmd',tool).hidden = !cmd;
+  setText('.tool-command',cmd);
+  const diff = $('.tool-diff',tool);
+  diff.hidden = !t.diff;
+  if (diff.textContent !== (t.diff || '')) diff.innerHTML = diffHTML(t.diff || '');
+  const output = $('.tool-out',tool);
+  const value = t.output || (!t.diff && status === 'run' ? '等待输出…' : !t.diff && !cmd ? '无输出' : '');
+  if (opening || output.textContent !== value) {
+    const atEnd = open && (opening || output.scrollHeight - output.clientHeight - output.scrollTop <= 2);
+    setText('.tool-out', value);
+    if (atEnd) output.scrollTop = output.scrollHeight;
+  }
+  const exit = Number.isFinite(t.exitCode) ? 'exit ' + t.exitCode : '';
+  setText('.tool-exit',exit).classList.toggle('bad',!!exit && t.exitCode !== 0);
+  const duration = status === 'run' ? '' : displayDuration(t.durationMs);
+  setText('.tool-dur',duration);
+  const actions = $('.tool-meta-right',tool);
+  const copy = !!(t.output || t.diff || cmd);
+  const controls = [status === 'bad',copy].join('/');
+  if (actions.dataset.controls !== controls) {
+    actions.dataset.controls = controls;
+    actions.innerHTML = (status === 'bad' ? '<button type="button" class="tool-fix" data-action="fixTool">让 AI 修复</button>' : '') +
+      (copy ? '<button type="button" class="tool-copy" data-action="copyTool">复制内容</button>' : '');
+  }
+  $('.tool-foot',tool).hidden = !exit && !copy && status !== 'bad' && !duration;
 }
 function toolIcon(t) {
   if (t.isMcp) return 'code';
@@ -978,7 +1025,14 @@ function syncTurnHead(m, liveLabel) {
   if (typeof liveLabel === 'string') m._liveLabel = liveLabel;
   const head = turnHeads.get(m);
   if (!head || !head.isConnected) return;
-  head.dataset.live = String(!!(m.pending || m.streaming));
+  const live = !!(m.pending || m.streaming);
+  const status = live && $('.turn-status.live span',head);
+  if (status) {
+    const label = m._liveLabel || m.status || '思考中…';
+    if (status.textContent !== label) status.textContent = label;
+    return;
+  }
+  head.dataset.live = String(live);
   head.innerHTML = turnHeadHTML(m, m._liveLabel || m.status);
 }
 function messageHTML(m) {
@@ -997,6 +1051,7 @@ function messageNode(m) {
   const node = document.createElement('article');
   node.className = 'msg ' + (m.tool ? 'activity' : m.commentary ? 'commentary' : m.role);
   node.innerHTML = messageHTML(m);
+  if (m.tool) updateTool(node,m.tool);
   node.onclick = ev => {
     const button = ev.target.closest('[data-action]');
     if (!button) return;
@@ -1009,7 +1064,7 @@ function messageNode(m) {
         if (user) editPrompt(user);
         break;
       }
-      case 'tool': m.tool.open = !m.tool.open; patchMsg(m, false); break;
+      case 'tool': m.tool.open = !m.tool.open; updateTool(node,m.tool); break;
       case 'copyTool': copyText(m.tool.output || m.tool.diff || m.tool.cmd || ''); break;
       case 'fixTool': {
         const t = m.tool;
@@ -1076,10 +1131,13 @@ function patchMsg(m, follow = true) {
     scheduled.delete(m);
     const node = messageNodes.get(m);
     if (!node || !state.messages.includes(m)) return;
-    const prev = $('.tool-b', node);
-    const pos = prev?.scrollTop;
+    if (m.tool) {
+      updateTool(node,m.tool);
+      if (follow) scrollBottom();
+      return;
+    }
     const scrollers='.table-scroll,.code pre';
-    const offsets=m.tool?[]:$$(scrollers,node).map(el=>el.scrollLeft);
+    const offsets=$$(scrollers,node).map(el=>el.scrollLeft);
     node.innerHTML = messageHTML(m);
     if (m._hasTurnHead) {
       node.classList.toggle('empty-turn', !String(m.text || '').trim() && !m.error && !m.stopped && !m.interrupted);
@@ -1087,7 +1145,6 @@ function patchMsg(m, follow = true) {
     }
     renderedAt.set(m,Date.now());
     if (offsets.some(Boolean)) $$(scrollers,node).forEach((el,i)=>{if(offsets[i])el.scrollLeft=offsets[i];});
-    if (pos) { const next = $('.tool-b',node); if (next) next.scrollTop = pos; }
     if (follow) scrollBottom();
   });
 }
@@ -1219,8 +1276,20 @@ function finishTurn(result = {}) {
   Object.assign(m,{ pending:false, streaming:false, status:'', _liveLabel:'' });
   Object.assign(state,{ busy:false, stopping:false, job:null, acpMsg:null, acpTools:Object.create(null) });
   ACP.queuedPrompt = null;
+  // The feed has overflow-anchor disabled. Preserve the visible answer when the
+  // steps above it disappear, or show their summary if the reader was inside them.
+  const feed = $('#feed');
+  const answer = messageNodes.get(m);
+  const head = turnHeads.get(m);
+  const anchor = !stickBottom && head?.parentElement === feed && answer?.parentElement === feed;
+  const top = anchor && feed.getBoundingClientRect().top;
+  const before = anchor && answer.getBoundingClientRect().top;
   Workbench.foldSteps();
   syncTurnHead(m);
+  if (anchor && head.closest('.step-group')) {
+    if (before <= top) feed.scrollTop += answer.getBoundingClientRect().top - before;
+    else feed.scrollTop += Math.min(0, head.closest('summary').getBoundingClientRect().top - top);
+  }
   patchMsg(m); updateSendState(); renderSettings(); saveCurrent(); scrollBottom();
   if (panel === 'drawer') renderSessions();
   Workbench.afterTurn(m,result,stopping);
@@ -1488,10 +1557,10 @@ function upsertAcpTool(u) {
   const t = m.tool;
   const prevStatus = t.status;
   if (u.kind) t.kind = String(u.kind);
-  if (u.title || u.name) t.name = String(u.title || u.name);
   const cmd = u.rawInput?.command || u.rawInput?.cmd;
   if (cmd) t.cmd = Array.isArray(cmd) ? cmd.join(' ') : String(cmd);
   const shown = toolDisplay(u, t);
+  if (u.title || u.name) t.name = String(u.title || u.name);
   if (shown.verb) t.verb = shown.verb;
   if (shown.summary) t.summary = shown.summary;
   if (shown.isMcp) t.isMcp = true;
@@ -1508,8 +1577,8 @@ function upsertAcpTool(u) {
   if (t.status === 'bad' && prevStatus !== 'bad') t.open = true;
   if (state.acpMsg) {
     const label = t.status === 'run'
-      ? `正在${t.verb || '执行'} ${(t.summary || t.name || '').slice(0, 36)}`
-      : t.status === 'bad' ? `${t.verb || '工具'}失败 · ${(t.summary || t.name || '').slice(0, 30)}` : '继续处理中…';
+      ? '执行中'
+      : t.status === 'bad' ? '工具失败' : '处理中…';
     syncTurnHead(state.acpMsg, label);
   }
   patchMsg(m); checkpoint();
@@ -1555,6 +1624,12 @@ function toolDisplay(u, t) {
     const m = title.match(/^(读取|编辑|写入|运行|搜索|查找|查看|执行|修改|创建|删除|网页|思考)\s*(.*)$/);
     if (m) { verb = m[1]; summary = m[2] || title; }
     else { verb = '工具'; summary = title; }
+  }
+  // Status updates can omit the original path/query and repeat only the generic title.
+  // A status-only update may repeat the generic title but omit the original target.
+  if (t.summary && title === t.name && !toolChangeList(u).length &&
+      !(raw?.path || raw?.file_path || raw?.url || raw?.pattern || raw?.query || raw?.cmd || raw?.command)) {
+    summary = t.summary;
   }
   if (!summary) summary = title || '工具调用';
   return { verb, summary, isMcp: false };
