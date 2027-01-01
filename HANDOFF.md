@@ -11,12 +11,17 @@
 
 ## 当前开发包
 
+- `0.10.5`（版本代码 `127`）采用选定的 A2 松绿卡片和四角星芒。执行中的步骤依照 `data-live` 属性高亮，整轮结束后撤掉标题旁的波形。[app.css](src/www/app.css) 用相邻元素选择器合并连续步骤，进度文字保持原有顺序并分隔卡片。旧版 WebView 不支持 `:has()` 时各步骤单独成框。整轮折叠仍由 [workbench.js](src/www/workbench.js) 处理。
+- 在 [index.html](src/www/index.html) 中加入 `i-thought` 和 `i-globe`。思考流、思考工具及网页读取各使用对应图标，引擎切换入口用 `i-switch`。`i-orbit` 仅用于标识 Antigravity。
+- [插件测试](tools/test-plugins.js) 覆盖图标选择、卡片衔接、活动状态与整轮收起。模拟会话已检查浅色和深色界面。appjs、plugins、ssh、ui、motion、insets 六组测试共 540 项通过。下一步用预览包在手机真实会话里验证 Python 和网页搜索回执、展开详情、长日志滚动和整轮收起。
+- 完整和 Lite 预览包沿用 0.10.4 预览签名，已通过 APK 内容和签名校验。手机「下载/DSH-Go」中的两份 APK 已核对 SHA-256。尚未安装或发布到 GitHub Releases。
+
+## 先前开发包
+
 - `0.10.4`（版本代码 `126`）精简工具时间线。执行时只预览最新一行，耗时移入详情。手动展开和收起使用原生 `details` 过渡，旧版 WebView 或开启「减少动态效果」时直接切换。
 - [app.js](src/www/app.js) 的 `updateTool()` 就地更新命令与日志，保留焦点和上翻位置。在底部时跟随输出，仍只保留最近 12,000 个字符。`finishTurn()` 折叠工具时按正文在屏幕中的位置修正滚动偏移。状态更新缺少参数时保留原文件路径或查询词。
 - [插件界面回归](tools/test-plugins.js) 已覆盖日志跟随、上翻、保留焦点、路径和长回复定位。模拟会话已检查连续开合和减少动态效果。下一步在手机上覆盖安装 `com.codexmobile.terminalapp.preview`，验证本机 Python 和网页搜索回执，以及实际 WebView 中长日志的触摸滚动和结束折叠。
 - 完整和 Lite 预览包已通过签名及内容检查，沿用 0.10.3 预览签名，生成文件放在手机「下载/DSH-Go」。本次同步到 `main`，尚未发布至 GitHub Releases。
-
-## 先前开发包
 
 - `0.10.3`（版本代码 `125`）将思考、进度和工具按回复分组。结束后默认只显示标题和最终回答，点标题回看步骤。工具失败保留提示。切换「始终展开」会保留当前页面的思考卡片和命令输出。重载后仍只从本地记录恢复工具状态。
 - [app.js](src/www/app.js) 在校验会话和轮次后派发思考事件，结束时由 [workbench.js](src/www/workbench.js) 的 `foldSteps()` 统一折叠。[plugins.js](src/www/plugins.js) 负责思考卡片和翻译。查找命中折叠项时会先展开。

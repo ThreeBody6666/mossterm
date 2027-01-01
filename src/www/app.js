@@ -910,6 +910,7 @@ function updateTool(node, t) {
   const opening = open && body.hidden;
   tool.dataset.kind = t.kind || '';
   tool.dataset.status = status;
+  node.dataset.live = String(status === 'run');
   $('.tool-h',tool).setAttribute('aria-expanded',String(open));
   const glyph = $('.tool-ic', tool);
   const name = toolIcon(t);
@@ -931,6 +932,7 @@ function updateTool(node, t) {
   }
   const tail = setText('.tool-tail', status === 'run' && !open ? toolLiveTail(t.output) : '');
   tail.classList.toggle('tool-live-line', !tail.hidden);
+  tail.classList.toggle('has-tick', /^[✓✔]/.test(tail.textContent));
   body.hidden = !open;
   if (t.archived) return;
   const cmd = stripShellWrapper(t.cmd);
@@ -967,8 +969,8 @@ function toolIcon(t) {
   if (k === 'edit' || k === 'delete' || k === 'move') return 'diff';
   if (k === 'read') return 'file';
   if (k === 'search') return 'search';
-  if (k === 'fetch') return 'orbit';
-  if (k === 'think') return 'plan';
+  if (k === 'fetch') return 'globe';
+  if (k === 'think') return 'thought';
   return 'gear';
 }
 function diffHTML(text) {
@@ -996,7 +998,7 @@ function turnHeadHTML(m, liveText) {
   const live = !!(m.pending || m.streaming);
   const doneDur = !live ? displayDuration(m.turnDurationMs, 100) : '';
   const status = live
-    ? `<span class="turn-status live mstat"><i class="turn-dot" aria-hidden="true"></i><span>${esc(liveText || m.status || '思考中…')}</span></span>`
+    ? `<span class="turn-status live mstat"><i class="turn-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></i><span>${esc(liveText || m.status || '思考中…')}</span></span>`
     : (doneDur ? `<span class="turn-status done">${esc(doneDur)}</span>` : '');
   const mark = icon(Picker.direct() ? 'chat' : Picker.anti() ? 'orbit' : 'run');
   return `<div class="mhead"><span class="mark">${mark}</span><span class="turn-agent">${Picker.label()}</span><span class="stamp">${esc(displayModelName(m.model))}</span>${status}</div>`;

@@ -1418,7 +1418,7 @@ const Workbench = (() => {
       ['项目','terminal','term','终端','在当前项目执行命令'],
       ['项目','import','download','导入图片和文件','复制到当前项目的 imports 目录',supports('importFiles')],
       ['对话','new','new','新对话',Picker.direct()?'以当前模型开始空白纯聊天':'沿用当前项目目录'],
-      ['对话','engines','orbit','切换引擎',Picker.hasDirect()?'Codex、Antigravity 与纯聊天':'Codex 与 Antigravity',supports('acpEngine') || Picker.hasDirect()],
+      ['对话','engines','switch','切换引擎',Picker.hasDirect()?'Codex、Antigravity 与纯聊天':'Codex 与 Antigravity',supports('acpEngine') || Picker.hasDirect()],
       ['对话','model','model','选择模型','查看模型与推理强度'],
       ['对话','channels','model','模型渠道','添加模型商、拉取模型、测试连接和纯聊天',supports('channelList')],
       ['对话','permission','shield','运行权限',LocalEngine.permissionLabel(),!Picker.direct() && hasBridge],

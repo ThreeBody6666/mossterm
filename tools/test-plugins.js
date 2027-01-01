@@ -303,7 +303,7 @@ async function main() {
     await page.setViewportSize({ width: 390, height: 844 });
     await frame();
 
-    // 2c. Live thinking (dsh-Go style process row) & tool rows
+    // 2c. Thought and tool cards
     await page.fill('#inp', '测试流式思考与命令');
     await tap('#btnSend');
     await page.evaluate(() => {
@@ -311,6 +311,12 @@ async function main() {
       window.lab.emit('acp_update', { sessionId, mobileTurn: turnId, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '正在定位关键模块…' } } });
     });
     await page.waitForSelector('.moss-thought[data-live="true"]');
+    check(await page.evaluate(() =>
+      document.querySelector('#i-thought path') &&
+      document.querySelector('.moss-thought-glyph use')?.getAttribute('href') === '#i-thought' &&
+      toolIcon({ kind: 'think' }) === 'thought' && toolIcon({ kind: 'fetch' }) === 'globe' &&
+      document.querySelector('[data-engine="antigravity"] .engine-logo use')?.getAttribute('href') === '#i-orbit'
+    ), '思考、网页读取和反重力引擎使用独立图标');
     check(await page.evaluate(() => {
       const t = document.querySelector('.moss-thought');
       return t && t.dataset.open === 'false' && document.querySelector('.moss-thought-title')?.textContent === '思考中…'
@@ -332,6 +338,17 @@ async function main() {
         && document.querySelector('.activity .tool-st')?.textContent === '运行中'
         && tb && tb.hidden;
     }), '运行中工具以单行过程行显示（动词 + 摘要 + 状态），默认收起详情');
+    check(await page.evaluate(() => {
+      const thought = document.querySelector('.moss-thought');
+      const tool = document.querySelector('.activity');
+      return thought.nextElementSibling === tool && getComputedStyle(thought).borderTopWidth === '1px' &&
+        getComputedStyle(tool).borderTopLeftRadius === '0px' && getComputedStyle(tool).borderBottomLeftRadius !== '0px' &&
+        Math.abs(thought.getBoundingClientRect().bottom - tool.getBoundingClientRect().top) < 1;
+    }), '相邻的思考和工具共用卡片外框，中间没有间隙');
+    check(await page.evaluate(() =>
+      document.querySelector('.activity')?.dataset.live === 'true' &&
+      document.querySelectorAll('.turn-status.live .turn-bars > i').length === 4
+    ), '执行中突出当前工具，标题显示四条波形');
     await tap('.activity .tool-h');
     await frame();
     check(await page.evaluate(() => {
@@ -373,6 +390,10 @@ async function main() {
         && thought?.dataset.live === 'false' && thought?.dataset.open === 'false'
         && thought?.querySelector('.moss-thought-preview')?.textContent.includes('正在定位关键模块');
     }), '一轮结束后思考与工具折入过程组，思考收起为一行预览');
+    check(await page.evaluate(() =>
+      document.querySelector('.step-group .activity')?.dataset.live === 'false' &&
+      !document.querySelector('.turn-bars')
+    ), '整轮收起时取消活动高亮并移除波形');
     await tap('.step-group summary');
     await page.waitForSelector('.step-group[open] .activity .tool-h');
     check(await page.evaluate(() => {

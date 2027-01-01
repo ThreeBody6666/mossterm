@@ -619,7 +619,7 @@ const Plugins = (() => {
     card.dataset.live = 'true';
     card.dataset.open = 'false';
     card.innerHTML = `<button type="button" class="moss-thought-head" aria-expanded="false">
-      <span class="moss-thought-glyph" aria-hidden="true">${icon('orbit')}</span>
+      <span class="moss-thought-glyph" aria-hidden="true">${icon('thought')}</span>
       <span class="moss-thought-title">思考中…</span>
       <span class="moss-thought-preview"></span>
       <span class="moss-thought-chev" aria-hidden="true">${icon('down')}</span>
