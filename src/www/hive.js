@@ -594,6 +594,8 @@ const Hive = (() => {
     } else {
       msg.text = '';
       delete msg.tools;
+      delete msg.thought;
+      delete msg.thoughtPreview;
       delete msg.lastSequence;
       delete msg.boundary;
       msg.streaming = true;
@@ -1026,10 +1028,21 @@ const Hive = (() => {
           if (msg.boundary && msg.text) msg.text += '\n\n';
           msg.boundary = false;
           msg.text += u.content.text;
+          delete msg.thoughtPreview;
           if (msg.status === 'queued') msg.status = 'running';
-          renderFeed();
+          renderFeed(true);
         }
         if (u._meta?.['codex-acp-bridge/completed']) msg.boundary = true;
+      } else if (u.sessionUpdate === 'agent_thought_chunk' || u.sessionUpdate === 'thought_chunk' || u.sessionUpdate === 'reasoning_chunk') {
+        const piece = typeof u.content === 'string' ? u.content
+          : (typeof u.content?.text === 'string' ? u.content.text : (u.delta || u.chunk || u.text || ''));
+        if (typeof piece === 'string' && piece) {
+          msg.thought = ((msg.thought || '') + piece).slice(-2000);
+          const line = msg.thought.trim().split('\n').pop()?.replace(/\*\*/g, '').trim() || '';
+          if (line) msg.thoughtPreview = line.slice(0, 72);
+          if (msg.status === 'queued') msg.status = 'running';
+          renderFeed(true);
+        }
       } else if ((u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update') && !isHookNoise(u)) {
         const key = u.toolCallId || u.id;
         if (!key) return true;
@@ -1038,7 +1051,7 @@ const Hive = (() => {
         mergeAcpTool(t,u);
         t.dirty = true;
         tools.set(key,t);
-        renderFeed();
+        renderFeed(true);
       }
       return true;
     }
@@ -1299,7 +1312,12 @@ const Hive = (() => {
     if (m.status === 'queued') {
       return (seat && seat.state === 'starting') || m.waiting ? '等待连接就绪…' : '排队中…';
     }
-    if (m.status === 'running') return seat?.perms.length ? '等待你确认权限' : m.tools?.size ? '' : '正在处理…';
+    if (m.status === 'running') {
+      if (seat?.perms.length) return '等待你确认权限';
+      if (m.tools?.size) return '';
+      if (m.thoughtPreview) return '思考 · ' + m.thoughtPreview;
+      return '正在处理…';
+    }
     if (m.status === 'stopped') return '（已停止）';
     if (m.status === 'failed') return '';
     return '正在处理…';
@@ -1680,7 +1698,23 @@ const Hive = (() => {
     else updateAssistantNode(node, m);
   }
 
-  function renderFeed() {
+  let hiveUnread = false;
+  function syncHiveJump(unread = false) {
+    const feed = $('#hiveFeed'), j = $('#hiveJump');
+    if (!feed || !j) return;
+    const empty = !room?.messages.length;
+    const atBottom = empty || (feed.scrollHeight - feed.scrollTop - feed.clientHeight < 90);
+    if (atBottom) hiveUnread = false;
+    else if (unread) hiveUnread = true;
+    const show = !atBottom;
+    j.classList.toggle('show', show);
+    j.classList.toggle('unread', show && hiveUnread);
+    j.setAttribute('aria-hidden', String(!show));
+    j.tabIndex = show ? 0 : -1;
+    j.setAttribute('aria-label', show && hiveUnread ? '有新消息，回到最新消息' : '回到最新消息');
+  }
+
+  function renderFeed(streamed = false) {
     if (!room) return;
     const feed = $('#hiveFeed');
     if (!feed) return;
@@ -1692,6 +1726,7 @@ const Hive = (() => {
       state.room = room;
       state.known = new Set();
       state.initialized = false;
+      hiveUnread = false;
     }
     if (!room.messages.length) {
       if (!state.initialized || !feed.querySelector('.hive-empty')) {
@@ -1700,6 +1735,7 @@ const Hive = (() => {
         state.known = new Set();
         state.initialized = true;
       }
+      syncHiveJump(false);
       return;
     }
     const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 90;
@@ -1716,11 +1752,13 @@ const Hive = (() => {
       if (!wanted.has(k)) { el.remove(); existing.delete(k); }
     }
     const knownBefore = state.known;
+    let addedNew = false;
     let cursor = feed.firstElementChild;
     for (const m of desired) {
       let node = existing.get(m.id);
       if (!node) {
         const animate = state.initialized && !knownBefore.has(m.id);
+        if (animate) addedNew = true;
         node = createFeedNode(m, animate);
         existing.set(m.id, node);
       } else {
@@ -1732,6 +1770,7 @@ const Hive = (() => {
     state.known = wanted;
     state.initialized = true;
     if (atBottom) feed.scrollTop = feed.scrollHeight;
+    syncHiveJump(!atBottom && (addedNew || streamed));
   }
 
   function renderAll() {
@@ -1782,6 +1821,13 @@ const Hive = (() => {
       }
       const b = e.target.closest('button[data-mention]');
       if (b) insertMention(b.dataset.mention);
+    });
+    $('#hiveFeed')?.addEventListener('scroll', () => syncHiveJump(false), { passive: true });
+    $('#hiveJump')?.addEventListener('click', () => {
+      const f = $('#hiveFeed');
+      if (f) f.scrollTop = f.scrollHeight;
+      hiveUnread = false;
+      syncHiveJump(false);
     });
     $('#hiveFeed')?.addEventListener('click', e => {
       const pre = e.target.closest('button[data-preset]');

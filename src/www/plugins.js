@@ -480,164 +480,7 @@ const Plugins = (() => {
     return { items, activeGroup };
   }
 
-  function resolveEffort() {
-    if (typeof Picker === 'undefined' || state.channel || Picker.direct()) return { kind: 'none', steps: [] };
-    const anti = Picker.anti();
-    const sliderOn = anti && isEnabled('effortSlider');
-    const reasons = Picker.choices('reasoning_effort');
-    if (sliderOn) {
-      const models = Picker.choices('model');
-      const curModel = modelValue('model');
-      const grouped = groupAntigravityModels(models, curModel);
-      if (grouped.activeGroup && grouped.activeGroup.variants.length >= 2) {
-        const steps = grouped.activeGroup.variants.map(v => {
-          const meta = tierMeta(v.tier, v.name);
-          return { value: v.value, tier: meta.key, label: meta.label, en: meta.en, desc: friendlyDesc(meta.key, v.description, meta.desc) };
-        });
-        const want = (ACP.configPending && optimisticVal) ? optimisticVal : curModel;
-        const active = steps.find(s => s.value === want) || steps.find(s => s.value === curModel) || steps[0];
-        return { kind: 'variant', mode: 'slider', baseName: grouped.activeGroup.model.name, steps, current: active };
-      }
-      if (reasons.length) {
-        const cur = modelValue('reasoning_effort');
-        const steps = reasons.map(r => {
-          const meta = tierMeta(r.value, r.name);
-          return { value: r.value, tier: meta.key, label: meta.label, en: meta.en, desc: friendlyDesc(meta.key, r.description, meta.desc) };
-        });
-        const want = (ACP.configPending && optimisticVal) ? optimisticVal : cur;
-        const active = steps.find(s => s.value === want) || steps.find(s => s.value === cur) || steps[0];
-        return { kind: 'config', mode: 'slider', baseName: Picker.title('model'), steps, current: active };
-      }
-      if (models.length && curModel) {
-        return { kind: 'locked', mode: 'slider', baseName: Picker.title('model'), steps: [], current: null };
-      }
-      return { kind: 'none', steps: [] };
-    }
-    if (!reasons.length) return { kind: 'none', steps: [] };
-    const cur = modelValue('reasoning_effort');
-    const steps = reasons.map(r => {
-      const meta = tierMeta(r.value, r.name);
-      return { value: r.value, tier: meta.key, label: meta.label, en: meta.en, desc: friendlyDesc(meta.key, r.description, meta.desc) };
-    });
-    const want = (ACP.configPending && optimisticVal) ? optimisticVal : cur;
-    const active = steps.find(s => s.value === want) || steps.find(s => s.value === cur) || steps[0];
-    return { kind: 'config', mode: anti ? 'native' : 'codex', baseName: Picker.title('model'), steps, current: active };
-  }
-
-  function applyStep(info, value) {
-    if (!info || !value || !Picker.canSet()) return;
-    if (value === info.current?.value && !ACP.configPending) return;
-    optimisticVal = value;
-    if (info.kind === 'variant') setConfig('model', value);
-    else if (info.kind === 'config') setConfig('reasoning_effort', value);
-    try { if (navigator.vibrate) navigator.vibrate(8); } catch (_) {}
-  }
-
-  function thumbLeftCss(pct) {
-    return `calc(10px + (100% - 20px) * ${pct} / 100)`;
-  }
-
-  function stepsSig(info) {
-    if (!info || info.kind === 'locked') return 'locked:' + (info?.baseName || '');
-    return [info.kind, info.baseName || '', ...(info.steps || []).map(s => s.value)].join('|');
-  }
-
-  function buildSliderHtml(info, idPrefix, disabled) {
-    if (info.kind === 'locked') {
-      return `<div class="prism-locked" data-steps-sig="${esc(stepsSig(info))}"><span><b>${esc(info.baseName || '当前模型')}</b> · 固定调度档位</span><span>自动</span></div>`;
-    }
-    const idx = Math.max(0, info.steps.findIndex(s => s.value === info.current?.value));
-    const max = Math.max(1, info.steps.length - 1);
-    const pct = info.steps.length > 1 ? Math.round((idx / max) * 100) : 100;
-    const cur = info.steps[idx] || info.steps[0];
-    const pendingTag = ACP.configPending ? ' · 应用中' : '';
-    return `<div class="prism-slider-wrap" data-tier="${esc(cur.tier)}" data-effort-kind="${esc(info.kind)}" data-steps-sig="${esc(stepsSig(info))}">
-      <div class="prism-slider-head">
-        <b>${esc(info.baseName || 'Antigravity')}</b>
-        <span class="prism-slider-badge">${esc(formatTierTitle(cur))}${pendingTag}</span>
-      </div>
-      <div class="prism-track-box">
-        <div class="prism-track"><div class="prism-track-fill" style="width:${pct}%"></div></div>
-        <div class="prism-detents" aria-hidden="true">${info.steps.map((_, i) => `<i class="${i <= idx ? 'passed' : ''}"></i>`).join('')}</div>
-        <div class="prism-thumb" style="left:${thumbLeftCss(pct)}"></div>
-        <input class="prism-range" id="${idPrefix}Range" type="range" min="0" max="${max}" step="1" value="${idx}" aria-label="思考强度滑条"${disabled ? ' disabled' : ''}>
-      </div>
-      <div class="prism-ticks">${info.steps.map((s, i) =>
-        `<button type="button" data-value="${esc(s.value)}" data-step-value="${esc(s.value)}" data-step-index="${i}" aria-pressed="${i === idx}"${disabled ? ' disabled' : ''}>${esc(s.label)}</button>`
-      ).join('')}</div>
-      ${cur.desc ? `<div class="prism-slider-desc">${esc(cur.desc)}</div>` : ''}
-    </div>`;
-  }
-
-  function syncSliderDom(container, info, disabled) {
-    const wrap = container?.querySelector('.prism-slider-wrap');
-    if (!wrap || !info || !info.steps?.length || wrap.dataset.stepsSig !== stepsSig(info)) return false;
-    const idx = Math.max(0, info.steps.findIndex(s => s.value === info.current?.value));
-    const max = Math.max(1, info.steps.length - 1);
-    const pct = info.steps.length > 1 ? Math.round((idx / max) * 100) : 100;
-    const cur = info.steps[idx] || info.steps[0];
-    const pendingTag = ACP.configPending ? ' · 应用中' : '';
-    wrap.dataset.tier = cur.tier;
-    const fill = wrap.querySelector('.prism-track-fill');
-    const thumb = wrap.querySelector('.prism-thumb');
-    const badge = wrap.querySelector('.prism-slider-badge');
-    const desc = wrap.querySelector('.prism-slider-desc');
-    const range = wrap.querySelector('.prism-range');
-    if (fill) fill.style.width = pct + '%';
-    if (thumb) thumb.style.left = thumbLeftCss(pct);
-    if (badge) badge.textContent = formatTierTitle(cur) + pendingTag;
-    if (desc && cur.desc) desc.textContent = cur.desc;
-    if (range) { range.value = String(idx); range.disabled = !!disabled; }
-    wrap.querySelectorAll('.prism-detents i').forEach((d, di) => d.classList.toggle('passed', di <= idx));
-    wrap.querySelectorAll('.prism-ticks button').forEach((b, bi) => {
-      b.setAttribute('aria-pressed', String(bi === idx));
-      b.disabled = !!disabled;
-    });
-    return true;
-  }
-
-  function wireSlider(container, info) {
-    if (!container || !info || !info.steps.length) return;
-    const trackBox = container.querySelector('.prism-track-box');
-    if (trackBox) trackBox.onpointerdown = e => e.stopPropagation();
-    const range = container.querySelector('.prism-range');
-    const updateVisual = i => {
-      const s = info.steps[i]; if (!s) return;
-      const pct = info.steps.length > 1 ? Math.round((i / Math.max(1, info.steps.length - 1)) * 100) : 100;
-      const wrap = container.querySelector('.prism-slider-wrap');
-      if (wrap) wrap.dataset.tier = s.tier;
-      const fill = container.querySelector('.prism-track-fill');
-      const thumb = container.querySelector('.prism-thumb');
-      const badge = container.querySelector('.prism-slider-badge');
-      const desc = container.querySelector('.prism-slider-desc');
-      if (fill) fill.style.width = pct + '%';
-      if (thumb) thumb.style.left = thumbLeftCss(pct);
-      if (badge) badge.textContent = formatTierTitle(s);
-      if (desc && s.desc) desc.textContent = s.desc;
-      if (range) range.value = String(i);
-      container.querySelectorAll('.prism-detents i').forEach((d, di) => d.classList.toggle('passed', di <= i));
-      container.querySelectorAll('.prism-ticks button').forEach((b, bi) => b.setAttribute('aria-pressed', String(bi === i)));
-    };
-    if (range) {
-      range.oninput = e => updateVisual(Number(e.target.value));
-      range.onchange = e => {
-        const i = Number(e.target.value);
-        updateVisual(i);
-        const s = info.steps[i];
-        if (s) applyStep(info, s.value);
-      };
-    }
-    container.querySelectorAll('.prism-ticks button').forEach(btn => {
-      btn.onclick = () => {
-        const i = Number(btn.dataset.stepIndex);
-        if (!Number.isNaN(i)) updateVisual(i);
-        const val = btn.dataset.stepValue;
-        if (val) applyStep(info, val);
-      };
-    });
-  }
-
-  /* ===== Live Streaming Thinking (dsh-Go style process row) ===== */
+  /* ===== Live Streaming Thinking (dsh-Go style process row with smooth GPU disclosure) ===== */
   function extractThoughtChunkText(u) {
     const c = u?.content;
     if (typeof c === 'string') return c;
@@ -651,6 +494,49 @@ const Plugins = (() => {
   function thoughtPreview(text) {
     const line = String(text || '').trimStart().split('\n')[0] || '';
     return line.replace(/\*\*/g, '').trim();
+  }
+
+  function animateThoughtToggle(card, applyChange) {
+    const slot = card.querySelector('.moss-thought-slot') || card.querySelector('.moss-thought-body');
+    const feed = $('#feed');
+    if (!slot || !feed) { applyChange(); return; }
+    const before = slot.offsetHeight;
+    const animate = !!slot.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const alpha = Number(getComputedStyle(slot).opacity) || 1;
+    slot._motion?.cancel();
+    card.dataset.closing = 'true';
+    applyChange();
+    const isOpen = card.dataset.open === 'true' || card.dataset.live === 'true';
+    if (!isOpen && !animate) delete card.dataset.closing;
+    const height = isOpen ? slot.offsetHeight : 0;
+    const scroll = feed.scrollTop;
+    let touched = false;
+    const interrupt = () => { touched = true; };
+    const cleanup = () => {
+      feed.removeEventListener('pointerdown', interrupt);
+      feed.removeEventListener('wheel', interrupt);
+    };
+    const done = () => {
+      cleanup();
+      slot._motion = null;
+      delete card.dataset.closing;
+      if (!isOpen || touched || Math.abs(feed.scrollTop - scroll) > 2 || !card.isConnected) return;
+      const viewport = feed.getBoundingClientRect(), box = card.getBoundingClientRect();
+      const space = box.top - viewport.top - 8;
+      const clearance = feed.scrollHeight - feed.scrollTop - feed.clientHeight >= 85 ? 58 : 12;
+      const overflow = box.bottom - viewport.bottom + clearance;
+      const shift = Math.min(space, Math.max(0, overflow));
+      if (Math.abs(shift) > 1) feed.scrollBy({ top: shift, behavior: animate ? 'smooth' : 'instant' });
+    };
+    if (!animate || before === height) return done();
+    feed.addEventListener('pointerdown', interrupt, { passive: true });
+    feed.addEventListener('wheel', interrupt, { passive: true });
+    const motion = slot._motion = slot.animate([
+      { height: before + 'px', opacity: before ? alpha : 0 },
+      { height: height + 'px', opacity: isOpen ? 1 : 0 },
+    ], { duration: isOpen ? 200 : 155, easing: 'cubic-bezier(.2,.85,.25,1)' });
+    motion.onfinish = () => { if (slot._motion === motion) done(); else cleanup(); };
+    motion.oncancel = () => { delete card.dataset.closing; cleanup(); };
   }
 
   function ensureThoughtCard() {
@@ -667,28 +553,30 @@ const Plugins = (() => {
       <span class="moss-thought-preview"></span>
       <span class="moss-thought-chev" aria-hidden="true">${icon('down')}</span>
     </button>
-    <div class="moss-thought-body">
+    <div class="moss-thought-slot"><div class="moss-thought-body">
       <div class="moss-thought-ticker"></div>
       <div class="moss-thought-full"></div>
-    </div>`;
+    </div></div>`;
     card.querySelector('.moss-thought-head').onclick = () => {
-      if (card === thoughtState.node) {
-        thoughtState.userToggled = true;
-        thoughtState.open = !thoughtState.open;
-        updateThoughtDom();
-      } else {
-        const nextOpen = card.dataset.open !== 'true';
-        const meta = getThoughtMeta(card);
-        const src = meta.source || card.querySelector('.moss-thought-ticker')?.textContent || '';
-        card.dataset.open = String(nextOpen);
-        const head = card.querySelector('.moss-thought-head');
-        const preview = card.querySelector('.moss-thought-preview');
-        const full = card.querySelector('.moss-thought-full');
-        if (head) head.setAttribute('aria-expanded', String(nextOpen));
-        if (preview) preview.textContent = nextOpen ? '' : thoughtPreview(src);
-        if (full) full.textContent = nextOpen ? src : '';
-        syncThoughtTranslateCard(card, src, nextOpen, false);
-      }
+      animateThoughtToggle(card, () => {
+        if (card === thoughtState.node) {
+          thoughtState.userToggled = true;
+          thoughtState.open = !thoughtState.open;
+          updateThoughtDom();
+        } else {
+          const nextOpen = card.dataset.open !== 'true';
+          const meta = getThoughtMeta(card);
+          const src = meta.source || card.querySelector('.moss-thought-ticker')?.textContent || '';
+          card.dataset.open = String(nextOpen);
+          const head = card.querySelector('.moss-thought-head');
+          const preview = card.querySelector('.moss-thought-preview');
+          const full = card.querySelector('.moss-thought-full');
+          if (head) head.setAttribute('aria-expanded', String(nextOpen));
+          if (preview) preview.textContent = nextOpen ? '' : thoughtPreview(src);
+          if (full) full.textContent = nextOpen ? src : '';
+          syncThoughtTranslateCard(card, src, nextOpen, false);
+        }
+      });
     };
     const anchor = messageNodes.get(state.acpMsg);
     if (anchor && anchor.parentElement === feed) feed.insertBefore(card, anchor);
@@ -1758,8 +1646,7 @@ const Plugins = (() => {
 
   return {
     CATALOG, isEnabled, setEnabled, syncToneFromPrefs, countEnabled,
-    open, renderCatalogHtml, groupAntigravityModels, resolveEffort,
-    buildSliderHtml, syncSliderDom, wireSlider,
+    open, renderCatalogHtml, groupAntigravityModels,
     resolveOfficialModes, hasOfficialModes, officialModeLabel, renderModePill, openModeSheet, renderModeSheet,
     renderQuotaPill, openQuotaSheet, renderQuotaSheet, matchModelQuota,
     collectOverview, openOverview, renderOverviewSheet,

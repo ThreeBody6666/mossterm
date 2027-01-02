@@ -35,7 +35,6 @@
 :root[data-tone=prism] .code .bar { border-bottom-color:#232b4a; color:#b8c7ff }
 :root[data-tone=prism] .quota-pill:not([data-level=idle]) { border-color:var(--prism-rim) }
 :root[data-tone=prism] .mode-card[aria-pressed=true] { box-shadow:inset 3px 0 0 var(--accent) }
-:root[data-tone=prism] .prism-slider-wrap { border-color:var(--prism-rim) }
 :root[data-tone=prism] .plugin-switch[aria-pressed=true] { background:var(--prism-grad); color:#ffffff }
 :root[data-tone=prism] .vs-tabs button[aria-selected=true] { border:1px solid var(--prism-rim) }
 .tones [data-tone=prism] i { background:linear-gradient(135deg,#6366f1,#38bdf8,#c084fc) }
@@ -159,96 +158,13 @@
 .effort-sheet-foot { margin-top:9px; font-size:11.5px; color:var(--hint); text-align:center }
 .effort-sheet-foot:empty { display:none }
 
-/* Antigravity effort slider in the model picker */
-#reasonList.prism-slider-host { display:block; background:none; padding:0; overflow:visible }
-.prism-slider-wrap {
-  --tier-color:#22c55e;
-  background:var(--surface); border:1px solid var(--line);
-  border-radius:16px; padding:12px 13px 11px;
-  display:flex; flex-direction:column; gap:8px;
-}
-:root[data-theme=dark] .prism-slider-wrap {
-  background:linear-gradient(180deg,color-mix(in srgb,var(--surface) 88%,var(--tier-color) 12%),var(--surface));
-  border-color:color-mix(in srgb,var(--line) 65%,var(--tier-color) 35%);
-}
-.prism-slider-wrap[data-tier=minimal],
-.prism-slider-wrap[data-tier=low] { --tier-color:#38bdf8 }
-.prism-slider-wrap[data-tier=medium],
-.prism-slider-wrap[data-tier=auto] { --tier-color:#22c55e }
-.prism-slider-wrap[data-tier=high] { --tier-color:#f59e0b }
-.prism-slider-wrap[data-tier=xhigh] { --tier-color:#f97316 }
-.prism-slider-wrap[data-tier=max],
-.prism-slider-wrap[data-tier=ultra] { --tier-color:#a855f7 }
-.prism-slider-wrap[data-tier=persistent] { --tier-color:#ec4899 }
-
-.prism-slider-head { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12.5px }
-.prism-slider-head b { font-weight:650; color:var(--ink); display:flex; align-items:center; gap:6px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.prism-slider-badge {
-  flex:none; font-size:11.5px; font-weight:660; padding:2px 9px; border-radius:99px;
-  background:color-mix(in srgb,var(--tier-color) 16%,var(--surface));
-  color:var(--tier-color);
-}
-.prism-track-box {
-  position:relative; height:36px; display:flex; align-items:center;
-  padding:0 10px; touch-action:pan-x;
-}
-.prism-track {
-  position:relative; width:100%; height:6px; border-radius:99px;
-  background:var(--muted); overflow:hidden;
-}
-.prism-track-fill {
-  height:100%; border-radius:99px;
-  background:linear-gradient(90deg,#38bdf8,var(--tier-color));
-  transition:width 140ms var(--ease-out);
-}
-/* 6px dots centered at 10px..calc(100%-10px) match thumbLeftCss(pct) exactly */
-.prism-detents {
-  position:absolute; left:7px; right:7px; top:50%; transform:translateY(-50%);
-  display:flex; justify-content:space-between; pointer-events:none;
-}
-.prism-detents i {
-  width:6px; height:6px; border-radius:50%; background:var(--line);
-  transition:background-color 140ms ease-out;
-}
-.prism-detents i.passed { background:var(--tier-color) }
-.prism-range {
-  position:absolute; inset:0; width:100%; height:100%; margin:0;
-  opacity:0; cursor:pointer; z-index:2; touch-action:pan-x;
-}
-.prism-thumb {
-  position:absolute; top:50%; width:18px; height:18px; border-radius:50%;
-  background:var(--surface); border:3px solid var(--tier-color);
-  box-shadow:0 1px 5px var(--shadow);
-  transform:translate(-50%,-50%); pointer-events:none; z-index:1;
-  transition:left 140ms var(--ease-out), border-color 140ms ease-out;
-}
-.prism-ticks {
-  display:flex; gap:3px; padding:3px; border-radius:11px; background:var(--muted);
-}
-.prism-ticks button {
-  flex:1; min-width:0; min-height:30px; padding:2px 3px; border-radius:8px;
-  font-size:12px; font-weight:560; color:var(--hint); text-align:center;
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-}
-.prism-ticks button[aria-pressed=true] {
-  color:var(--tier-color); background:var(--surface); font-weight:680;
-  box-shadow:0 1px 4px var(--shadow);
-}
-.prism-slider-desc { font-size:11.5px; color:var(--hint); line-height:1.45 }
-.prism-locked {
-  display:flex; align-items:center; justify-content:space-between; gap:8px;
-  padding:9px 12px; border-radius:13px;
-  background:linear-gradient(90deg,var(--wash),var(--muted));
-  border:1px solid var(--line); font-size:12.5px; color:var(--body);
-}
-.prism-locked b { color:var(--green); font-weight:640 }
-
 /* ===== 4. Live Streaming Thought Card & Tool Output Enhancements ===== */
+.moss-thought-slot { display:flow-root; overflow:clip }
 .moss-thought-preview { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--tool-size); color:var(--hint) }
 .moss-thought-chev { display:grid; place-items:center; width:15px; height:15px; color:var(--faint); flex:none; transform:rotate(-90deg); transition:transform 180ms var(--ease-out) }
 .moss-thought-chev svg { width:14px; height:14px; stroke-width:1.9 }
 .moss-thought[data-open=true] .moss-thought-chev { transform:none }
-.moss-thought[data-open=false][data-live=false] .moss-thought-body { display:none }
+.moss-thought[data-open=false][data-live=false]:not([data-closing=true]) .moss-thought-body { display:none }
 .moss-thought-ticker {
   max-height:calc(3 * 1.55em); overflow:hidden;
   line-height:1.55; color:var(--hint); white-space:pre-wrap; overflow-wrap:anywhere;
@@ -258,7 +174,7 @@
   line-height:1.65; color:var(--body); white-space:pre-wrap; overflow-wrap:anywhere;
 }
 .moss-thought[data-open=true] .moss-thought-ticker { display:none }
-.moss-thought[data-open=false] .moss-thought-full { display:none }
+.moss-thought[data-open=false]:not([data-closing=true]) .moss-thought-full { display:none }
 
 /* ===== 5. Plugin Center Cards ===== */
 .plugin-list { display:flex; flex-direction:column; gap:10px }

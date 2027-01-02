@@ -466,6 +466,13 @@ async function main() {
     await page.waitForFunction(n => hiveLab.prompts.length > n, beforeScrollPrompts);
     const pScroll = await page.evaluate(() => hiveLab.prompts.at(-1));
     await page.evaluate(p => {
+      onNative('acp', 'acp_update', JSON.stringify({ mobileTurn: p.turnId, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '正在复核接口边界' } } }), p.conn, p.turnId);
+    }, pScroll);
+    check(await page.evaluate(() =>
+      window.__hist.newTarget.textContent.includes('思考 · 正在复核接口边界') &&
+      document.querySelector('#hiveJump').classList.contains('unread')
+    ), '蜂巢席位实时展示思考摘要，且上翻时右下角出现新消息提示胶囊');
+    await page.evaluate(p => {
       onNative('acp', 'acp_update', JSON.stringify({ mobileTurn: p.turnId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '滚动流式片段' } } }), p.conn, p.turnId);
     }, pScroll);
     await page.waitForFunction(() => document.querySelector('#hiveFeed').textContent.includes('滚动流式片段'));
@@ -480,6 +487,10 @@ async function main() {
     });
     check(Math.abs(scrollStream.scroll - scrollStream.before) <= 1 && scrollStream.targetSame && scrollStream.nodesStable,
       '上翻阅读时流式增量保持滚动位置与历史节点', scrollStream);
+    await tap('#hiveJump');
+    check(await page.evaluate(() => !document.querySelector('#hiveJump').classList.contains('show') &&
+      !document.querySelector('#hiveJump').classList.contains('unread')),
+      '点击蜂巢回到底部胶囊后平滑跳转至最新消息并收起提示');
     await page.evaluate(p => {
       onNative('acp', 'acp_done', JSON.stringify({ mobileTurn: p.turnId, stopReason: 'end_turn' }), p.conn);
     }, pScroll);

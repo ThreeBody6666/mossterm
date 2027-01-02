@@ -13,14 +13,14 @@ const baseFixture = '(' + engines.slice(engines.indexOf('function install()'), e
 const vsFixture = `
 (() => {
   const v = window.vsLab = {
-    enabled: false, state: 'IDLE', displayId: -1, width: 720, height: 1280, dpi: 320, trusted: false,
+    enabled: false, state: 'IDLE', displayId: -1, width: 720, height: 1280, dpi: 320, orientation: 'portrait', trusted: false,
     modeNote: '未启动', privilege: { preferred: 'auto', active: 'shizuku', root: false, shizuku: true, adb: false, summary: 'Shizuku 可用' },
     actionsUsed: 0, maxActions: 200, allowlist: ['com.codexmobile.terminalapp'], auditLog: [],
     calls: [],
   };
   const snap = () => JSON.stringify({
     enabled: v.enabled, state: v.state, displayId: v.displayId, width: v.width, height: v.height, dpi: v.dpi,
-    trusted: v.trusted, modeNote: v.modeNote, privilege: v.privilege, actionsUsed: v.actionsUsed,
+    orientation: v.orientation, trusted: v.trusted, modeNote: v.modeNote, privilege: v.privilege, actionsUsed: v.actionsUsed,
     maxActions: v.maxActions, allowlist: v.allowlist, auditLog: v.auditLog,
   });
   Codex.vscreenState = () => snap();
@@ -30,9 +30,16 @@ const vsFixture = `
   Codex.vscreenSetAllowlist = csv => { v.allowlist = csv.split(/[,\\s]+/).filter(Boolean); return JSON.stringify({ ok: true, allowlist: v.allowlist }); };
   Codex.vscreenStart = (w, h, dpi, trusted) => {
     if (!v.enabled) return JSON.stringify({ ok: false, error: '未启用' });
-    v.state = 'RUNNING'; v.displayId = 3; v.trusted = false; v.modeNote = '非特权虚拟屏，可自测本应用界面';
+    v.state = 'RUNNING'; v.displayId = 3; v.width = w; v.height = h; v.orientation = w > h ? 'landscape' : 'portrait';
+    v.trusted = false; v.modeNote = '非特权虚拟屏，可自测本应用界面';
     v.auditLog.unshift('start display=3'); v.calls.push(['start', w, h, dpi, trusted]);
     return JSON.stringify({ ok: true, displayId: 3 });
+  };
+  Codex.vscreenRotate = (w, h) => {
+    if (v.state !== 'RUNNING') return JSON.stringify({ ok: false, error: '未运行' });
+    v.width = w; v.height = h; v.orientation = w > h ? 'landscape' : 'portrait';
+    v.auditLog.unshift('rotate ' + w + 'x' + h); v.calls.push(['rotate', w, h]);
+    return snap();
   };
   Codex.vscreenStop = () => { v.state = 'STOPPED'; v.displayId = -1; v.calls.push('stop'); return snap(); };
   Codex.vscreenEmergencyStop = () => { v.state = 'IDLE'; v.displayId = -1; v.auditLog.unshift('EMERGENCY STOP'); v.calls.push('estop'); return snap(); };
@@ -186,6 +193,16 @@ async function main() {
       const last = vsLab.calls.at(-1);
       return vsLab.actionsUsed === before + 1 && Array.isArray(last) && last[0]==='action' && last[1]==='swipe';
     }), '从画面内发起并滑出黑边时自动吸附边缘完成滑动');
+
+    // Live in-place rotation while RUNNING without stopping
+    await tap('#vsOrient');
+    check(await page.evaluate(() =>
+      vsLab.state === 'RUNNING' && vsLab.width === 1280 && vsLab.height === 720 &&
+      document.querySelector('#vsDevice').dataset.orient === 'landscape' &&
+      vsLab.calls.some(c => Array.isArray(c) && c[0] === 'rotate' && c[1] === 1280 && c[2] === 720)
+    ), '运行中支持一键原地切换横竖屏并立即丢弃旧方向帧');
+    await tap('#vsOrient');
+    await page.waitForSelector('#vsStage img');
 
     // 5. Blocked sensitive package rejected cleanly
     await page.fill('#vsPkgInp', 'com.android.settings');

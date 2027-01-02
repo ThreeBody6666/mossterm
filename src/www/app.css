@@ -367,7 +367,11 @@ h1 { text-align:center; font-size:clamp(25px,7vw,32px); font-weight:680; letter-
 .tool-foot { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; padding-top:7px; border-top:1px solid var(--line) }
 .tool-meta-left,.tool-meta-right { display:flex; align-items:center; flex-wrap:wrap; gap:6px }
 .tool-meta-right { margin-left:auto }
-.tool-meta-right button { min-height:36px }
+.tool-meta-right button { min-height:30px; padding:0 10px; border-radius:9px; font-size:12px; font-weight:560; background:var(--surface); border:1px solid var(--line); color:var(--body) }
+.tool-meta-right button:active { background:var(--wash); color:var(--green) }
+.tool-meta-right .tool-fix { background:var(--wash); border-color:transparent; color:var(--green); font-weight:620 }
+.tool-exit { font:600 11px/1 var(--mono); padding:3px 6px; border-radius:6px; background:var(--surface); color:var(--hint) }
+.tool-exit.bad { background:var(--warn); color:var(--bad) }
 .tool-meta-right { max-width:100% }
 .tool-live-line { margin:0 9px 6px var(--step-indent); font:var(--tool-size)/1.4 var(--mono); color:var(--hint); white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
 .tool-live-line.has-tick { font-family:inherit }

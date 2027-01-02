@@ -1,52 +1,54 @@
 # MossTerm 交接记录
 
-更新于 2027-01-02。日常开发以 `main` 为基线，版本号由 [version.json](version.json) 管理。
+更新于 2027-01-03。日常开发以 `main` 为基线，版本号由 [version.json](version.json) 管理。
 
 ## 反重力接手入口
 
-**0.10.10 真机验收已完成；0.10.11（vc133）已完成 UI/动画/反重力/模式/蜂巢/虚拟屏重构并通过全量回归与打包。** 完整包、Lite 与离线演示已交付手机 `/sdcard/Download/DSH-Go/MossTerm-0.10.11-*` 并校验 SHA-256；覆盖安装时设备处于锁屏状态（`android_shell` 返回 `locked`），解锁后直接安装 133 并走后台屏（免打扰模式）复测。
+**0.10.10 真机验收已完成；0.10.11（vc133）与 0.10.12（vc134）已完成全链路优化、全量自动化回归与同签名预览包构建。** 0.10.12 完整包、Lite 与离线演示已交付至手机 `/sdcard/Download/DSH-Go/MossTerm-0.10.12-*` 并核对 SHA-256；待设备解锁并重新开启手机操控「免打扰模式（后台屏）」后，可直接覆盖安装 134 并在后台屏完成实测。
 
 | 位置 | 交接时的状态 |
 | --- | --- |
-| GitHub | [main](https://github.com/ThreeBody6666/mossterm/tree/main) 已更新至 0.10.11（vc133）。 |
-| 本机 | 仓库相对工作区的路径为 `codexmobile/out/release-src-v0.10.0`。本地分支 `feat/green-effort` 已推至远端 `main`。产物保存在 `codexmobile/out/0.10.11-phone/`。 |
-| 手机 | 预览包名 `com.codexmobile.terminalapp.preview`，当前已装 0.10.10（vc132）。0.10.11 完整包、Lite 与离线演示已在 `/sdcard/Download/DSH-Go/`，文件名前缀为 `MossTerm-0.10.11-`。 |
-| 公开发行 | [最新正式版](https://github.com/ThreeBody6666/mossterm/releases/latest) 为 v0.10.0。0.10.11 仅交付预览包，未创建 GitHub Release。 |
+| GitHub | [main](https://github.com/ThreeBody6666/mossterm/tree/main) 已更新至 0.10.12（vc134）。 |
+| 本机 | 仓库相对工作区的路径为 `codexmobile/out/release-src-v0.10.0`。本地分支 `feat/green-effort` 已推至远端 `main`。产物保存在 `codexmobile/out/0.10.12-phone/`。 |
+| 手机 | 预览包名 `com.codexmobile.terminalapp.preview`，当前已装 0.10.10（vc132）。0.10.12 完整包、Lite 与离线演示已在 `/sdcard/Download/DSH-Go/`，文件名前缀为 `MossTerm-0.10.12-`。 |
+| 公开发行 | [最新正式版](https://github.com/ThreeBody6666/mossterm/releases/latest) 为 v0.10.0。0.10.12 仅交付预览包，未创建 GitHub Release。 |
 
 ### 当前总目标与验收标准
 
 让手机上的 Codex 与 Antigravity 具备统一、精致、120Hz 原生跟手的交互体验，并保持工具回执、蜂巢协作与虚拟屏的高可靠性。
 
-- **双引擎一致体验**。Codex 与 Antigravity 统一使用松绿流光紧凑思考强度浮层（支持聚合多档变体、Ultra 流光与 ∞ 持续模式），官方运行模式标题与说明全面中文化并保留原始模式顺序与回传 ID。
-- **120Hz 纯 GPU 动效**。移除 `clip-path` 动画与 `#app` 整屏缩放，滑条与面板改为纯 GPU `transform/opacity`，收敛按钮抖动和多余旋转，保持零掉帧跟手。
-- **信息密度与工具可信度**。375 × 833 下保持默认正文 14 px、工具行 32 px、连续 7 条 ≤ 230 px；「回到底部 / 新内容」移至右下角不遮挡居中正文；回复进行中误触返回先弹二次确认。
+- **双引擎一致体验**。Codex 与 Antigravity 统一使用松绿流光紧凑思考强度浮层（支持聚合多档变体、Ultra 流光与 ∞ 持续模式），输入栏与设置页统一展示精简基础模型名并同步暴露「思考强度」，官方运行模式标题与说明全面中文化并保留原始模式顺序与回传 ID，反重力原生工具回执统一解析为中文动词、精简路径与可展开网页来源卡。
+- **120Hz 纯 GPU 动效**。移除 `clip-path` 动画与 `#app` 整屏缩放，滑条与面板改为纯 GPU `transform/opacity`，思考过程卡与工具卡统一 WAAPI 丝滑开合过渡，收敛按钮抖动和多余旋转，保持零掉帧跟手。
+- **信息密度、蜂巢与虚拟屏高可用**。375 × 833 下保持默认正文 14 px、工具行 32 px、连续 7 条 ≤ 230 px；会话页与蜂巢群聊均提供右下角「新内容 / 回到最新」胶囊；回复进行中误触返回先弹二次确认；虚拟屏运行中支持一键原地横竖屏旋转且自动丢弃旧方向帧。
 
 ### 已完成改动清单
 
-- **0.10.11（vc133）UI、动画、反重力与核心稳定性升级**：
-  - **统一模型与思考强度**（`src/www/picker.js`、`picker.css`、`index.html`、`plugins.js`）：`effortSpec()` 统一接入 Codex 与 Antigravity（支持多档变体聚合及 `reasoning_effort`），废弃旧 `prism-slider` 卡片；滑条改用 `container-type: inline-size` + 纯 GPU `transform: translate3d`，精简持续模式粒子至 14 颗。
-  - **全引擎官方模式中文化**（`src/www/plugins.js`、`plugins.css`）：取消跳过反重力翻译限制，补全 Codex/Antigravity 官方模式名与简明中文说明映射，升级模式卡片视觉层次。
-  - **120Hz 动效与三大界面精修**（`src/www/app.css`、`motion.css`、`workbench.css`、`hive.css`、`vscreen.css`、`app.js`）：移除 `#actions[data-add]` 的 `clip-path` 与 `#app` 缩放，统一 `220ms/170ms` 利落缓出曲线；`#jump` 移至右下角且去除 `backdrop-filter`；升级会话气泡/代码块/来源卡、「＋」面板与全部功能/设置页分组卡片、蜂巢与虚拟屏控制台视觉。
-  - **P0/P1 可靠性加固**（`src/www/app.js`、`hive.js`、`vscreen.js`、`src/MossVirtualScreenCore.java`、`VirtualScreenController.java`、`shizuku/DisplayService.java`）：回复或蜂巢运行中首次系统返回弹出 2.5s 二次确认；蜂巢席位超时关闭残留连接并加固 320 px 窄屏；虚拟屏支持画内滑出黑边吸附边缘完成滑动、Shizuku 掉权断线自动转 `ERROR` 并停轮询、按活跃时间续期看门狗、兼容应用已在副屏前台的 `am start` 警告。
+- **0.10.12（vc134）反重力深度对齐、思考动效、蜂巢思考流与虚拟屏原地旋转**：
+  - **反重力模型与设置对齐**（`src/www/picker.js`、`app.js`、`plugins.js`、`plugins.css`）：新增 `Picker.compactModelTitle()` 与 `Picker.effortTitle()`，聚合多档变体时输入栏 `#modelLabel` 与设置页 `#modelValue` 统一显示精简基础模型名（如 `Gemini Neon`），设置页同步展示「思考强度」行；切换引擎即时刷新输入框占位提示；清理旧 `prism-slider` 约 200 行死代码与样式。
+  - **反重力工具回执中文化与智能解析**（`src/www/app.js`）：`mergeAcpTool`、`mergeWebReceipt` 与 `toolDisplay` 新增 `inferToolKind`、`rawToolPath`、`rawToolQuery`、`rawToolUrl`，原生兼容 `run_command`、`read_file`、`edit_file`、`grep_search`、`find_by_name`、`search_web`、`read_url_content` 等工具名及 `CommandLine` / `Path` / `TargetFile` / `Query` / `Url` 参数，统一渲染中文动词、相对路径、命令与可展开网页搜索卡。
+  - **思考卡丝滑开合与操作胶囊精修**（`src/www/plugins.js`、`plugins.css`、`app.css`）：为 `.moss-thought` 思考过程卡补齐 WAAPI 高度+透明度展开/收起动画（`animateThoughtToggle`，兼容 `prefers-reduced-motion` 与触摸滚动打断），升级 `.tool-foot` 复制/修复胶囊按钮与 `.tool-exit` 状态徽章层次。
+  - **蜂巢实时思考流与右下角回到底部胶囊**（`src/www/index.html`、`hive.css`、`hive.js`）：席位运行期间接收 `agent_thought_chunk` 实时展示 `思考 · <单行摘要>`；上翻阅读长群聊时右下角浮现 `#hiveJump`（`新消息` / `回到最新`）快捷胶囊。
+  - **虚拟屏运行中原地横竖屏旋转**（`src/MossVirtualScreenCore.java`、`VirtualScreenController.java`、`CodexShellXX.java`、`src/www/vscreen.js`）：特权核心新增 `POST /resize`（调用 `VirtualDisplay.resize`、原地替换 `ImageReader` 并校验尺寸丢弃旋转前残留帧），桥接暴露 `Codex.vscreenRotate(w, h)`，前端 `#vsOrient` 在 `RUNNING` 态可直接点击切换横竖屏并立即 `discardFrame('正在切换横竖屏…')` 防误触。
+  - **新增回归覆盖**（`tools/test-plugins.js`、`test-hive.js`、`test-vscreen.js`、`tools/test-native/VirtualScreenTest.java`）：覆盖反重力精简模型名/设置页思考强度、原生工具解析、蜂巢实时思考与回到底部胶囊、虚拟屏运行中旋转及原生控制器 `rotate()` 状态机。
 
 ### 已运行验证与真实结果
 
 | 范围 | 结果与边界 |
 | --- | --- |
 | 0.10.10 真机 | 由 0.10.9（131）同签名覆盖升至 0.10.10（132）。新会话真实搜索 `tempfile` 官方文档 12s 完成，返回 6 条 `docs.python.org` 来源；360/375 px 窄屏展开/收起均无横向溢出；本机工具自检 5/5 与 HTTPS 检查全部通过。实测捕获“生成中误触系统返回导致中断”问题并已于 0.10.11 修复。 |
-| 0.10.11 自动化回归 | 全部 15 组前端测试（含 Playwright Chromium）**1,113 项全通（0 失败）**；原生 JVM 测试 `bash tools/test-native.sh` **506 项全通（0 失败）**；合计 **1,619 项断言零失败**。375×833 浅/深色截图逐屏核对了反重力浮层、中文模式弹窗、「＋」面板、蜂巢与虚拟屏。 |
-| 0.10.11 构建与验签 | `tools/build-release.js --preview` 生成完整包、Lite 与离线演示，均通过 `apksigner verify`（V2/V3）、`zipalign` 与 `tools/test-apk.py`，已复制至 `/sdcard/Download/DSH-Go/` 并核对 SHA-256。待设备解锁后安装并真机复测。 |
+| 0.10.12 自动化回归 | 全部 15 组前端测试（含 Playwright Chromium）**1,118 项全通（0 失败）**；原生 JVM 测试 `bash tools/test-native.sh` **508 项全通（0 失败）**；合计 **1,626 项断言零失败**。 |
+| 0.10.12 构建与验签 | `tools/build-release.js --preview` 使用同签名预览证书（`093d89ae...`）生成完整包、Lite 与离线演示，均通过 `apksigner verify`（V2/V3）、`zipalign` 与 `tools/test-apk.py`，已复制至 `/sdcard/Download/DSH-Go/` 并核对 SHA-256。 |
 
 ### 未完成事项与下一步第一条指令
 
-1. **解锁后安装 0.10.11（vc133）**：在已解锁设备上覆盖安装 `/sdcard/Download/DSH-Go/MossTerm-0.10.11-preview.apk`（保留数据），验证 `versionCode=133`、`versionName=0.10.11`。
-2. **后台屏（免打扰模式）真机验收 0.10.11**：
-   - 验证 Antigravity 与 Codex 统一松绿流光思考浮层、官方运行模式中文标题与说明；
-   - 验证「＋」面板、设置页、会话页右下角 `#jump` 悬钮、回复中误触返回二次确认提示以及 120Hz 滑动/开合流畅度；
-   - 若用户授权 Shizuku，实测副屏旋转、黑边边缘滑动、急停与重开。
+1. **安装 0.10.12（vc134）**：可通过系统文件管理器 / InstallerX 直接安装 `/sdcard/Download/DSH-Go/MossTerm-0.10.12-preview-lite.apk`（已有 0.10.10 同签名，Lite 包 56 MB 即可秒升并保留全部数据；首次安装用完整包），或在授权终端执行下方安装命令验证 `versionCode=134`、`versionName=0.10.12`。
+2. **后台屏（免打扰模式）真机验收 0.10.12**：
+   - 验证 Antigravity 聚合模型显示精简名称（输入栏 + 设置页）、设置页思考强度行、统一松绿流光思考浮层、官方运行模式中文化与反重力原生工具中文回执；
+   - 验证思考卡与工具卡丝滑展开收起、会话页与蜂巢右下角回到底部胶囊、蜂巢席位实时思考摘要、回复中误触返回二次确认；
+   - 若用户授权 Shizuku，实测虚拟屏运行中一键原地横竖屏旋转、黑边边缘滑动、急停与重开。
 
 ```sh
-TMP=/data/local/tmp/mossterm_133.apk; trap 'rm -f "$TMP"' EXIT; cp /sdcard/Download/DSH-Go/MossTerm-0.10.11-preview.apk "$TMP" && pm install -r "$TMP" && dumpsys package com.codexmobile.terminalapp.preview | grep -E 'versionCode=|versionName='
+TMP=/data/local/tmp/mossterm_134.apk; trap 'rm -f "$TMP"' EXIT; cp /sdcard/Download/DSH-Go/MossTerm-0.10.12-preview.apk "$TMP" && pm install -r "$TMP" && dumpsys package com.codexmobile.terminalapp.preview | grep -E 'versionCode=|versionName='
 ```
 
 #### 后续优先级与验收
@@ -79,7 +81,7 @@ Java 改动用 JDK 21，设置 `ANDROID_JAR` 与 `ANDROID_JSON_JAR` 后运行 `b
 
 - 网页查询可能晚于首条事件，需合并 `rawOutput.action.queries`。引擎有时在 `completedAtMs` 已出现时仍报告 `in_progress`。回答链接与工具来源分开标注。终端摘要可省略 PATH 前缀，复制命令要保留缩进。
 - 若出现 `codex-code-mode-host` 找不到，先核对 `tools/codex-host.json` 与运行时版本，再检查宿主补齐流程。凭据、签名库、真实日志和私有截图不入库。
-- 本轮仅更新交接文档。后续打包前查 `version.json`，若基线未变，下一包建议 0.10.11（133）。更新 CHANGELOG、README、HANDOFF，随改动推到 `main`。正式发布时使用原正式证书和正式包名，按项目要求直接发正式版。预览包仅供本地试用。
+- 每次迭代打包前查 `version.json`，当前为 0.10.12（134），下一包建议 0.10.13（135）。更新 CHANGELOG、README、HANDOFF，随改动推到 `main`。正式发布时使用原正式证书和正式包名，按项目要求直接发正式版。预览包仅供本地试用。
 - 为避免重复劳动，按模块分工。反重力负责集成和验收，DSH 可独立负责复现与测试夹具。涉及同一文件时先明确归属。用户说停即暂停开发和设备操作。
 
 ---
@@ -93,13 +95,30 @@ Java 改动用 JDK 21，设置 `ANDROID_JAR` 与 `ANDROID_JSON_JAR` 后运行 `b
 
 ## 当前开发包
 
-### 0.10.11（vc133）产物与校验
+### 0.10.12（vc134）产物与校验
 
-预览版沿用与 0.10.7–0.10.10 相同的预览证书（`CN=Android Debug`，证书 SHA-256 `093d89aed8462dde33048214110ca37f02a1c121bbf7c0ee104015eb5dbc4c5b`），包名 `com.codexmobile.terminalapp.preview`，首次安装用完整包，已有 0.10.10 可直接用完整包或 Lite 包同签名覆盖升级并保留原数据：
+预览版沿用与 0.10.7–0.10.11 相同的预览证书（`CN=Android Debug`，证书 SHA-256 `093d89aed8462dde33048214110ca37f02a1c121bbf7c0ee104015eb5dbc4c5b`），包名 `com.codexmobile.terminalapp.preview`，首次安装用完整包，已有 0.10.10 / 0.10.11 可直接用完整包或 Lite 包同签名覆盖升级并保留原数据：
 
-- 完整包 `MossTerm-0.10.11-preview.apk`（294,650,929 字节）：SHA-256 `7f46fa5a437181db644ee52c2cd9f7917b52aab77437073f65de51b8f5569469`
-- 轻量包 `MossTerm-0.10.11-preview-lite.apk`（56,234,977 字节）：SHA-256 `d7a413f78304415b84c0bfb4ec6d6fd134ff94e150573d1b8cf3e15828241533`
-- 离线演示 `MossTerm-0.10.11-demo.html`（882,302 字节）：SHA-256 `96b9e34f8dec85de63b26933931cf6e25f6b94a604f8b96455a5174e18f9a8a5`
+- 完整包 `MossTerm-0.10.12-preview.apk`（294,650,929 字节）：SHA-256 `c6fdc6736e935efd8501af9cbb599cb77087b52ee2e6b9eab6a2a5f9fd483e7c`
+- 轻量包 `MossTerm-0.10.12-preview-lite.apk`（56,234,977 字节）：SHA-256 `999f361e586b360583bd024c941abdfeb948ada519f0ba845ddbae5b11622329`
+- 离线演示 `MossTerm-0.10.12-demo.html`（880,292 字节）：SHA-256 `5a295ad18252c5ab20bddff7be1096c26ccba59bd55dcebf35c0128d1d5c9d50`
+
+## 0.10.11 开发记录
+
+### 当前总目标与验收标准
+
+0.10.11（vc133，代码 `ad38196`）统一 Codex 与 Antigravity 的松绿流光思考强度浮层及官方模式中文化，完成 120Hz 纯 GPU 动效重构，并加固生成中返回二次确认、蜂巢超时断连清理及虚拟屏黑边滑动与 Shizuku 断线状态机。
+
+### 已完成改动清单
+
+- `src/www/picker.js`、`picker.css`、`index.html`、`plugins.js`、`plugins.css`：反重力接入同款紧凑松绿流光思考滑条，补全全引擎官方模式标题与说明中文化。
+- `src/www/app.css`、`motion.css`、`workbench.css`、`hive.css`、`vscreen.css`、`app.js`：移除 `clip-path` 与 `#app` 整屏缩放，`#jump` 移至右下角并去除 `backdrop-filter`，生成中或蜂巢任务运行中首次按系统返回弹出 2.5s 二次确认。
+- `src/www/hive.js`、`vscreen.js`、`src/MossVirtualScreenCore.java`、`VirtualScreenController.java`、`shizuku/DisplayService.java`：蜂巢超时清理残留连接，虚拟屏支持画内滑出黑边吸附边缘、Shizuku 掉权转 `ERROR` 并停轮询、按活跃时间续期看门狗。
+
+### 已运行验证与真实结果
+
+- 15 组前端测试 1,113 项全通，原生 JVM 测试 506 项全通（合计 1,619 项零失败），375×833 浅/深色截图逐屏核对通过。
+- 同签名预览包完整包 SHA-256 为 `7f46fa5a437181db644ee52c2cd9f7917b52aab77437073f65de51b8f5569469`，Lite 为 `d7a413f78304415b84c0bfb4ec6d6fd134ff94e150573d1b8cf3e15828241533`，离线演示为 `96b9e34f8dec85de63b26933931cf6e25f6b94a604f8b96455a5174e18f9a8a5`。
 
 ## 0.10.10 开发记录
 

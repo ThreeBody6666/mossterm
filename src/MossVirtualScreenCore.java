@@ -252,6 +252,7 @@ public final class MossVirtualScreenCore {
                 if (path.equals("/status") && "GET".equals(method)) return statusJson();
                 if (path.startsWith("/frame") && "GET".equals(method)) return frame(path);
                 if (path.equals("/create") && "POST".equals(method)) return create(body);
+                if (path.equals("/resize") && "POST".equals(method)) return resize(body);
                 if (path.equals("/input") && "POST".equals(method)) return input(body);
                 if (path.equals("/launch") && "POST".equals(method)) return launch(body);
                 if (path.equals("/close") && "POST".equals(method)) { closeAfter = true; active = false; return "{\"ok\":true}"; }
@@ -293,6 +294,29 @@ public final class MossVirtualScreenCore {
             return statusJson();
         }
 
+        private String resize(String body) throws Exception {
+            JSONObject req = new JSONObject(body);
+            int w = req.optInt("width", 0), h = req.optInt("height", 0), d = req.optInt("dpi", dpi > 0 ? dpi : 320);
+            if (!active || displayId <= 0) throw new IllegalStateException("虚拟屏未运行");
+            if (w <= 0 || h <= 0 || w > 4096 || h > 4096 || d < 72 || d > 640) throw new IllegalArgumentException("bad size");
+            orientation = req.optString("orientation", w > h ? "landscape" : "portrait");
+            if (fake) {
+                width = w; height = h; dpi = d; frameSeq = 0;
+                return statusJson();
+            }
+            if (virtualDisplay == null) throw new IllegalStateException("no display");
+            ImageReader nextReader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3);
+            ImageReader oldReader = imageReader;
+            virtualDisplay.resize(w, h, d);
+            virtualDisplay.setSurface(nextReader.getSurface());
+            imageReader = nextReader;
+            width = w; height = h; dpi = d;
+            if (lastFrame != null) { lastFrame.recycle(); lastFrame = null; }
+            frameSeq = 0;
+            if (oldReader != null) try { oldReader.close(); } catch (Throwable ignored) {}
+            return statusJson();
+        }
+
         private static int flag(String name) {
             try { return Class.forName("android.hardware.display.DisplayManager").getField(name).getInt(null); }
             catch (Throwable ignored) { return 0; }
@@ -308,7 +332,8 @@ public final class MossVirtualScreenCore {
             Thread t = new Thread(() -> {
                 while (frameRunning && running) {
                     try {
-                        Image img = imageReader.acquireLatestImage();
+                        ImageReader reader = imageReader;
+                        Image img = reader == null ? null : reader.acquireLatestImage();
                         if (img != null) {
                             try {
                                 Image.Plane plane = img.getPlanes()[0];
@@ -316,7 +341,8 @@ public final class MossVirtualScreenCore {
                                 b.copyPixelsFromBuffer(VirtualScreenController.packedRgba(plane.getBuffer(),
                                         img.getWidth(), img.getHeight(), plane.getPixelStride(), plane.getRowStride()));
                                 synchronized (this) {
-                                    if (!frameRunning || !running || (lastFrame != null && lastFrame.sameAs(b))) b.recycle();
+                                    if (!frameRunning || !running || b.getWidth() != width || b.getHeight() != height ||
+                                            (lastFrame != null && lastFrame.sameAs(b))) b.recycle();
                                     else {
                                         if (lastFrame != null) lastFrame.recycle();
                                         lastFrame = b;

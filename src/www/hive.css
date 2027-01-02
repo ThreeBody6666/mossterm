@@ -105,7 +105,21 @@
 .hive-pk-card.picked .hive-pk-pick { background:var(--accent); color:var(--on-accent) }
 
 /* Composer */
-.hive-dock { flex:none; display:flex; flex-direction:column; gap:5px; padding-top:4px }
+.hive-dock { position:relative; flex:none; display:flex; flex-direction:column; gap:5px; padding-top:4px }
+.hive-jump {
+  position:absolute; right:4px; bottom:calc(100% + 8px); z-index:2;
+  display:flex; align-items:center; justify-content:center; width:36px; height:36px; min-width:36px;
+  border-radius:24px; background:var(--surface); border:1px solid var(--line); box-shadow:0 3px 12px var(--shadow);
+  opacity:0; pointer-events:none; transform:translate3d(0,8px,0) scale(.9); will-change:transform,opacity;
+  transition:opacity 160ms var(--ease-out), transform 190ms var(--ease-out), background-color 140ms ease-out;
+}
+.hive-jump.show { opacity:1; pointer-events:auto; transform:translate3d(0,0,0) scale(1) }
+.hive-jump.show:active:not(:disabled) { transform:translate3d(0,0,0) scale(.94) }
+.hive-jump svg { transform:rotate(180deg); width:17px; height:17px }
+.hive-jump span { display:none }
+.hive-jump.unread { width:auto; padding:0 12px; gap:5px; background:var(--accent); color:var(--on-accent); border-color:transparent }
+.hive-jump.unread span { display:inline; font-size:13px; font-weight:580; white-space:nowrap }
+.hive-jump.unread svg { width:15px; height:15px }
 .hive-mentions { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none }
 .hive-mentions button { flex:none; min-height:30px; padding:0 11px; border-radius:99px; font-size:12px; font-weight:580; background:var(--surface); border:1px solid var(--line); color:var(--green) }
 .hive-mentions button:active { background:var(--wash); border-color:transparent }

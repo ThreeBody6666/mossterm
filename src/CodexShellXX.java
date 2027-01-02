@@ -1913,6 +1913,11 @@ public class CodexShellXX extends Activity {
         }
 
         @JavascriptInterface
+        public String vscreenRotate(int w, int h) {
+            return getVscreen().rotate(w, h);
+        }
+
+        @JavascriptInterface
         public String vscreenStop() { return getVscreen().stop(); }
 
         @JavascriptInterface

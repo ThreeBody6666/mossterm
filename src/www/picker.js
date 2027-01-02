@@ -34,6 +34,22 @@ const Picker = (() => {
     const match=choices(key).find(o=>o.value===value);
     return !match || state.channel ? value : key==='reasoning_effort' ? reasonName(match) : modelName(match);
   }
+  function compactModelTitle() {
+    const spec = effortSpec();
+    if (spec && spec.key === 'model' && spec.modelName) return spec.modelName;
+    return title('model');
+  }
+  function effortTitle() {
+    const spec = effortSpec();
+    if (spec) {
+      const match = spec.options.find(o => o.value === spec.current);
+      if (match) {
+        const lv = spec.levelOf(match);
+        return Object.prototype.hasOwnProperty.call(reasonNames, lv) ? reasonNames[lv] : reasonName(match);
+      }
+    }
+    return title('reasoning_effort');
+  }
   function canSet() {
     return !state.channel && !state.readOnly && !state.busy && !state.resuming && !ACP.configPending &&
       ACP.phase==='ready' && ACP.mode==='native' && (has('acpConfigure') || has('acpSetConfig'));
@@ -470,7 +486,6 @@ const Picker = (() => {
     if (!q && selected>0) rows.unshift(rows.splice(selected,1)[0]);
     list.innerHTML=!models.length ? messageCard() : !count ? '<div class="pick-empty"><b>没有找到匹配的模型</b><button class="link" data-reset>清空搜索</button></div>' : rows.join('');
     list.scrollTop=prevY;
-    reason.classList.remove('prism-slider-host');
     const unifiedEffort = supportsEffort();
     $('#reasonBar').hidden = unifiedEffort ? (modelView === 'browse') : !reasons.length;
     reason.innerHTML = unifiedEffort ? '' : reasons.map(o=>'<button data-value="'+safe(o.value)+'" aria-pressed="'+(o.value===strength)+'" title="'+safe(o.description||o.name||o.value)+'"'+blocked+'>'+safe(reasonName(o))+'</button>').join('');
@@ -656,5 +671,5 @@ const Picker = (() => {
       if (ACP.phase==='auth')$('#btnRetry').textContent=progressLabel();
     } else if(ACP.phase==='auth' && anti())$('#btnRetry').textContent='去登录';
   }
-  return {bind,cancelDrag,models,engines,label,option,choices,title,anti,direct,hasDirect,refresh,complete,canSet,signIn,result,back,positionEffort};
+  return {bind,cancelDrag,models,engines,label,option,choices,title,compactModelTitle,effortTitle,supportsEffort,anti,direct,hasDirect,refresh,complete,canSet,signIn,result,back,positionEffort};
 })();

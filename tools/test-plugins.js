@@ -554,6 +554,23 @@ async function main() {
         document.querySelector('#effortLevel').textContent === '持续模式';
     });
     check(keptNode, 'Antigravity 统一浮层点击 ∞ 切换持续模式并就地更新 DOM');
+    check(await page.evaluate(() =>
+      document.querySelector('#modelLabel').textContent === 'Gemini Neon' &&
+      document.querySelector('#modelValue').textContent === 'Gemini Neon' &&
+      !document.querySelector('#reasonSelect').hidden &&
+      document.querySelector('#reasoningValue').textContent === '持续模式'
+    ), 'Antigravity 聚合变体时输入栏与设置页显示精简基础模型名并暴露思考强度行');
+    check(await page.evaluate(() => {
+      const mk = u => { const t = newTool(); mergeAcpTool(t, u); return [t.verb, t.summary, !!t.web]; };
+      const r1 = mk({ title: 'run_command', rawInput: { CommandLine: 'npm test' } });
+      const r2 = mk({ title: 'read_file', rawInput: { Path: '/root/src/index.ts' } });
+      const r3 = mk({ title: 'grep_search', rawInput: { Query: 'effortSpec', SearchPath: '/root/src' } });
+      const r4 = mk({ title: 'search_web', rawInput: { query: 'Android VirtualDisplay resize' } });
+      return r1[0] === '运行' && r1[1] === 'npm test' &&
+        r2[0] === '读取' && r2[1] === 'src/index.ts' &&
+        r3[0] === '搜索' && r3[1] === 'effortSpec · src' &&
+        r4[0] === '搜索网页' && r4[1] === 'Android VirtualDisplay resize' && r4[2] === true;
+    }), 'Antigravity 原生工具名称与参数自动归一为中文动词、精简路径与网页搜索卡');
 
     // Enter grouped model list from floating effort popover
     await tap('#effortModel');

@@ -733,7 +733,7 @@ function renderSettings() {
     (ACP.mode === 'http' ? '备用连接' : '原生连接') + ' · ' + $('#engineStatus').textContent;
   $('#btnLogin').hidden = !hasBridge;
   $('#btnLogin').textContent = ACP.auth === 'logged_in' ? '检查' : '登录';
-  const displayModel=Picker.title('model') || '模型';
+  const displayModel=Picker.compactModelTitle() || '模型';
   $('#modelLabel').textContent = displayModel;
   $('#modelLabel').title=modelValue('model');
   $('#btnModel').setAttribute('aria-label',(state.channel?'选择渠道模型，':'模型与思考强度，')+displayModel);
@@ -747,9 +747,9 @@ function renderSettings() {
     ? LocalEngine.permissionLabel() : (state.restricted?'只读分析':'工作区可写');
   $('#activeChannel').textContent=state.channel ? Workbench.profile()?.name || '已移除':'Codex 默认';
   $('#configOptions').hidden=!!state.channel && !Workbench.profile();
-  $('#modelValue').textContent=Picker.title('model')||'查看模型';
-  $('#reasoningValue').textContent=Picker.title('reasoning_effort')||'未设置';
-  $('#reasonSelect').hidden=!!state.channel || !Picker.choices('reasoning_effort').length;
+  $('#modelValue').textContent=Picker.compactModelTitle()||'查看模型';
+  $('#reasoningValue').textContent=Picker.effortTitle()||'未设置';
+  $('#reasonSelect').hidden=!!state.channel || (!Picker.supportsEffort() && !Picker.choices('reasoning_effort').length);
   if (!ACP.configPending) $('#configHint').textContent = state.busy ? '本轮结束后可调整配置' :
     !canSet || !ACP.options.length ? '模型设置需要原生引擎就绪' : '';
   $('#usageValue').hidden = !state.usage;
@@ -769,6 +769,12 @@ function renderSettings() {
   }
   renderQuota();
   Picker.refresh();
+  const inp = $('#inp');
+  if (inp && !state.busy) {
+    inp.placeholder = state.readOnly
+      ? (ACP.phase==='auth'?'登录后可以发送，草稿会保留':'连接后可发送，草稿会保留')
+      : attachmentPrompt(state) || (Picker.direct()?'输入消息，只发送文字…':'给 '+Picker.label()+' 发消息…');
+  }
 }
 function setConfig(id, value) {
   if (!Picker.canSet() || !value || value === modelValue(id)) return;
@@ -1728,11 +1734,37 @@ function newTool() {
   return {name:'工具',cmd:'',status:'run',output:'',open:false,verb:'工具',summary:'',kind:'',
     exitCode:null,diff:'',diffStats:null,startedAt:Date.now(),durationMs:null,isMcp:false};
 }
+function inferToolKind(name, explicitKind) {
+  const k = String(explicitKind || '').toLowerCase();
+  if (k && k !== 'other' && k !== 'tool') return k;
+  const n = String(name || '').trim().toLowerCase();
+  if (/^(?:run_command|execute_command|shell|bash|sh|terminal|exec|command_status)$/.test(n)) return 'execute';
+  if (/^(?:read_file|view_file|view_file_outline|view_code_item|list_dir|list_directory)$/.test(n)) return 'read';
+  if (/^(?:write_file|write_to_file|edit_file|replace_file_content|multi_replace_file_content|apply_patch|create_file)$/.test(n)) return 'edit';
+  if (/^(?:delete_file|remove_file)$/.test(n)) return 'delete';
+  if (/^(?:move_file|rename_file)$/.test(n)) return 'move';
+  if (/^(?:grep_search|find_by_name|codebase_search|file_search|ripgrep)$/.test(n)) return 'search';
+  if (/^(?:search_web|web_search|websearch|read_url_content|fetch_url|open_url)$/.test(n)) return 'fetch';
+  return k;
+}
+function rawToolPath(raw) {
+  if (!raw || typeof raw !== 'object') return '';
+  return raw.path || raw.file_path || raw.Path || raw.TargetFile || raw.AbsolutePath || raw.DirectoryPath || raw.SearchPath || '';
+}
+function rawToolQuery(raw) {
+  if (!raw || typeof raw !== 'object') return '';
+  return raw.query || raw.pattern || raw.Query || raw.Pattern || '';
+}
+function rawToolUrl(raw) {
+  if (!raw || typeof raw !== 'object') return '';
+  return raw.url || raw.Url || raw.URI || raw.uri || '';
+}
 function mergeAcpTool(t,u) {
   const prevStatus = t.status;
-  if (u.kind) t.kind = String(u.kind);
+  const inferred = inferToolKind(u.title || u.name || t.name, u.kind || t.kind);
+  if (inferred) t.kind = inferred;
   const raw = u.rawInput || u.rawOutput;
-  const cmd = raw?.command || raw?.cmd;
+  const cmd = raw?.command || raw?.cmd || raw?.CommandLine;
   if (cmd) {
     t.cmd = Array.isArray(cmd) ? cmd.join(' ') : String(cmd);
     // A single parsed command preserves the original newlines and embedded quotes.
@@ -1781,18 +1813,21 @@ function webLinks(entries) {
 }
 function mergeWebReceipt(t,u) {
   const raw = u.rawOutput || u.rawInput;
-  if (!(t.web || u.rawInput?.type === 'webSearch' || raw?.type === 'webSearch' ||
-      (t.kind === 'fetch' && /^web_?search$/i.test(t.name)))) return;
+  const toolName = String(u.title || u.name || t.name || '').trim();
+  const isUrlRead = /^(?:read_url_content|fetch_url|open_url)$/i.test(toolName);
+  if (!(t.web || u.rawInput?.type === 'webSearch' || raw?.type === 'webSearch' || isUrlRead ||
+      (t.kind === 'fetch' && /^(?:web_?search|search_web)$/i.test(toolName)))) return;
   const web = t.web ||= {queries:[],links:[]};
+  if (isUrlRead && !web.action) web.action = 'openPage';
   const action = raw?.action || u.rawInput?.action;
-  const terms = [u.rawInput?.query, raw?.query, action?.query, action?.pattern];
+  const terms = [rawToolQuery(u.rawInput), rawToolQuery(raw), action?.query, action?.pattern];
   if (Array.isArray(action?.queries)) terms.push(...action.queries.slice(0,8));
   for (const term of terms) {
     if (typeof term !== 'string' || !term.trim()) continue;
     const q = term.trim().slice(0,512);
     if (web.queries.length < 8 && !web.queries.includes(q)) web.queries.push(q);
   }
-  const target = webTarget(action?.url || raw?.url || u.rawInput?.url);
+  const target = webTarget(action?.url || rawToolUrl(raw) || rawToolUrl(u.rawInput));
   if (target) web.target = target.href;
   if (action?.type && action.type !== 'other') web.action = action.type;
   const sources = [raw?.results,raw?.sources,action?.sources].flatMap(a=>Array.isArray(a)?a.slice(0,20):[]);
@@ -1861,20 +1896,26 @@ function toolChangesText(u) {
 }
 function toolDisplay(u, t) {
   const title = String(u.title || u.name || t.name || '').trim();
-  const kind = String(u.kind || t.kind || '').toLowerCase();
+  const kind = inferToolKind(title, u.kind || t.kind);
   const raw = u.rawInput && typeof u.rawInput === 'object' ? u.rawInput : null;
-  const mcpMatch = title.match(/^mcp(?:__|[:/])([A-Za-z0-9._-]+)(?:__|[:/])(.+)$/i);
-  if (mcpMatch) {
+  const mcpMatch = title.match(/^mcp(?:__|[:/])([A-Za-z0-9._-]+)(?:__|[:/])(.+)$/i) ||
+    title.match(/^([A-Za-z0-9_-]+):([A-Za-z0-9_.-]+)$/);
+  if (mcpMatch && !/^(?:https?|file)$/i.test(mcpMatch[1])) {
     return { verb: 'MCP', summary: `${mcpMatch[1]} · ${mcpMatch[2]}`, isMcp: true };
   }
   const map = { execute:'运行', edit:'编辑', read:'读取', delete:'删除', move:'移动', search:'搜索', fetch:'网页', think:'思考', switch_mode:'模式' };
   let verb = map[kind] || '';
   let summary = '';
-  if (kind === 'execute') summary = commandSummary(t.cmd || title);
-  else if (kind === 'edit' || kind === 'delete' || kind === 'move') summary = toolChangePaths(u) || shortenToolPath(raw?.path || raw?.file_path || '') || (title === 'file change' ? '文件改动' : title);
-  else if (kind === 'read') summary = shortenToolPath(raw?.path || raw?.file_path || title.replace(/^(?:read|view|open)\s+/i, ''));
-  else if (kind === 'fetch') summary = raw?.url || raw?.query || title;
-  else if (kind === 'search') summary = raw?.pattern || raw?.query || title;
+  const pathArg = shortenToolPath(rawToolPath(raw));
+  const queryArg = rawToolQuery(raw);
+  const urlArg = rawToolUrl(raw);
+  const genericName = /^[a-z]+(?:_[a-z0-9]+)+$/i.test(title);
+  const cleanTitle = genericName ? '' : title;
+  if (kind === 'execute') summary = commandSummary(t.cmd || cleanTitle || '终端命令');
+  else if (kind === 'edit' || kind === 'delete' || kind === 'move') summary = toolChangePaths(u) || pathArg || (title === 'file change' || genericName ? '文件改动' : title);
+  else if (kind === 'read') summary = pathArg || shortenToolPath(cleanTitle.replace(/^(?:read|view|open)\s+/i, '')) || '文件';
+  else if (kind === 'fetch') summary = urlArg || queryArg || cleanTitle || '网页请求';
+  else if (kind === 'search') summary = (queryArg && pathArg ? `${queryArg} · ${pathArg}` : queryArg || pathArg) || cleanTitle || '项目内容';
   else if (title) summary = title;
   if (!verb) {
     const m = title.match(/^(读取|编辑|写入|运行|搜索|查找|查看|执行|修改|创建|删除|网页|思考)\s*(.*)$/);
@@ -1883,10 +1924,10 @@ function toolDisplay(u, t) {
   }
   // A status-only update may repeat the generic title but omit the original target.
   if (t.summary && title === t.name && !toolChangeList(u).length &&
-      !(raw?.path || raw?.file_path || raw?.url || raw?.pattern || raw?.query || raw?.cmd || raw?.command)) {
+      !(pathArg || urlArg || queryArg || raw?.cmd || raw?.command || raw?.CommandLine)) {
     summary = t.summary;
   }
-  if (!summary) summary = title || '工具调用';
+  if (!summary) summary = cleanTitle || '工具调用';
   return { verb, summary, isMcp: false };
 }
 function toolRawText(u) {

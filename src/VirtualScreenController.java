@@ -338,6 +338,45 @@ public class VirtualScreenController {
         virtualDisplay = null; imageReader = null; displayId = -1;
     }
 
+    /** Resize/rotate the live secondary display in place without restarting apps on it. */
+    public synchronized String rotate(int w, int h) {
+        String guard = guardRunning();
+        if (guard != null) return error(guard);
+        if (w <= 0 || h <= 0 || w > 4096 || h > 4096) return error("虚拟屏尺寸无效");
+        String nextOrient = w > h ? "landscape" : "portrait";
+        captureTicket = null;
+        frameSeq = 0;
+        if ("core".equals(coreMode)) {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("width", w).put("height", h).put("dpi", dpi > 0 ? dpi : 320).put("orientation", nextOrient);
+                JSONObject res = coreRequest("POST", "/resize", body.toString());
+                if (!optBool(res, "ok")) return error("切换横竖屏失败：" + res.optString("error", "core resize failed"));
+                width = w; height = h; orientation = nextOrient;
+            } catch (Throwable ex) {
+                return error("切换横竖屏失败：" + ex.getClass().getSimpleName());
+            }
+        } else {
+            try {
+                if (virtualDisplay != null) {
+                    ImageReader nextReader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2);
+                    ImageReader oldReader = imageReader;
+                    virtualDisplay.resize(w, h, dpi > 0 ? dpi : 320);
+                    virtualDisplay.setSurface(nextReader.getSurface());
+                    imageReader = nextReader;
+                    if (oldReader != null) try { oldReader.close(); } catch (Throwable ignored) {}
+                }
+                width = w; height = h; orientation = nextOrient;
+            } catch (Throwable ex) {
+                return error("切换横竖屏失败：" + ex.getClass().getSimpleName());
+            }
+        }
+        audit("rotate " + w + "x" + h);
+        String json = stateJson();
+        CodexShellXX.emit("vscreen", "state", json);
+        return json;
+    }
+
     /** User stop: clear state and release resources. */
     public synchronized String stop() {
         closeCore();

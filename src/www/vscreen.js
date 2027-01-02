@@ -105,9 +105,42 @@ const VScreen = (() => {
   }
 
   function toggleOrientation() {
-    if (st.state === 'RUNNING') return toast('请先停止当前虚拟屏再切换横竖屏');
-    desiredOrientation = desiredOrientation === 'portrait' ? 'landscape' : 'portrait';
+    if (starting) return;
+    const prev = desiredOrientation;
+    desiredOrientation = prev === 'portrait' ? 'landscape' : 'portrait';
+    if (st.state !== 'RUNNING') {
+      render();
+      return;
+    }
+    const land = desiredOrientation === 'landscape';
+    const w = land ? 1280 : 720, h = land ? 720 : 1280;
+    discardFrame('正在切换横竖屏…');
+    if (has('vscreenRotate')) {
+      try {
+        const r = json(Codex.vscreenRotate(w, h));
+        if (r?.ok === false) {
+          desiredOrientation = st.orientation || prev;
+          render();
+          return toast(r.error || '无法切换横竖屏');
+        }
+        applyState(r);
+      } catch (_) {
+        desiredOrientation = st.orientation || prev;
+        render();
+        return toast('切换横竖屏失败');
+      }
+    } else {
+      st.width = w;
+      st.height = h;
+      st.orientation = desiredOrientation;
+      st.auditLog.unshift('rotate ' + w + 'x' + h);
+      if (!has('vscreenCapture')) {
+        frameDataUrl = makeSimFrame('MossTerm 虚拟屏 #' + st.displayId, (land ? '横屏 ' : '竖屏 ') + w + '×' + h);
+      }
+    }
     render();
+    clearTimeout(captureDelay);
+    captureDelay = setTimeout(capture, 80);
   }
 
   function probe(quiet=false) {
@@ -506,7 +539,7 @@ const VScreen = (() => {
       const land = desiredOrientation === 'landscape';
       orientBtn.textContent = land ? '横屏' : '竖屏';
       orientBtn.setAttribute('aria-pressed', String(land));
-      orientBtn.disabled = running;
+      orientBtn.disabled = starting;
     }
     const device = $('#vsDevice');
     if (device) device.dataset.orient = desiredOrientation;

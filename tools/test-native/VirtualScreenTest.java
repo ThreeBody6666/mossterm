@@ -184,6 +184,18 @@ public final class VirtualScreenTest {
             JSONObject st = parse(ok[1]);
             check("200".equals(ok[0]) && st.optBoolean("ok") && st.optBoolean("active") &&
                     st.optInt("displayId") == 7 && st.has("frameSeq"), "Core /status 返回 active/displayId/frameSeq");
+            String[] resized = http(srv.port, "POST", "/resize", srv.token, "{\"width\":1280,\"height\":720,\"dpi\":320,\"orientation\":\"landscape\"}");
+            JSONObject rst = parse(resized[1]);
+            check("200".equals(resized[0]) && rst.optBoolean("ok") && rst.optInt("width") == 1280 &&
+                    rst.optInt("height") == 720 && "landscape".equals(rst.optString("orientation")),
+                    "Core /resize 支持运行中原地切换横竖屏尺寸");
+            VirtualScreenController rc = new VirtualScreenController(new PrivilegeBroker(new FakeRunner()));
+            fakeRunning(rc, 5);
+            JSONObject rot = parse(rc.rotate(1280, 720));
+            check(rot.optInt("width") == 1280 && rot.optInt("height") == 720 &&
+                    "landscape".equals(rot.optString("orientation")) &&
+                    rc.auditLog.get(rc.auditLog.size() - 1).contains("rotate 1280x720"),
+                    "VirtualScreenController.rotate 更新尺寸方向并记录审计日志");
             String[] close = http(srv.port, "POST", "/close", srv.token, "{}");
             check("200".equals(close[0]) && parse(close[1]).optBoolean("ok"), "Core /close 返回 ok");
             Thread.sleep(200);
