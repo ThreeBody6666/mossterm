@@ -75,4 +75,75 @@ module.exports = async function readingCases(page,check,capture) {
   await page.tap('#probeLocal');await page.tap('#workClose');
   check(await run(()=>killed.length===2 && lab.prompts.length===1 && !panel && !state.busy) &&
     await run(()=>lab.jobs.length)===before+3,'退出自检回收任务，不额外触发模型');
+  await page.setViewportSize({width:375,height:833});
+  await page.fill('#inp','验证连续工具回执');
+  await page.tap('#btnSend');
+  await run(()=>{
+    appendChunk('检查工具的执行情况。');
+    for (let i=0;i<6;i++) {
+      const cmd = i ? 'git diff --stat' : "python3 -c 'if True:\n    print(42)'";
+      upsertAcpTool({toolCallId:'cmd'+i,kind:'execute',status:'completed',
+        rawInput:{command:'/bin/bash -c "'+cmd+'"',commandActions:[{command:cmd}]},rawOutput:{stdout:'42\n',exitCode:0}});
+    }
+    upsertAcpTool({toolCallId:'web',kind:'fetch',title:'webSearch',status:'in_progress',rawInput:{type:'webSearch',query:''}});
+    upsertAcpTool({toolCallId:'web',status:'in_progress',rawOutput:{type:'webSearch',query:'Python tempfile',
+      action:{type:'search',queries:['Python tempfile','TemporaryDirectory']},startedAtMs:1000,completedAtMs:1700}});
+  });
+  await frame();
+  check(await run(()=>{
+    const rows=$$('#feed > .activity');
+    return rows.length===7 && rows.at(-1).getBoundingClientRect().bottom - rows[0].getBoundingClientRect().top<=230 &&
+      getComputedStyle($('.commentary')).fontSize==='14px' && $('#composer').offsetHeight<=86 &&
+      $('#modelLabel').scrollWidth <= $('#modelLabel').clientWidth+1;
+  }),'默认阅读比例下 7 项连续调用不超过 230px，输入栏完整显示模型名');
+  await run(()=>lab.done('详见 [Python 文档](https://docs.python.org/3/library/tempfile.html)。'));
+  await frame();
+  const group=page.locator('.step-group').last();
+  await group.locator('summary').tap();
+  await group.locator('.tool-h').last().tap();
+  await frame();
+  check(await run(()=>{
+    const row=$$('.activity').at(-1);
+    return $('.tool-sum',row).textContent==='Python tempfile' && $$('.tool-query',row).length===2 &&
+      $('.tool-source-label',row).textContent==='回答中的链接' && $('.tool-web a',row).host==='docs.python.org' &&
+      $('.tool-dur',row).textContent==='700ms' && $('.tool-out',row).hidden &&
+      row.getBoundingClientRect().bottom<=$('#feed').getBoundingClientRect().bottom;
+  }),'按原生搜索回执显示查询和耗时，区分回答中的链接，展开后详情完整可见');
+  check(await run(()=>{
+    const t=newTool();
+    mergeAcpTool(t,{kind:'fetch',status:'completed',rawInput:{type:'webSearch',query:'Example'},rawOutput:{results:[
+      {url:'javascript:alert(1)'},{url:'data:text/html,hello'},{url:'https://foo:bar@example.org/'},
+      {url:'https://example.org/',title:'<b>source</b>'},{url:'https://example.org/'}
+    ]}});
+    const box=document.createElement('div');
+    renderWebReceipt(box,t);
+    return $('.tool-query',box).textContent==='Example' && $$('a',box).length===1 && $('a',box).host==='example.org' && !$('small b',box) &&
+      $('small',box).textContent==='<b>source</b>' && $('.tool-source-label',box).textContent==='工具返回的来源';
+  }),'来源链接限定为无凭据的 HTTP(S)，标题仅作文本并去重');
+  await group.locator('.tool-h').first().tap();
+  check(await run(()=>{
+    const row=$('.activity',$$('.step-group').at(-1));
+    return $('.tool-command',row).textContent==="python3 -c 'if True:\n    print(42)'" &&
+      $('.tool-out',row).textContent==='42\n' && $$('.tool-copy',row).length===2;
+  }),'命令保留缩进与换行，命令和输出可分别复制');
+  check(await run(()=>{
+    const t=newTool();
+    const command='export PATH="/opt/local/bin:$PATH"\nnode tools/test-ui.js';
+    mergeAcpTool(t,{kind:'execute',rawInput:{command}});
+    return t.summary==='node tools/test-ui.js' && t.cmd===command &&
+      commandSummary('export PATH=/bin:$PATH && git status')==='git status' &&
+      commandSummary('export PATH=/usr/bin')==='export PATH=/usr/bin' &&
+      commandSummary('export PATH=$(pwd); run').startsWith('export');
+  }),'重复的 PATH 前缀只从单行摘要省略，保留独立命令和复杂脚本');
+  await run(()=>Workbench.go('appearance'));
+  for (const [size,px,height] of [['compact',13,32],['normal',16,36],['large',18,42],['xl',20,46],['small',14,32]]) {
+    await page.selectOption('#pref-size',size);
+    check(await page.evaluate(([px,height])=>{
+      const row=$$('.activity').at(-1);
+      return getComputedStyle($('.sample p')).fontSize===px+'px' && getComputedStyle($('.commentary')).fontSize===px+'px' &&
+        $('.tool-h',row).offsetHeight===height && $('.sample-tool').offsetHeight===height &&
+        $('#workBody').scrollWidth <= $('#workBody').clientWidth+1;
+    },[px,height]),px+'px 消息字号预览与会话、工具行同步');
+  }
+  await page.tap('#workClose');
 };

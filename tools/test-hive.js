@@ -131,6 +131,32 @@ async function main() {
     await tap('#hiveSend');
     await page.waitForFunction(() => hiveLab.prompts.length === 2);
     const [p1, p2] = await page.evaluate(() => hiveLab.prompts.slice(-2));
+    await page.evaluate(({p1,p2})=>{
+      for (const [p,cmd] of [[p1,'git status'],[p2,'git diff']]) {
+        const emit=(kind,data)=>onNative('acp',kind,JSON.stringify({mobileTurn:p.turnId,...data}),p.conn);
+        emit('acp_update',{update:{sessionUpdate:'tool_call',kind:'execute',toolCallId:'same-id',rawInput:{command:cmd},status:'in_progress'}});
+        emit('acp_update',{mobileTurn:'old-turn',update:{sessionUpdate:'tool_call_update',toolCallId:'same-id',rawOutput:{stdout:'STALE'}}});
+        emit('acp_permission',{requestId:'perm-'+p.turnId,title:'查看当前改动',command:cmd});
+      }
+    },{p1,p2});
+    check(await page.evaluate(()=>document.querySelectorAll('.hive-pk-card .hive-perm').length===2 &&
+      [...document.querySelectorAll('.hive-pk-card .tool-sum')].map(n=>n.textContent).join(',')==='git status,git diff' &&
+      !document.querySelector('#hiveFeed').textContent.includes('STALE') && !state.messages.length),
+      '双答按席位和轮次隔离同名调用，权限卡独立显示');
+    await tap('.hive-pk-card .hive-receipts summary');
+    await tap('.hive-pk-card .hive-perm [data-allow="0"]');
+    check(await page.evaluate(id=>hiveLab.perm.at(-1)?.requestId==='perm-'+id && !hiveLab.perm.at(-1)?.allow &&
+      document.querySelectorAll('.hive-pk-card .hive-perm').length===1,p1.turnId),'收起工具仍可独立拒绝该席位的权限');
+    await page.evaluate(({p1,p2})=>{
+      for (const p of [p1,p2]) {
+        onNative('acp','acp_update',JSON.stringify({mobileTurn:p.turnId,update:{sessionUpdate:'tool_call_update',
+          toolCallId:'same-id',status:'completed',rawOutput:{exitCode:p===p1 ? 2 : 0,stdout:'result'}}}),p.conn);
+      }
+    },{p1,p2});
+    check(await page.evaluate(()=>!document.querySelector('.hive-receipts').open &&
+      document.querySelector('.hive-receipts .step-bad').textContent==='1 项失败' &&
+      document.querySelectorAll('.hive-tool .tool-fix').length===0),'失败回执保留手动收起状态，不会向主对话填入草稿');
+
     await page.evaluate(({ p1, p2 }) => {
       onNative('acp', 'acp_update', JSON.stringify({ update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Codex 方案：SQLite WAL 增量落盘' } } }), p1.conn, p1.turnId);
       onNative('acp', 'acp_done', JSON.stringify({ stopReason: 'end_turn' }), p1.conn, p1.turnId);
@@ -138,6 +164,9 @@ async function main() {
       onNative('acp', 'acp_done', JSON.stringify({ stopReason: 'end_turn' }), p2.conn, p2.turnId);
     }, { p1, p2 });
     await page.waitForSelector('.hive-pk-card');
+    check(await page.evaluate(()=>document.querySelectorAll('.hive-receipts:not([open])').length===2 &&
+      !document.querySelector('.hive-perm') && document.querySelectorAll('.hive-receipts .tool-out').length===2),
+      '两席结束后各自折叠，回执保留且权限卡清空');
     await tap('.hive-pk-pick');
     check(await page.evaluate(() => document.querySelectorAll('.hive-pk-card').length === 2 &&
       document.querySelector('.hive-pk-card.picked') !== null && state.messages.length === 0),
@@ -299,11 +328,9 @@ async function main() {
     }), '新增权限请求不打断已有权限按钮的焦点与节点');
     await page.locator('.hive-perm [data-option="allow-1"]').tap();
     await page.waitForFunction(() => document.querySelectorAll('.hive-perm').length === 1);
-    check(await page.evaluate(() => ({
-      clicked: hiveLab.perm.some(x => x.requestId === 'perm-1' && x.optionId === 'allow-1'),
-      secondStable: window.__perf.block2.isConnected && document.querySelector('.hive-perm') === window.__perf.block2,
-      rootSame: document.querySelector('.hive-msg[data-msg="' + window.__perf.targetId + '"]') === window.__perf.target,
-    })), '回答单个权限请求只移除对应权限块，保留其余权限与消息根节点');
+    check(await page.evaluate(() => hiveLab.perm.some(x => x.requestId === 'perm-1' && x.optionId === 'allow-1') &&
+      window.__perf.block2.isConnected && document.querySelector('.hive-perm') === window.__perf.block2 &&
+      document.querySelector('.hive-msg[data-msg="' + window.__perf.targetId + '"]') === window.__perf.target), '回答单个权限请求只移除对应权限块，保留其余权限与消息根节点');
     await page.locator('.hive-perm [data-option="deny-2"]').tap();
     await page.waitForFunction(() => document.querySelectorAll('.hive-perm').length === 0);
     await page.evaluate(p => {

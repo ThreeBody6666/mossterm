@@ -100,7 +100,7 @@
 @media(min-width:640px) { .hive-pk { grid-template-columns:1fr 1fr } }
 .hive-pk-card { display:flex; flex-direction:column; gap:8px; padding:10px 12px; border-radius:13px; background:var(--surface); border:1.5px solid var(--line) }
 .hive-pk-card.picked { border-color:var(--green); background:var(--wash) }
-.hive-pk-card .hive-pk-body { font-size:14px; line-height:1.58; overflow-wrap:anywhere; flex:1 }
+.hive-pk-card .hive-pk-body { font-size:var(--chat-size); line-height:1.58; overflow-wrap:anywhere; flex:1 }
 .hive-pk-card .hive-pk-pick { align-self:flex-end; min-height:34px; padding:0 12px; border-radius:10px; font-size:12.5px; font-weight:600; background:var(--wash); color:var(--green) }
 .hive-pk-card.picked .hive-pk-pick { background:var(--accent); color:var(--on-accent) }
 
@@ -149,8 +149,21 @@
 .hive-preset svg:first-child { grid-row:1/3; width:38px; height:38px; padding:9px; border-radius:14px; background:var(--wash); color:var(--green) }
 .hive-preset svg:last-child { grid-area:1/3/3/4; width:16px; color:var(--faint) }
 .hive-preset small { grid-column:2; font-size:12px }
-.hive-bubble { border-radius:19px; padding:12px 14px; font-size:15px; line-height:1.68 }
+.hive-bubble { border-radius:16px; padding:9px 12px; font-size:var(--chat-size); line-height:1.62 }
 .hive-msg.user .hive-bubble { background:color-mix(in srgb,var(--wash) 68%,var(--muted)) }
+.hive-msg,.hive-pk-card,.hive-pk-body,.hive-receipts { min-width:0 }
+.hive-msg,.hive-pk { flex-shrink:0 }
+.hive-receipts { margin:0; width:100%; border:1px solid var(--line); border-radius:13px; background:var(--surface); overflow:hidden }
+.hive-receipts > summary { min-height:34px; padding:3px 9px; gap:7px }
+.hive-receipts > summary > svg:first-child { transform:none; color:var(--green); width:15px; height:15px }
+.hive-receipts .step-label { font-size:var(--tool-size); color:var(--body) }
+.hive-tool { --step-indent:38px; border-top:1px solid var(--line) }
+.hive-tool[data-live=true] { background:var(--wash) }
+.hive-tool .tool-b { overflow-wrap:anywhere }
+.hive-tool .tool-verb {font-size:var(--tool-size)}
+.hive-receipts + .hive-bubble:has(> .hive-body:only-child:empty) {display:none}
+.hive-pk-body:empty {display:none}
+.hive-perm-actions button { min-height:36px; max-width:100%; white-space:normal; overflow-wrap:anywhere }
 .hive-msg.assistant[data-status=running] .hive-bubble { border-color:color-mix(in srgb,var(--green) 30%,var(--line)) }
 .hive-msg-meta { padding:2px 4px; font-size:11.5px }
 .hive-act,.hive-pk-pick { min-height:38px }

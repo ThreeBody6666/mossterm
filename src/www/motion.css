@@ -123,8 +123,21 @@ body:not(.direct-chat) #hero { max-width:520px; display:flex; flex-direction:col
 #btnAdd { border:4px solid transparent; background:var(--wash); background-clip:padding-box }
 #btnAdd svg { width:20px; height:20px; stroke-width:2 }
 #btnAdd[data-press] { background-color:var(--accent); color:var(--on-accent) }
-#composer { border-radius:28px; padding-block:14px 7px; box-shadow:0 6px 24px var(--shadow),0 1px 4px #16352408 }
-#composer .controls { padding-top:6px }
+#composer { border-radius:23px; padding:9px 7px 4px; box-shadow:0 6px 24px var(--shadow),0 1px 4px #16352408 }
+#composer .controls { padding-top:1px }
+#composer .controls .icon { width:40px; height:40px }
+#composer .model { font-size:12.5px; padding-inline:3px; height:40px }
+#composer .mode-pill-btn { font-size:12px; padding-inline:4px; gap:3px; height:40px }
+#composer .mode-shield { width:16px; height:16px }
+@media(max-width:379px) {
+  #composer .model { font-size:12px; gap:2px }
+  #composer .mode-pill-btn { padding-inline:2px }
+}
+@media(max-width:351px) {
+  #composer .mode-pill-btn { font-size:11.5px }
+  #composer .model { font-size:11.5px; padding-inline:1px }
+  #composer .model svg {display:none}
+}
 @media(max-width:385px) {
   #homeTools #hostName {display:none}
   #homeTools #btnState {width:36px;justify-content:center}
@@ -155,11 +168,11 @@ body:not(.direct-chat) #hero { max-width:520px; display:flex; flex-direction:col
   #suggestList .sg>svg:last-child { display:none }
 }
 /* Quiet reading surfaces with a single entrance per new message. */
-#feed .msg.user .mbody { background:color-mix(in srgb,var(--wash) 68%,var(--muted)); border-radius:22px 22px 7px 22px; padding:11px 16px }
+#feed .msg.user .mbody { background:color-mix(in srgb,var(--wash) 68%,var(--muted)); border-radius:18px 18px 6px 18px; padding:8px 13px }
 #feed .macts { color:var(--faint); gap:1px }
 #feed .macts button[aria-pressed=true] { color:var(--green) }
-#feed .agent-turn-head .mark { width:25px;height:25px; border-radius:9px }
-#feed .step-group > summary { padding-inline:2px; min-height:46px }
+#feed .agent-turn-head .mark { width:21px;height:21px; border-radius:7px }
+#feed .step-group > summary { padding-inline:1px; min-height:38px }
 @media(prefers-reduced-motion:no-preference) {
   .moss-thought[data-live=true] .moss-thought-glyph svg { animation:thought-pulse 1.8s ease-in-out infinite }
   @keyframes thought-pulse { 50% { transform:rotate(18deg) scale(.81) } }

@@ -1324,7 +1324,7 @@ const Workbench = (() => {
     const html=document.documentElement;
     html.dataset.tone=['blue','violet','amber','prism'].includes(prefs.tone)?prefs.tone:'forest';
     html.dataset.haptics = prefs.haptics===false ? 'off' : 'system';
-    html.dataset.size=['small','large','xl'].includes(prefs.size)?prefs.size:'normal';
+    html.dataset.size=['compact','normal','large','xl'].includes(prefs.size)?prefs.size:'small';
     $('#inp').setAttribute('enterkeyhint',prefs.enter===false?'enter':'send');
     if (typeof Plugins !== 'undefined') Plugins.syncToneFromPrefs(html.dataset.tone);
     if (typeof scheduleChrome === 'function') scheduleChrome();
@@ -1354,9 +1354,9 @@ const Workbench = (() => {
     const select=(key,label,values)=>`<label class="row">${label}<select id="pref-${key}" aria-label="${label}">${Object.entries(values).map(([v,t])=>`<option value="${v}">${t}</option>`).join('')}</select></label>`;
     const colors=[['forest','松绿'],['blue','海蓝'],['violet','紫罗兰'],['amber','琥珀'],['prism','黑曜棱镜']];
     page('外观与输入',{
-      body:`<div class="sample"><div class="mhead"><span class="mark">${icon('run')}</span>Codex</div><p>这一行可以预览正文的字号和配色。</p><span>const ready = true</span></div>
+      body:`<div class="sample"><div class="mhead"><span class="mark">${icon('run')}</span>Codex</div><p>检查完项目后，我会把结果和改动一起发给你。</p><div class="sample-tool"><span class="tool-ic">${icon('term')}</span>运行<code>git diff --stat</code></div></div>
         <h3 class="section-title">强调色</h3><div class="tones">${colors.map(([value,label])=>`<button data-tone="${value}" aria-label="${label}"><i>${icon('check')}</i>${label}</button>`).join('')}</div>`+
-        select('size','消息字号',{small:'小 · 14',normal:'标准 · 16',large:'大 · 18',xl:'特大 · 20'})+
+        select('size','消息字号',{compact:'紧凑 · 13',small:'默认 · 14',normal:'舒展 · 16',large:'大 · 18',xl:'特大 · 20'})+
         select('theme','界面明暗',{auto:'跟随系统',light:'浅色',dark:'深色'})+
         (supports('touchFeedback') ? select('haptics','触感反馈',{yes:'跟随系统',no:'关闭'}) : '')+
         select('fold','思考与工具过程',{yes:'回复结束后折叠',no:'始终展开'})+
@@ -1685,7 +1685,7 @@ const Workbench = (() => {
     });
     document.addEventListener('visibilitychange',()=>{ if (document.hidden && state.queue.length) pauseQueue(); });
   }
-  return {bind,reset,refresh,renderThread,back,canLeave,hidden,submit,afterTurn,pauseQueue,enterSends:()=>prefs.enter!==false,
+  return {bind,reset,refresh,renderThread,back,canLeave,hidden,submit,afterTurn,pauseQueue,enterSends:()=>prefs.enter!==false,foldEnabled:()=>prefs.fold!==false,
     attach,renderRefs,native,share,messageAction,messageExtras,messageActions,foldSteps,locate,suggest,dismissCommands,commandKey,previewImage,
     page,actions,go,features,inputText,exportFile,search,note,empty,row,profile,channelDetail,channelModels,pinModel,alertSummary,setTone,openPlugins};
 })();

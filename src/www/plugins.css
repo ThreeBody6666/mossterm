@@ -239,7 +239,7 @@
 .prism-locked b { color:var(--green); font-weight:640 }
 
 /* ===== 4. Live Streaming Thought Card & Tool Output Enhancements ===== */
-.moss-thought-preview { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12.5px; color:var(--hint) }
+.moss-thought-preview { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--tool-size); color:var(--hint) }
 .moss-thought-chev { display:grid; place-items:center; width:15px; height:15px; color:var(--faint); flex:none; transform:rotate(-90deg); transition:transform 180ms var(--ease-out) }
 .moss-thought-chev svg { width:14px; height:14px; stroke-width:1.9 }
 .moss-thought[data-open=true] .moss-thought-chev { transform:none }

@@ -13,6 +13,33 @@
 
 ### 当前总目标与验收标准
 
+0.10.9（vc131）让 375 px 宽的会话一屏容纳更多正文。7 条工具记录占用不超过 230 px，单条能展开，回复完成后整组收成一行。真机需能核对终端输出和网页来源。
+
+### 已完成改动清单
+
+- src/www/app.css、motion.css、workbench.css 和 plugins.css 调整会话、输入栏、星芒和工具行比例。src/www/workbench.js 的 applyPrefs、appearance 提供 13 至 20 px 五档预览，默认 14 px。
+- src/www/app.js 的 mergeAcpTool、mergeWebReceipt、toggleTool 合并分批回执，区分搜索来源和回答链接。commandSummary 省略常见 PATH 前缀，展开保留原始缩进。src/www/plugins.js 按回执显示概览状态。
+- src/www/hive.js 的 renderReceipts 和 updatePerms 配合 hive.css，在单席位、双答里独立更新回执与权限。tools/reading-cases.js、test-hive.js、test-ui.js 增加回归检查。版本和示例见 version.json、CHANGELOG.md、README.md、docs/assets/density-109.png。
+
+### 已运行验证与真实结果
+
+- 更新离线演示的展开选择器后，15 组 Node 和浏览器检查 1,104 项全部通过。bash tools/test-native.sh 通过 502 项。375 × 833 模拟视口下，7 条工具调用从 366 px 降至 226 px，输入框由 100 px 降至 82 px。
+- tools/build-release.js --preview 生成完整包、Lite 和演示，V2/V3 签名、对齐和包内容检查通过。对解包资源运行 test-motion.js、test-hive.js、test-offline.py --browser 分别通过 86、34、135 项，最后一组使用本地模拟服务和真实 ARM64 运行时。
+- 真机由 0.10.8 覆盖安装到 0.10.9。已登录的 Codex 在 14 秒内完成两次工具调用。Python 输出 MOSS_109 和 removed True，退出码 0，235 ms。搜索卡显示查询词、2.7 秒耗时与 6 条 docs.python.org 来源。核对了自动折叠、手动展开、分开复制的入口和再次收起。
+
+### 未完成事项与下一步第一条指令
+
+1. 在 320 和 375 px 宽度复现真实搜索返回六条长文档标题时的横向溢出。收紧来源列表，按需展开。
+2. 副屏旋转、急停与重开仍需独立实测。
+
+### 关键约束与已排雷结论
+
+预览版包名 com.codexmobile.terminalapp.preview。完整包 SHA-256 为 97527e1e66a98584517f3df220ae6a5741743a65325630a1a356d03e159ea266，Lite 为 119c4ed6a4c4a9c519ae75d0b8a7ab33ee6130f05cbe60bee83af2aa94d33f64。首次安装使用完整包。历史消息仅保存工具状态，验收查询词和详细输出须使用新回合。
+
+## 0.10.8 开发记录
+
+### 当前总目标与验收标准
+
 0.10.8（vc130，代码 [f593d59](https://github.com/ThreeBody6666/mossterm/commit/f593d59)）要让手机端工具执行有可核对的结果，阅读长输出时焦点和选区稳定，副屏不接受过期画面。验收包含两种 APK、离线浏览器、真实 ARM64 运行时的本地回环、安装后的手机操作。
 
 ### 已完成改动清单
@@ -31,13 +58,13 @@
 
 ### 未完成事项与下一步第一条指令
 
-1. 用同签名 0.10.8 预览包在手机覆盖安装，打开「全部功能 → 本机工具自检」，检查本机和联网两组结果。
-2. 已登录 Codex 的新会话执行临时文件读写与公开网页搜索，查看命令输出、搜索来源和过程收起。再验证 Shizuku 副屏旋转、黑边、急停与重开。
+1. 后续已覆盖安装 0.10.8，真机本机检查 5/5、HTTPS 检查通过。
+2. 后续已在真机新会话完成 Python 临时文件读写与网页搜索。旧卡片只有 webSearch 标题，后续由 0.10.9 处理。Shizuku 副屏旋转、黑边、急停与重开待验。
 3. 核对手机上加号拖拽、系统触感和高刷新率下阅读手感，记录仍可复现的问题。
 
 ### 关键约束与已排雷结论
 
-包名 com.codexmobile.terminalapp.preview，沿用 0.10.7 预览证书。完整包 SHA-256 为 9b5b5ad55ce4c513a5665dd15c4f2c7679e736e8c49a92145237c073b60415aa，Lite 为 6a117c74c55ef748ee004929e3b88be57c1a4288fe714f8ad94700eddb566275。首次安装用完整包。未替用户安装、未发布 GitHub Release。不要在历史产物路径上改写已有 APK。正式签名只按私有备份流程恢复。
+包名 com.codexmobile.terminalapp.preview，沿用 0.10.7 预览证书。完整包 SHA-256 为 9b5b5ad55ce4c513a5665dd15c4f2c7679e736e8c49a92145237c073b60415aa，Lite 为 6a117c74c55ef748ee004929e3b88be57c1a4288fe714f8ad94700eddb566275。首次安装用完整包。该版本未发布 GitHub Release。不要在历史产物路径上改写已有 APK。正式签名只按私有备份流程恢复。
 
 ## 0.10.7 开发记录
 
@@ -94,7 +121,7 @@
 
 - **已验证**。缺宿主时能在 Codex CLI 中复现 Code Mode 启动错误。补齐后，在隔离环境里用相同的 GPT-6-Luna 工具路径执行了终端命令、读取文件、写入临时文件以及本地 MCP 调用，均收到真实工具回执。
 - **已验证**。正式 APK 通过内容、对齐和 V2/V3 签名校验，发布附件的 SHA-256 与本地一致。[正式版源码 CI](https://github.com/ThreeBody6666/mossterm/actions/runs/53076537451)已通过。
-- **优先实测**。在 ARM64 手机上全新安装正式包并登录 Codex，验证新旧运行时的宿主补齐路径、可见的命令和文件回执，以及网页搜索返回真实链接。手机端的联网网页搜索尚未通过实测。
+- **优先实测**。在 ARM64 手机上全新安装正式包并登录 Codex，验证新旧运行时的宿主补齐路径、可见的命令和文件回执，以及网页搜索返回真实链接。0.10.9 预览版的真机联网搜索已验证。
 - **待实测**。Antigravity 已验证未登录时返回独立登录提示，登录后的实际工具调用还未验证。Ultra、∞ 和运行模式需要用正式包在窄屏、横屏及开启「减少动态效果」的设备上检查。
 
 ## 后续更新

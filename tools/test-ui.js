@@ -447,7 +447,7 @@ async function main() {
       check((await demo.locator('pre code').first().textContent()).includes('reduce'),'离线演示从快捷操作到授权、流式完成');
       await demo.tap('.step-group summary');
       await demo.tap('.activity [data-action=tool]');
-      await demo.waitForSelector('.activity [aria-expanded=true] + .tool-b');
+      await demo.waitForSelector('.activity .tool:has(.tool-h[aria-expanded=true]) .tool-b:not([hidden])');
       check((await demo.textContent('.activity')).includes('预期 0') && (await demo.textContent('.activity')).includes('未执行命令'),'示例授权后可展开结果，明确没有运行命令');
       await demo.tap('.assistant [data-action=share]');await demo.tap('#pickAll');await demo.tap('#shareNext');
       async function download(selector){

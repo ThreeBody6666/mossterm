@@ -2,7 +2,7 @@
 
 MossTerm（原 Codex Mobile）是一个独立的 Android 开源移动研发工作台，基于 WebView、Ubuntu / PRoot 和 ACP 桥，支持浏览编辑项目、与 Codex / 反重力 / 自定义模型商对话、查询官方订阅额度与运行本机终端命令。项目与 OpenAI、DeepSeek 和 Antigravity 均无隶属关系。
 
-**当前开发版本为 MossTerm 0.10.8（vc130）**。版本号由 [version.json](version.json) 管理。详见[更新记录](CHANGELOG.md)和[预览包升级说明](HANDOFF.md#当前开发包)。
+**当前开发版本为 MossTerm 0.10.9（vc131）**。版本号由 [version.json](version.json) 管理。详见[更新记录](CHANGELOG.md)和[预览包升级说明](HANDOFF.md#当前开发包)。
 
 从 [GitHub Releases](https://github.com/ThreeBody6666/mossterm/releases/latest) 下载带 ARM64 Ubuntu 运行时的完整 APK。
 
@@ -14,7 +14,17 @@ MossTerm（原 Codex Mobile）是一个独立的 Android 开源移动研发工�
 
 从左到右依次为旧版首页、0.10.7 首页和「＋」工具面板。另见[会话记录的浅色和深色对比](docs/assets/history-v94.webp)。
 
-### 0.10.8 会话与工具
+### 0.10.9 阅读与工具记录
+
+默认正文为 14 px，每条工具记录高 32 px。到「外观与输入 → 消息字号」可选 13、14、16、18 或 20 px，预览会跟着变。升级时保留手动设置的字号。
+
+![同一段模拟会话在 0.10.8 和 0.10.9 的布局对比](docs/assets/density-109.png)
+
+上图使用 375 × 833 CSS 像素的浏览器视口和相同的模拟回执。7 条工具记录共占 226 px，比上一版节省 140 px。
+
+点工具行可查看完整命令、输出、搜索词或来源。命令和输出可以分开复制。蜂巢里的工具和授权跟随各自的席位，收起工具过程后也能处理待确认的请求。
+
+### 会话与本机自检
 
 回复完成后，标题旁显示工具次数或失败数，点标题展开过程。点代码栏的换行图标可在当前代码块切换自动换行。阅读上文时收到新回复，点「新内容」回到底部。
 

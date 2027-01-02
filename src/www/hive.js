@@ -591,6 +591,9 @@ const Hive = (() => {
       }
     } else {
       msg.text = '';
+      delete msg.tools;
+      delete msg.lastSequence;
+      delete msg.boundary;
       msg.streaming = true;
       msg.status = 'queued';
       msg.error = '';
@@ -1007,21 +1010,37 @@ const Hive = (() => {
       stopWatchIfIdle();
       return true;
     }
+    if ((turnId && turnId !== seat.turnId) || (ev.mobileTurn && ev.mobileTurn !== seat.turnId)) return true;
     if (kind === 'acp_update') {
-      const tid = turnId || ev.mobileTurn || '';
-      if (tid && seat.turnId && tid !== seat.turnId) return true;
-      if (!seat.activeMsg) return true;
-      const u = ev?.update || ev;
-      if (u?.sessionUpdate === 'agent_message_chunk' && u?.content?.text) {
-        seat.activeMsg.text += u.content.text;
-        if (seat.activeMsg.status === 'queued') seat.activeMsg.status = 'running';
+      const msg = seat.activeMsg;
+      if (!msg) return true;
+      const u = ev.update || ev;
+      if (Number.isInteger(ev.mobileSequence)) {
+        if (ev.mobileSequence <= (msg.lastSequence || 0)) return true;
+        msg.lastSequence = ev.mobileSequence;
+      }
+      if (u.sessionUpdate === 'agent_message_chunk') {
+        if (typeof u.content?.text === 'string' && u.content.text) {
+          if (msg.boundary && msg.text) msg.text += '\n\n';
+          msg.boundary = false;
+          msg.text += u.content.text;
+          if (msg.status === 'queued') msg.status = 'running';
+          renderFeed();
+        }
+        if (u._meta?.['codex-acp-bridge/completed']) msg.boundary = true;
+      } else if ((u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update') && !isHookNoise(u)) {
+        const key = u.toolCallId || u.id;
+        if (!key) return true;
+        const tools = msg.tools ||= new Map();
+        const t = tools.get(key) || newTool();
+        mergeAcpTool(t,u);
+        t.dirty = true;
+        tools.set(key,t);
         renderFeed();
       }
       return true;
     }
     if (kind === 'acp_done') {
-      const tid = turnId || ev.mobileTurn || '';
-      if (tid && seat.turnId && tid !== seat.turnId) return true;
       const stopReason = ev.stopReason || '';
       if (stopReason === 'cancelled') {
         if (seat.activeMsg) finishSeatTurn(seat, { stopReason: 'cancelled' });
@@ -1059,7 +1078,7 @@ const Hive = (() => {
     if (kind === 'acp_permission') {
       // Hive seats never borrow the main chat's permission UI.
       const data = json(text);
-      if (data.requestId) {
+      if (data.requestId && seat.activeMsg && !seat.perms.some(p=>p.requestId === String(data.requestId))) {
         seat.perms.push({
           requestId: String(data.requestId),
           title: String(data.title || '工具调用请求权限'),
@@ -1278,7 +1297,7 @@ const Hive = (() => {
     if (m.status === 'queued') {
       return (seat && seat.state === 'starting') || m.waiting ? '等待连接就绪…' : '排队中…';
     }
-    if (m.status === 'running') return '正在处理…';
+    if (m.status === 'running') return seat?.perms.length ? '等待你确认权限' : m.tools?.size ? '' : '正在处理…';
     if (m.status === 'stopped') return '（已停止）';
     if (m.status === 'failed') return '';
     return '正在处理…';
@@ -1378,6 +1397,58 @@ const Hive = (() => {
     }
   }
 
+  // A receipt belongs to its seat and turn. Permission controls stay outside the collapsible group.
+  function renderReceipts(holder,m) {
+    if (holder.tools !== m.tools) {
+      holder.receipts?.remove();
+      holder.tools = m.tools;
+      holder.receipts = null;
+      holder.rows = null;
+      holder.finished = false;
+      holder.folded = null;
+    }
+    if (!m.tools?.size) return;
+    const finished = !m.streaming;
+    if (!holder.receipts) {
+      holder.rows = new Map();
+      holder.receipts = htmlEl('<details class="step-group hive-receipts"><summary>'+
+        icon('term')+'<span class="step-label"></span><span class="step-bad"></span>'+icon('down')+'</summary></details>');
+      const target = m.pkGroup ? holder.bodyEl : holder.bubbleEl;
+      target.before(holder.receipts);
+    }
+    const group = holder.receipts;
+    const folded = finished && Workbench.foldEnabled();
+    if (finished && holder.finished && holder.folded === folded) return;
+    if (holder.folded !== folded) {
+      holder.folded = folded;
+      group.open = !folded;
+    }
+    if (finished && m.status === 'done' && !holder.finished) linkAnswerToSearch([...m.tools.values()],holder.bodyEl);
+    let running = 0, failed = 0;
+    for (const [id,t] of m.tools) {
+      if (finished && t.status === 'run') t.status = m.status === 'done' ? 'ended' : 'stopped';
+      if (t.status === 'run') running++;
+      if (t.status === 'bad') failed++;
+      let row = holder.rows.get(id);
+      if (!row) {
+        row = htmlEl('<div class="hive-tool">'+toolHTML(t)+'</div>');
+        row.onclick = e=>{
+          const action = e.target.closest('[data-action]')?.dataset.action;
+          if (action === 'tool') toggleTool(row,t,$('#hiveFeed'));
+          if (action === 'copyCommand') copyText(stripShellWrapper(t.cmd,false));
+          if (action === 'copyTool') copyText(t.output || t.diff || '');
+        };
+        holder.rows.set(id,row);
+        group.appendChild(row);
+      } else if (!t.dirty && finished === holder.finished) continue;
+      updateTool(row,t);
+      t.dirty = false;
+    }
+    holder.finished = finished;
+    setText(group.querySelector('.step-label'), running ? '正在执行 '+running+' 项' : m.tools.size+' 次工具调用');
+    setText(group.querySelector('.step-bad'), failed ? failed+' 项失败' : '');
+  }
+
   function createAssistantNode(m) {
     const node = htmlEl(`<div class="hive-msg assistant" data-engine="${esc(m.engine || 'codex')}" data-status="" data-msg="${esc(m.id)}">
       <div class="hive-speaker"></div>
@@ -1424,7 +1495,7 @@ const Hive = (() => {
       holder.bodyText = text;
       holder.bodyPlaceholder = placeholder;
       if (text) holder.bodyEl.innerHTML = md(text);
-      else holder.bodyEl.innerHTML = failed ? '' : `<div class="mstat">${esc(placeholder)}</div>`;
+      else holder.bodyEl.innerHTML = !placeholder ? '' : `<div class="mstat">${esc(placeholder)}</div>`;
     }
     const errText = failed && m.error ? m.error : '';
     if (holder.errText !== errText) {
@@ -1441,6 +1512,7 @@ const Hive = (() => {
         holder.errEl = null;
       }
     }
+    renderReceipts(holder,m);
     const perms = seat && seat.activeMsg === m ? seat.perms : null;
     updatePerms(holder, perms);
     const metaHtml = metaInner(m, status);
@@ -1494,6 +1566,7 @@ const Hive = (() => {
     node.__hive = {
       speakerEl: node.querySelector('.hive-speaker'),
       bodyEl: node.querySelector('.hive-pk-body'),
+      bubbleEl: node,
       metaEl: node.querySelector('.hive-msg-meta'),
       pickEl: node.querySelector('.hive-pk-pick'),
       speakerSig: '',
@@ -1530,9 +1603,11 @@ const Hive = (() => {
       holder.bodyText = text;
       holder.bodyPlaceholder = placeholder;
       holder.errText = errText;
-      holder.bodyEl.innerHTML = (text ? md(text) : (failed ? '' : `<div class="mstat">${esc(placeholder)}</div>`)) +
+      holder.bodyEl.innerHTML = (text ? md(text) : (!placeholder ? '' : `<div class="mstat">${esc(placeholder)}</div>`)) +
         (errText ? `<div class="hive-msg-error">${esc(errText)}</div>` : '');
     }
+    renderReceipts(holder,c);
+    updatePerms(holder,seat && seat.activeMsg === c ? seat.perms : null);
     const metaHtml = metaInner(c, status);
     if (holder.metaSig !== metaHtml) {
       holder.metaSig = metaHtml;

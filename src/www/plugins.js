@@ -1035,8 +1035,8 @@ const Plugins = (() => {
       const text = typeof m.text === 'string' ? m.text : '';
       chars += text.length;
       if (m.tool) {
-        const label = (m.title || m.name || text.split('\n')[0] || '工具调用').trim().slice(0, 64);
-        tools.push({ label, idx, status: m.pending ? '进行中' : '完成' });
+        const label = [m.tool.verb,m.tool.summary].filter(Boolean).join(' ').trim().slice(0,64);
+        tools.push({ label:label || '工具调用', idx, status:toolStatusLabel(m.tool.status) });
         return;
       }
       if (m.role === 'user') userCount++;
