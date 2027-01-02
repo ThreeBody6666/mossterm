@@ -388,15 +388,35 @@ public final class MossVirtualScreenCore {
             return runDisplayCommand(argv, "input_cmd");
         }
 
+        static boolean isCommandOutputFailure(String line) {
+            if (line == null || line.isEmpty()) return false;
+            if (line.contains("Warning: Activity not started") &&
+                    (line.contains("brought to the front") || line.contains("currently running top-most instance"))) {
+                return false;
+            }
+            return line.contains("Error") || line.contains("Exception") || line.contains("Warning: Activity not started");
+        }
+
         private String runDisplayCommand(String[] argv, String backend) throws Exception {
             Process process = new ProcessBuilder(argv).redirectErrorStream(true).start();
+            final StringBuilder out = new StringBuilder();
+            Thread drainer = new Thread(() -> {
+                try (BufferedReader stream = new BufferedReader(
+                        new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = stream.readLine()) != null) {
+                        if (out.length() < 4096) out.append(line).append('\n');
+                    }
+                } catch (Throwable ignored) {}
+            }, "vscreen-cmd-drain");
+            drainer.setDaemon(true);
+            drainer.start();
             try {
                 if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS))
                     throw new IllegalStateException("系统操作超时");
-                BufferedReader stream = new BufferedReader(new InputStreamReader(process.getInputStream(),StandardCharsets.UTF_8));
-                String line;
-                while ((line=stream.readLine())!=null) {
-                    if (line.contains("Error") || line.contains("Exception") || line.contains("Warning: Activity not started"))
+                drainer.join(500);
+                for (String line : out.toString().split("\n")) {
+                    if (isCommandOutputFailure(line))
                         throw new IllegalStateException("系统拒绝操作，应用可能不支持独立屏");
                 }
                 if (process.exitValue()!=0) throw new IllegalStateException("系统未完成操作");
@@ -409,7 +429,8 @@ public final class MossVirtualScreenCore {
             if (!active || displayId<=0 || !validPackage(pkg) || VirtualScreenController.isSensitivePackage(pkg))
                 throw new IllegalArgumentException("应用不可用");
             return runDisplayCommand(new String[]{"/system/bin/am","start","--display",String.valueOf(displayId),
-                    "--user","current","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-p",pkg}, inputBackend);
+                    "--user","current","-f","0x10000000","-a","android.intent.action.MAIN",
+                    "-c","android.intent.category.LAUNCHER","-p",pkg}, inputBackend);
         }
 
         private static String esc(String s) { return s == null ? "" : s.replace("\\", "\\\\").replace("\"", "\\\""); }

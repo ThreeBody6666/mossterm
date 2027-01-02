@@ -80,31 +80,41 @@ body:has(#modelPicker.quick-effort:not([hidden])) #scrim { background:transparen
 }
 .codex-effort .reason-heading { margin:0 4px 4px; font-weight:520 }
 #effortTrack {
-  --thumb:28px; --progress:0; --reserve:0px; --snap:.3s cubic-bezier(.23,1,.32,1);
+  --thumb:28px; --progress:0; --reserve:0px; --snap:.22s cubic-bezier(.22,1,.36,1);
   position:relative; min-width:0; height:48px; flex:1;
 }
 .has-infinity #effortTrack { --reserve:36px; touch-action:pan-y }
 #reasonBar:is([data-level=ultra],[data-level=persistent]) #effortLevel { color:var(--effort-active-label) }
 .effort-rail {
-  --end:calc(var(--thumb)/2 + (100% - var(--reserve) - var(--thumb)) * var(--progress) + var(--pull,0px));
+  container-type:inline-size;
+  --end:calc(var(--thumb)/2 + (100cqw - var(--reserve) - var(--thumb)) * var(--progress) + var(--pull,0px));
   position:absolute; inset:50% 0 auto; transform:translateY(-50%); height:24px;
   border-radius:99px; background:color-mix(in srgb,var(--ink) 10%,transparent);
   box-shadow:inset 0 0 0 .5px var(--line); pointer-events:none;
 }
-[data-level=persistent] .effort-rail { --end:calc(100% - var(--thumb)/2) }
+.effort-fill-mask {
+  position:absolute; inset:0; border-radius:inherit; overflow:hidden; pointer-events:none;
+}
+[data-level=persistent] .effort-rail { --end:calc(100cqw - var(--thumb)/2) }
 .effort-fill {
   position:absolute; inset:0; border-radius:inherit; overflow:hidden; background:var(--effort-base);
-  clip-path:inset(0 calc(100% - var(--end)) 0 0); transition:clip-path var(--snap);
+  transform:translate3d(calc(var(--end) - 100cqw),0,0); transition:transform var(--snap); will-change:transform;
 }
 .effort-knob,#effortInfinity::before {
   position:absolute; top:50%; width:var(--thumb); height:var(--thumb);
   border-radius:50%; box-sizing:border-box; background:white; border:.5px solid #0002;
-  box-shadow:0 0 2px #0000001a; transform:translate(-50%,-50%);
+  box-shadow:0 1px 4px #00000022;
 }
-.effort-knob { left:var(--end); transition:left var(--snap),scale .3s ease; transform-origin:0 0 }
+.effort-knob {
+  left:0; transform:translate3d(calc(var(--end) - var(--thumb)/2),-50%,0) scale(1);
+  transition:transform var(--snap); will-change:transform;
+}
+#effortInfinity::before { transform:translate(-50%,-50%) }
 #effortTrack[data-dragging] .effort-fill { transition:none }
-#effortTrack[data-dragging] .effort-knob { transition-property:scale }
-#effortTrack:is([data-dragging],:has(input:active:enabled)) .effort-knob { scale:1.143 }
+#effortTrack[data-dragging] .effort-knob { transition:none }
+#effortTrack:is([data-dragging],:has(input:active:enabled)) .effort-knob {
+  transform:translate3d(calc(var(--end) - var(--thumb)/2),-50%,0) scale(1.12);
+}
 .has-infinity #effortRange { pointer-events:none }
 #effortInfinity {
   position:absolute; right:-8px; top:50%; width:44px; height:44px;
@@ -153,23 +163,21 @@ body:has(#modelPicker.quick-effort:not([hidden])) #scrim { background:transparen
 @keyframes effort-stream { from { transform:translateX(-50%) } to { transform:translateX(0) } }
 [data-level=persistent] .effort-light::after { opacity:1 }
 #effortStars { right:var(--reserve) }
-#effortOrbit { right:var(--thumb); container-type:inline-size }
-[data-level=ultra] #effortStars,[data-level=persistent] #effortOrbit { opacity:1; transition:opacity .35s ease-in-out .15s }
+#effortOrbit { right:var(--thumb) }
+[data-level=ultra] #effortStars,[data-level=persistent] #effortOrbit { opacity:1; transition:opacity .28s ease-out .08s }
 #effortOrbit i,#effortStars i {
   position:absolute; width:6px; height:6px; margin:-3px;
   background:radial-gradient(circle,#effff2d9 var(--size),#baffd61f calc(var(--size) + .4px),transparent 3px);
 }
 [data-level=ultra] #effortStars i { animation:effort-float var(--period) ease-in-out var(--phase) infinite alternate }
-@keyframes effort-float { from { transform:translateY(-3px) } to { transform:translateY(3px) } }
-#effortOrbit i { top:50%; left:50% }
+@keyframes effort-float { from { transform:translate3d(0,-3px,0) } to { transform:translate3d(0,3px,0) } }
 [data-level=persistent] #effortOrbit i {
-  animation:effort-orbit var(--period) linear var(--phase) infinite reverse;
+  animation:effort-orbit var(--period) ease-in-out var(--phase) infinite alternate;
 }
 @keyframes effort-orbit {
-  0%,100% { opacity:1 }
-  50% { opacity:.45 }
-  from { transform:perspective(600px) rotateX(-4.5deg) rotateY(0turn) translateZ(var(--radius)) rotateY(0turn) rotateX(4.5deg) }
-  to { transform:perspective(600px) rotateX(-4.5deg) rotateY(1turn) translateZ(var(--radius)) rotateY(-1turn) rotateX(4.5deg) }
+  0% { opacity:.35; transform:translate3d(-5px,-2px,0) scale(.85) }
+  50% { opacity:1; transform:translate3d(0,2px,0) scale(1.1) }
+  100% { opacity:.4; transform:translate3d(5px,-2px,0) scale(.9) }
 }
 #effortBurst i {
   position:absolute; top:50%; left:50%; margin:-2.5px; width:5px; height:5px; border-radius:50%;

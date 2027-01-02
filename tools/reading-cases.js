@@ -40,8 +40,17 @@ module.exports = async function readingCases(page,check,capture) {
   await frame();
   await run(()=>appendChunk('\n\n又一段'));
   await frame();
-  check(await run(()=>$('#jump').classList.contains('unread') && $('#feed').scrollTop===90),
-    '上翻后出现新内容提示，不强制滚动');
+  check(await run(()=>{
+    const j=$('#jump').getBoundingClientRect(), f=$('#feed').getBoundingClientRect();
+    return $('#jump').classList.contains('unread') && $('#feed').scrollTop===90 &&
+      j.left >= f.left + f.width * 0.45 && j.right <= f.right;
+  }), '上翻后出现右侧新内容提示，不遮挡居中正文且不强制滚动');
+  check(await run(()=>{
+    const first = window.onSystemBack();
+    const toastShown = $('#toast').textContent.includes('再按一次');
+    const second = window.onSystemBack();
+    return first === true && toastShown && second === false;
+  }), '回复进行中首次系统返回弹出提示并保留任务，二次确认才退出');
   await capture('reading');
   await page.tap('#jump');await frame();
   check(await run(()=>stickBottom && !$('#jump').classList.contains('unread')),'回到底部后清除提示并恢复跟随');

@@ -219,30 +219,30 @@
 .vs-head h2 { font-size:19px }
 .vs-estop,.vs-orient { min-height:38px; border-radius:15px }
 .vs-telemetry { padding:0 5px 3px; background:none; border:0 }
-.vs-hero { background:var(--muted); border:none; padding:10px; border-radius:26px; overflow:hidden }
-.vs-glyph { position:relative; margin:0 auto 6px; width:56px; height:48px; color:#aef6d0 }
-.vs-glyph svg:first-child { width:38px; height:44px; stroke-width:1.45; transform:rotate(-10deg) }
-.vs-glyph svg+svg { position:absolute; width:21px; height:21px; top:1px; right:0; color:#ffcd71 }
+.vs-hero { background:var(--surface); border:1px solid var(--line); padding:10px; border-radius:22px; overflow:hidden }
+.vs-glyph { position:relative; margin:0 auto 6px; width:54px; height:46px; color:#aef6d0 }
+.vs-glyph svg:first-child { width:36px; height:42px; stroke-width:1.5 }
+.vs-glyph svg+svg { position:absolute; width:20px; height:20px; top:1px; right:0; color:#ffcd71 }
 .vs-stage-empty { padding:12px; font-size:13px; line-height:1.55; color:#add2c0; overflow-wrap:anywhere }
-.vs-stage-empty b { color:#f1fff7; font-size:17px; margin-bottom:3px }
-.vs-empty-cta { margin:14px auto 0; display:block; padding:0 22px; min-height:44px; color:#063e31; background:#b1f2d1; font-size:14px }
+.vs-stage-empty b { color:#f1fff7; font-size:16.5px; margin-bottom:4px }
+.vs-empty-cta { margin:14px auto 0; display:block; padding:0 22px; min-height:42px; color:#063e31; background:#b1f2d1; font-size:14px; font-weight:640 }
 #vscreenPanel:not([data-display=live]) .vs-device {
-  width:100%; max-height:none; aspect-ratio:auto; padding:0; border:none; border-radius:22px;
+  width:100%; max-height:none; aspect-ratio:auto; padding:0; border:none; border-radius:18px;
   box-shadow:none; background:none;
 }
 #vscreenPanel:not([data-display=live]) .vs-notch { display:none }
 #vscreenPanel:not([data-display=live]) .vs-stage {
-  min-height:166px; padding:8px; touch-action:pan-y pinch-zoom; cursor:auto; border-radius:22px;
-  background:radial-gradient(ellipse at 50% 0%,#17594580,transparent 78%),
-    radial-gradient(#a3ffd712 1px,transparent 1px) 50% 0/14px 14px,#0b2822;
+  min-height:160px; padding:10px; touch-action:pan-y pinch-zoom; cursor:auto; border-radius:18px;
+  background:radial-gradient(ellipse at 50% 0%,#15554175,transparent 76%),
+    radial-gradient(#a3ffd712 1px,transparent 1px) 50% 0/14px 14px,#0b241f;
 }
 #vscreenPanel[data-display=live] .vs-device { width:min(100%,26vh); max-height:46vh; transition:none }
 #vscreenPanel[data-display=live] .vs-device[data-orient=landscape] { width:min(100%,70vh); max-height:40vh }
 #vscreenPanel[data-display=live] .vs-stage img { position:absolute; inset:0; pointer-events:none }
 #vscreenPanel[data-display=live] .vs-stage-empty { max-height:100%; overflow:auto; font-size:12px }
 #vscreenPanel[data-display=live] .vs-stage-empty b { font-size:14px }
-.vs-controls { padding:0; gap:7px }
-.vs-controls button { display:flex; align-items:center; justify-content:center; min-height:44px; gap:5px; border-radius:15px; font-size:13px }
+.vs-controls { padding:6px; gap:6px; border-radius:16px; background:var(--muted) }
+.vs-controls button { display:flex; align-items:center; justify-content:center; min-height:42px; gap:5px; border-radius:12px; font-size:13px }
 .vs-controls svg { width:16px; height:16px }
 #vsBack svg { transform:rotate(180deg) }
 #vsToHive { color:var(--green);background:var(--wash) }
@@ -253,7 +253,7 @@
 #vscreenPanel[data-display=idle] .vs-controls { display:none }
 #vscreenPanel[data-display=live] #vsAutoRefresh { grid-column:span 2 }
 #vscreenPanel[data-display=live] #vsStop { color:var(--bad) }
-.vs-card { border-radius:22px; padding:14px; gap:12px }
+.vs-card { border-radius:18px; padding:14px; gap:12px }
 .vs-tiers button,.vs-toggle,.vs-inline button,.vs-adb-actions button,.vs-app-chip { min-height:40px; border-radius:13px }
 .vs-inline input,.vs-adb-box input { min-height:42px; font-size:14px }
 @media(prefers-reduced-motion:no-preference) {

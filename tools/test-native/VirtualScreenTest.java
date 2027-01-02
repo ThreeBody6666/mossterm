@@ -243,6 +243,18 @@ public final class VirtualScreenTest {
         JSONObject changed = parse(c.stateJson());
         check("core".equals(changed.optString("coreMode")) && "landscape".equals(changed.optString("orientation")) &&
                 changed.optLong("frameSeq") == 8, "stateJson 追加 coreMode/orientation/frameSeq");
+        check(!MossVirtualScreenCore.CoreServer.isCommandOutputFailure(
+                "Warning: Activity not started, its current task has been brought to the front"),
+                "副屏应用已在前台的 am Warning 不误判为启动失败");
+        check(!MossVirtualScreenCore.CoreServer.isCommandOutputFailure(
+                "Warning: Activity not started, intent has been delivered to currently running top-most instance."),
+                "副屏应用复用顶层实例的 am Warning 不误判为启动失败");
+        check(MossVirtualScreenCore.CoreServer.isCommandOutputFailure("Error: Activity class does not exist."),
+                "am Error 仍判定为启动失败");
+        check(VirtualScreenController.isFatalCaptureError("Shizuku 已断开") &&
+                VirtualScreenController.isFatalCaptureError("虚拟屏已结束") &&
+                !VirtualScreenController.isFatalCaptureError("no frame"),
+                "区分致命掉权断线与普通无帧状态");
     }
 
     static void strideTests() {

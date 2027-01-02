@@ -1594,8 +1594,9 @@ function handleAcpEvent(kind, text) {
     }
     if (m && kind === 'acp_start_error' && ACP.queuedPrompt && !state.sid && !state.stopping && !Picker.anti() && !state.channel && !state.restricted) return escalateToHttp(m);
     const diagnostic = info.connectionId === ACP.connectionId && info.startupDiagnostic;
-    engineStatus(auth ? 'auth' : 'error', diagnostic || (m && !auth ? '本轮未完成，请检查下方详情' : text));
-    if (m) finishWithError(text, auth);
+    const detail = text || '连接异常，请重新连接或重试';
+    engineStatus(auth ? 'auth' : 'error', diagnostic || (m && !auth ? '本轮未完成，请检查下方详情' : detail));
+    if (m) finishWithError(detail, auth);
   } else if (m && kind === 'acp_done') {
     const result = json(text);
     if (result.mobileTurn && result.mobileTurn !== m.turnId) return;
@@ -2322,11 +2323,7 @@ function resetSheetDrag() {
   if (!d?.tracking) return;
   const sheet=d.node, shade=$('#scrim');
   if (sheet.hasAttribute('data-add')) {
-    sheet.style.removeProperty('clip-path');
     sheet.style.removeProperty('opacity');
-    const app=$('#app');
-    delete app.dataset.held;
-    app.style.removeProperty('transform');
   }
   if (sheet.hasPointerCapture?.(d.id)) sheet.releasePointerCapture(d.id);
   delete sheet.dataset.dragging; delete shade.dataset.dragging;
@@ -2414,16 +2411,8 @@ function bindSheetDrag() {
       sheet.style.transform='translate3d(0,'+d.offset.toFixed(1)+'px,0)'+d.scale;
       const progress=Math.max(0,Math.min(1,ratio));
       shade.style.opacity=String(progress);
-      if (d.reveal) {
-        // Keep the current reveal mask and origin when a finger catches the
-        // plus animation. Release resumes from this exact painted surface.
-        if (d.clip) {
-          sheet.style.clipPath=d.clip;
-          sheet.style.opacity=d.alpha;
-        }
-        const app=$('#app');
-        app.dataset.held='';
-        app.style.transform='scale('+(1-.04*progress)+')';
+      if (d.reveal && d.alpha) {
+        sheet.style.opacity=d.alpha;
       }
     }
     sheet.addEventListener('pointerdown',e=>{
@@ -2440,9 +2429,9 @@ function bindSheetDrag() {
       const matrix=new DOMMatrixReadOnly(painted.transform==='none' ? undefined : painted.transform);
       const start=Math.max(0,matrix.m42);
       const reveal=sheet.hasAttribute('data-add') && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const catching=reveal && sheet.getAnimations?.().some(a=>a.transitionProperty==='clip-path');
+      const catching=reveal && sheet.getAnimations?.().some(a=>a.transitionProperty==='transform' || a.transitionProperty==='opacity');
       sheetDrag={node:sheet,id:e.pointerId,x:e.clientX,y:e.clientY,time:e.timeStamp,last:e.clientY,velocity:0,
-        reveal,clip:catching?painted.clipPath:'',alpha:painted.opacity,scale:catching?' scale('+matrix.a+')':'',
+        reveal,alpha:catching?painted.opacity:'',scale:catching && matrix.a<0.999?' scale('+matrix.a.toFixed(4)+')':'',
         start,offset:start,travel:rect.height+20,opacity:+getComputedStyle(shade).opacity};
       if (start>.5 || catching) track(sheetDrag,start);
     });
@@ -2581,12 +2570,24 @@ function backInPanel() {
 }
 // Only a settled home screen may delegate Back to Android. A second press
 // during the exit transition must not take the user out of the application.
+// While an active turn is running, require a second Back press within 2.5s so
+// accidental edge swipes or keyboard-dismiss taps do not kill the live turn.
+let backConfirmUntil = 0;
 window.onSystemBack = function () {
   if (pendingApproval) { answerApproval(false); return true; }
   if (!panel) {
     if (!$('#commandList').hidden) { Workbench.dismissCommands(); return true; }
-    return !!panelExit || panelBackPending;
+    if (panelExit || panelBackPending) return true;
+    const activeTurn = state.busy || (typeof Hive !== 'undefined' && Hive.hasBusy?.());
+    if (activeTurn && Date.now() > backConfirmUntil) {
+      backConfirmUntil = Date.now() + 2500;
+      toast('回复进行中，再按一次返回将退出并中断当前任务');
+      return true;
+    }
+    backConfirmUntil = 0;
+    return false;
   }
+  backConfirmUntil = 0;
   if (backInPanel()) return true;
   dismissPanel();
   return true;

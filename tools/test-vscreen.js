@@ -176,6 +176,16 @@ async function main() {
     await tap('#vsSuggested');
     check(await page.evaluate(() => vsLab.calls.some(c => c[0]==='action' && c[1]==='tap' &&
       c[2]===360 && c[3]===320) && vsLab.actionsUsed===3), '确认后换算副屏坐标并只执行一次');
+    check(await page.evaluate(()=>{
+      const stage=$('#vsStage'),r=stage.getBoundingClientRect();
+      const before = vsLab.actionsUsed;
+      stage.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,isPrimary:true,button:0,pointerId:19,
+        clientX:r.left+r.width/2,clientY:r.top+r.height/2}));
+      stage.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,isPrimary:true,button:0,pointerId:19,
+        clientX:r.right+24,clientY:r.top+r.height/2}));
+      const last = vsLab.calls.at(-1);
+      return vsLab.actionsUsed === before + 1 && Array.isArray(last) && last[0]==='action' && last[1]==='swipe';
+    }), '从画面内发起并滑出黑边时自动吸附边缘完成滑动');
 
     // 5. Blocked sensitive package rejected cleanly
     await page.fill('#vsPkgInp', 'com.android.settings');
@@ -188,10 +198,15 @@ async function main() {
     check(await page.evaluate(() => document.querySelector('#vsStage').textContent.includes('FLAG_SECURE')),
       '受 FLAG_SECURE 保护界面提示拒绝绕过');
 
-    // 7. One-tap Emergency Stop
+    // 7. One-tap Emergency Stop & fatal disconnect notice preservation
     await tap('#vsEstop');
-    check(await page.evaluate(() => vsLab.state === 'IDLE' && document.querySelector('#vsStatus').dataset.state === 'IDLE'),
-      '一键急停立即释放虚拟屏并回到 IDLE');
+    check(await page.evaluate(() => vsLab.state === 'IDLE' && document.querySelector('#vsStatus').dataset.state === 'IDLE' &&
+      document.querySelector('#vsStage').textContent.includes('一键急停')),
+      '一键急停立即释放虚拟屏、回到 IDLE 并保留急停说明');
+    await page.evaluate(() => onNative('vscreen', 'state', JSON.stringify({ state: 'ERROR', displayId: -1, modeNote: '虚拟屏连接已断开：Shizuku 已断开' })));
+    check(await page.evaluate(() => document.querySelector('#vsStatus').dataset.state === 'ERROR' &&
+      document.querySelector('#vsStage').textContent.includes('Shizuku 已断开')),
+      '副屏掉权断线状态切回 ERROR 并展示断开原因');
 
     // 8. Responsive check at 320x568
     await page.setViewportSize({ width: 320, height: 568 });

@@ -184,6 +184,8 @@ const Hive = (() => {
     let changed = false;
     for (const seat of room.seats) {
       if (seat.state === 'starting' && seat.connectAt && Date.now() - seat.connectAt > CONNECT_TIMEOUT) {
+        if (seat.connectionId) closeSeatSession(seat);
+        seat.connectAt = 0;
         seat.state = 'error';
         seat.error = '连接超时，请重试';
         failQueuedJobs(seat, seat.error);
@@ -1806,5 +1808,5 @@ const Hive = (() => {
     });
   }
 
-  return { open, bind, accept, attachFrame, setChair, togglePause, resetRoom, state: () => room };
+  return { open, bind, accept, attachFrame, setChair, togglePause, resetRoom, hasBusy: anyBusy, state: () => room };
 })();

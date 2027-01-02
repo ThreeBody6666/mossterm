@@ -42,8 +42,21 @@ public final class DisplayService extends Binder {
                 Context shell=context.createPackageContext("com.android.shell", 0);
                 core=new MossVirtualScreenCore.CoreServer(shell, -1, -1);
                 final MossVirtualScreenCore.CoreServer target=core;
-                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
-                        target::close, VirtualScreenController.SESSION_TTL_MS);
+                final long createdAt=System.currentTimeMillis();
+                final long hardCap=VirtualScreenController.SESSION_TTL_MS * 3L;
+                final android.os.Handler watchdog=new android.os.Handler(android.os.Looper.getMainLooper());
+                final Runnable check=new Runnable() {
+                    @Override public void run() {
+                        if (!target.running) return;
+                        long now=System.currentTimeMillis();
+                        if (now - target.lastRequestAt > MossVirtualScreenCore.IDLE_MS || now - createdAt > hardCap) {
+                            target.close();
+                        } else {
+                            watchdog.postDelayed(this, 30_000L);
+                        }
+                    }
+                };
+                watchdog.postDelayed(check, 30_000L);
             }
             if (core == null || !core.running) throw new IllegalStateException("虚拟屏已结束");
             String result=core.handle(method,path,core.token,body);

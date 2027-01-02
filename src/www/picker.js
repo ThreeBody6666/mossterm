@@ -64,7 +64,8 @@ const Picker = (() => {
     return '<div class="pick-empty">'+icon('model')+'<b>'+safe(title)+'</b><p>'+safe(description)+'</p>'+
       (action?'<button class="action" data-fix>'+action+'</button>':'')+'</div>';
   }
-  // Only a connected Codex model with a known level can show the compact picker.
+  // Both Codex (reasoning_effort) and Antigravity (grouped model variants or reasoning_effort)
+  // share the same compact pine-green floating effort popover.
   let modelView = 'list', effortDrag = null, restoreRangeFocus = false;
   function cancelDrag() {
     clearTimeout(effortDrag?.timer);
@@ -74,10 +75,45 @@ const Picker = (() => {
     delete track.dataset.holding;
     track.style.removeProperty('--pull');
   }
-  function supportsEffort() {
-    if (state.channel || state.engine !== 'codex' || ACP.phase !== 'ready') return false;
+  function effortSpec() {
+    if (state.channel || direct() || ACP.phase !== 'ready') return null;
+    if (anti() && typeof Plugins !== 'undefined' && Plugins.isEnabled('effortSlider')) {
+      const grouped = Plugins.groupAntigravityModels(choices('model'), modelValue('model'));
+      if (grouped.activeGroup && grouped.activeGroup.variants.length >= 2) {
+        const cur = modelValue('model');
+        const options = grouped.activeGroup.variants.map(v => ({
+          value: v.value,
+          tier: v.tier,
+          name: Object.prototype.hasOwnProperty.call(reasonNames, v.tier) ? reasonNames[v.tier] : modelName(v),
+        }));
+        if (options.filter(o => o.tier !== 'persistent').length > 1 && options.some(o => o.value === cur)) {
+          return {
+            key: 'model',
+            modelKey: grouped.activeGroup.model.name,
+            modelName: grouped.activeGroup.model.name,
+            current: cur,
+            options,
+            levelOf: o => o.tier,
+          };
+        }
+      }
+    }
     const steps = choices('reasoning_effort');
-    return steps.filter(o => o.value !== 'persistent').length > 1 && steps.some(step => step.value === modelValue('reasoning_effort'));
+    const cur = modelValue('reasoning_effort');
+    if (steps.filter(o => o.value !== 'persistent').length > 1 && steps.some(step => step.value === cur)) {
+      return {
+        key: 'reasoning_effort',
+        modelKey: modelValue('model'),
+        modelName: title('model') || '选择模型',
+        current: cur,
+        options: steps,
+        levelOf: o => o.value,
+      };
+    }
+    return null;
+  }
+  function supportsEffort() {
+    return !!effortSpec();
   }
   function positionEffort() {
     const picker = $('#modelPicker');
@@ -132,28 +168,25 @@ const Picker = (() => {
     return true;
   }
 
-  // Build the two particle layers once. CSS runs only the selected layer.
+  // Build lightweight GPU-composited sparkle layers once.
   function prepareLights(level) {
     const orbit = level === 'persistent';
     if (!orbit && level !== 'ultra') return;
     const host = $(orbit ? '#effortOrbit' : '#effortStars');
     if (host.childElementCount) return;
     const dots = document.createDocumentFragment();
-    for (let i=0; i<(orbit ? 42 : 18); i++) {
+    const count = orbit ? 14 : 12;
+    for (let i=0; i<count; i++) {
       const dot = document.createElement('i');
       const layer = i % 3;
-      const period = orbit ? (5 + Math.random()*4)*1.8 : [2.9,2.2,1.7][layer];
-      const phase = orbit ? -period * (i + Math.random())/42 : [-.7,-3.2,-1.2][layer];
+      const period = orbit ? (3.2 + (i % 5) * .55) : [2.6,2.0,1.6][layer];
+      const phase = orbit ? -period * i / count : [-.6,-2.4,-1.1][layer];
       dot.style.setProperty('--period',period+'s');
       dot.style.setProperty('--phase',phase+'s');
-      dot.style.setProperty('--size',(.6 + (orbit ? Math.random()*.4 : layer*.2))+'px');
-      if (orbit) {
-        dot.style.setProperty('--radius',(34 + Math.random()*12)+'cqw');
-      } else {
-        dot.style.left = (4 + i*5.25 + 1.7*Math.sin(4*i))+'%';
-        dot.style.top = (50 + 25*Math.cos(2.29*i))+'%';
-        dot.style.opacity = [.6,.8,.9][layer];
-      }
+      dot.style.setProperty('--size',(.7 + layer*.2)+'px');
+      dot.style.left = (6 + i * (88 / Math.max(1, count - 1))) + '%';
+      dot.style.top = (50 + (orbit ? 22 : 24) * Math.sin(2.1 * i + 0.5)) + '%';
+      dot.style.opacity = [.55,.78,.92][layer];
       dots.append(dot);
     }
     host.append(dots);
@@ -185,40 +218,45 @@ const Picker = (() => {
 
   // A stable native range handles touch, keyboard and assistive technologies.
   let lastEffort = null;
-  function drawEffort(options, strength) {
+  function drawEffort() {
+    const spec = effortSpec();
     const infinity = $('#effortInfinity');
-    const persistent = options.find(o => o.value === 'persistent');
-    const steps = options.filter(o => o !== persistent);
     const bar = $('#reasonBar'), track = $('#effortTrack'), range = $('#effortRange');
-    const model = modelValue('model');
-    if (steps.some(o => o.value === strength)) lastEffort = {model, strength};
-    const previous = lastEffort?.model === model ? lastEffort.strength : 'high';
-    const selected = Math.max(0,steps.findIndex(o => o.value === previous));
-    const enabled = supportsEffort();
+    const enabled = !!spec;
     const quick = modelView === 'quick';
     bar.classList.toggle('codex-effort',enabled);
     if (enabled) bar.hidden = modelView === 'browse';
     track.hidden = !enabled;
-    infinity.hidden = !enabled || !persistent;
-    bar.classList.toggle('has-infinity',!infinity.hidden);
     if (!enabled) {
+      infinity.hidden = true;
+      bar.classList.remove('has-infinity');
       delete bar.dataset.level;
       track.removeAttribute('data-lit');
       $('#reasonTitle').textContent = '思考强度';
       cancelDrag();
       return;
     }
+    const levelOf = spec.levelOf;
+    const persistent = spec.options.find(o => levelOf(o) === 'persistent');
+    const steps = spec.options.filter(o => o !== persistent);
+    const strength = spec.current;
+    const modelKey = spec.modelKey;
+    if (steps.some(o => o.value === strength)) lastEffort = {model: modelKey, strength};
+    const previous = lastEffort?.model === modelKey ? lastEffort.strength : (steps.find(o => levelOf(o) === 'high')?.value || steps[0].value);
+    const selected = Math.max(0,steps.findIndex(o => o.value === previous));
+    infinity.hidden = !persistent;
+    bar.classList.toggle('has-infinity',!infinity.hidden);
     const marks = $('#effortMarks');
     if (marks.childElementCount !== steps.length) marks.innerHTML = '<i></i>'.repeat(steps.length);
     const pending = ACP.configPending;
-    const current = pending?.id === 'reasoning_effort' ? pending.value : strength;
+    const current = pending?.id === spec.key ? pending.value : strength;
     const continuous = persistent && current === persistent.value;
     const target = steps.findIndex(o => o.value === current);
     infinity.disabled = !canSet();
     infinity.onclick = () => {
-      if (!infinity.hidden && !effortDrag) set('reasoning_effort', continuous ? steps[selected].value : persistent.value);
+      if (!infinity.hidden && !effortDrag) set(spec.key, continuous ? steps[selected].value : persistent.value);
     };
-    const currentName = title('model') || '选择模型';
+    const currentName = spec.modelName || '选择模型';
     $('#effortName').textContent = currentName;
     $('#effortModel').title = '切换模型 · ' + currentName;
     range.max = String(steps.length - 1);
@@ -229,11 +267,15 @@ const Picker = (() => {
       if (!range.disabled && document.activeElement === document.body) range.focus({preventScroll:true});
       restoreRangeFocus = false;
     }
+    function stepLabel(step) {
+      const lv = levelOf(step);
+      return Object.prototype.hasOwnProperty.call(reasonNames, lv) ? reasonNames[lv] : reasonName(step);
+    }
     function preview(index, active = false, gesture = false) {
       const step = active ? persistent : steps[index];
       if (!step) return;
-      const label = reasonName(step);
-      showLevel(step.value,gesture);
+      const label = stepLabel(step);
+      showLevel(levelOf(step),gesture);
       infinity.setAttribute('aria-pressed',String(!!active));
       range.value = String(index);
       $('#effortLevel').textContent = label;
@@ -304,7 +346,7 @@ const Picker = (() => {
       const index = d.button && !d.moved ? selected : range.valueAsNumber;
       cancelDrag();
       preview(index,d.locked);
-      set('reasoning_effort',d.locked ? persistent.value : steps[index].value);
+      set(spec.key,d.locked ? persistent.value : steps[index].value);
     };
     track.onpointercancel = track.onlostpointercapture = e => {
       if (!persistent || effortDrag?.pointer !== e.pointerId) return;
@@ -343,7 +385,7 @@ const Picker = (() => {
     range.onchange = () => {
       cancelDrag();
       const step = steps[range.valueAsNumber];
-      if (step && panel === 'modelPicker' && !track.hidden && !bar.hidden && !range.disabled) set('reasoning_effort',step.value);
+      if (step && panel === 'modelPicker' && !track.hidden && !bar.hidden && !range.disabled) set(spec.key,step.value);
     };
     preview(effortDrag ? range.valueAsNumber : target < 0 ? selected : target, effortDrag ? effortDrag.locked : continuous);
     positionEffort();
@@ -361,7 +403,7 @@ const Picker = (() => {
       status.textContent=error || (state.busy?'本轮结束后可以调整思考强度':
         !canSet() && !ACP.configPending?'当前连接暂时无法切换配置':'');
       $('#effortTrack').setAttribute('aria-busy',String(!!ACP.configPending));
-      drawEffort(choices('reasoning_effort'),modelValue('reasoning_effort'));
+      drawEffort();
       return;
     }
     const provider=state.channel && has('openChannel') && Workbench.profile();
@@ -428,21 +470,12 @@ const Picker = (() => {
     if (!q && selected>0) rows.unshift(rows.splice(selected,1)[0]);
     list.innerHTML=!models.length ? messageCard() : !count ? '<div class="pick-empty"><b>没有找到匹配的模型</b><button class="link" data-reset>清空搜索</button></div>' : rows.join('');
     list.scrollTop=prevY;
-    const effortInfo = sliderPlugin ? Plugins.resolveEffort() : null;
-    if (sliderPlugin && (effortInfo.kind === 'variant' || effortInfo.kind === 'config' || effortInfo.kind === 'locked')) {
-      $('#reasonBar').hidden = false;
-      reason.classList.add('prism-slider-host');
-      if (!Plugins.syncSliderDom(reason, effortInfo, !canSet())) {
-        reason.innerHTML = Plugins.buildSliderHtml(effortInfo, 'pickerEffort', !canSet());
-      }
-      Plugins.wireSlider(reason, effortInfo);
-    } else {
-      reason.classList.remove('prism-slider-host');
-      $('#reasonBar').hidden=!reasons.length;
-      reason.innerHTML=supportsEffort() ? '' : reasons.map(o=>'<button data-value="'+safe(o.value)+'" aria-pressed="'+(o.value===strength)+'" title="'+safe(o.description||o.name||o.value)+'"'+blocked+'>'+safe(reasonName(o))+'</button>').join('');
-      reason.scrollLeft=prevX;
-    }
-    drawEffort(reasons,strength);
+    reason.classList.remove('prism-slider-host');
+    const unifiedEffort = supportsEffort();
+    $('#reasonBar').hidden = unifiedEffort ? (modelView === 'browse') : !reasons.length;
+    reason.innerHTML = unifiedEffort ? '' : reasons.map(o=>'<button data-value="'+safe(o.value)+'" aria-pressed="'+(o.value===strength)+'" title="'+safe(o.description||o.name||o.value)+'"'+blocked+'>'+safe(reasonName(o))+'</button>').join('');
+    reason.scrollLeft=prevX;
+    drawEffort();
     const key=focusGroup && ['value','pin','profileModel'].find(k=>focus.dataset[k]);
     if (key) {
       const replacement=$$('button',focusGroup).find(b=>b.dataset[key]===focus.dataset[key]);

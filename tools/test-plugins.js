@@ -522,6 +522,42 @@ async function main() {
 
     await tap('#btnModel');
     await page.waitForSelector('#modelPicker:not([hidden])');
+    check(await page.evaluate(() =>
+      document.querySelector('#modelPicker').classList.contains('quick-effort') &&
+      document.querySelector('#effortName').textContent === 'Gemini Neon' &&
+      document.querySelector('#effortLevel').textContent === '高' &&
+      !document.querySelector('#effortInfinity').hidden &&
+      !document.querySelector('#reasonList .prism-slider-wrap')
+    ), 'Antigravity 与 Codex 共用紧凑松绿思考强度浮层（支持 Ultra 与持久模式）');
+
+    // Slide to Ultra via unified range input
+    await page.evaluate(() => {
+      const range = document.querySelector('#effortRange');
+      range.value = range.max;
+      range.dispatchEvent(new Event('input', { bubbles: true }));
+      range.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(() => !ACP.configPending && modelValue('model') === 'gemini-neon-ultra');
+    check(await page.evaluate(() =>
+      document.querySelector('#effortLevel').textContent === 'Ultra' &&
+      document.querySelector('#reasonBar').dataset.level === 'ultra'
+    ), 'Antigravity 统一滑条可切换到 Ultra 变体并点亮绿色流光');
+
+    // Tap infinity button for Persistent mode without rebuilding track DOM
+    const keptNode = await page.evaluate(async () => {
+      const before = document.querySelector('#effortTrack');
+      document.querySelector('#effortInfinity').click();
+      await new Promise(r => setTimeout(r, 60));
+      const after = document.querySelector('#effortTrack');
+      return before && before === after && modelValue('model') === 'gemini-neon-persistent' &&
+        document.querySelector('#reasonBar').dataset.level === 'persistent' &&
+        document.querySelector('#effortLevel').textContent === '持续模式';
+    });
+    check(keptNode, 'Antigravity 统一浮层点击 ∞ 切换持续模式并就地更新 DOM');
+
+    // Enter grouped model list from floating effort popover
+    await tap('#effortModel');
+    await page.waitForSelector('#modelList .model-option');
     check(await page.evaluate(() => {
       const opts = [...document.querySelectorAll('#modelList .model-option')];
       const neon = opts.find(o => o.textContent.includes('Gemini Neon'));
@@ -531,32 +567,45 @@ async function main() {
         !!neon && neon.textContent.includes('6 档可调') && neon.textContent.includes('76%') &&
         !!custom && !custom.querySelector('.model-quota') &&
         !!orch && orch.textContent.includes('42%') &&
-        !!document.querySelector('#reasonList .prism-slider-wrap');
-    }), 'Antigravity 滑条插件聚合含 Ultra/Persistent 的 6 档变体，且模型额度角标打分匹配不串台');
+        !document.querySelector('#reasonList .prism-slider-wrap');
+    }), 'Antigravity 列表聚合 6 档变体、保留额度角标且不再渲染旧 prism-slider');
 
-    // Click Ultra tick on slider
-    await page.locator('#reasonList .prism-ticks button[data-step-value="gemini-neon-ultra"]').tap();
-    await page.waitForFunction(() => !ACP.configPending && modelValue('model') === 'gemini-neon-ultra');
-    check(await page.evaluate(() => document.querySelector('#reasonList .prism-slider-badge').textContent.includes('极致')),
-      '点击 Antigravity 思考滑条 Ultra 刻度可切换模型变体');
-
-    // Keep the active slider mounted inside the model picker.
-    const keptNode = await page.evaluate(async () => {
-      const before = document.querySelector('#reasonList .prism-slider-wrap');
-      document.querySelector('#reasonList .prism-ticks button[data-step-value="gemini-neon-persistent"]').click();
-      await new Promise(r => setTimeout(r, 60));
-      const after = document.querySelector('#reasonList .prism-slider-wrap');
-      return before && before === after && after.dataset.tier === 'persistent';
-    });
-    check(keptNode, 'Antigravity 弹层滑条切换档位时就地更新 DOM 不重建打断过渡动画');
+    // Test Antigravity official ACP modes Chinese localization
     await tap('#modelClose');
+    await page.evaluate(() => {
+      pluginLab.antiModes = {
+        currentModeId: 'auto_edit',
+        availableModes: [
+          { id: 'default', name: 'Default', description: 'Ask before edits and shell commands.' },
+          { id: 'auto_edit', name: 'Auto-Edit', description: 'Approve edits automatically.' },
+          { id: 'plan', name: 'Plan', description: 'Plan before making changes.' },
+          { id: 'yolo', name: 'YOLO', description: 'Approve all tool calls automatically.' },
+        ],
+      };
+      lab.emit('acp_options', { modes: pluginLab.antiModes });
+    });
+    await frame();
+    check(await page.evaluate(() => document.querySelector('#modePillLabel').textContent === '自动编辑'),
+      'Antigravity 官方模式胶囊自动中文化为「自动编辑」');
+    await tap('#btnMode');
+    await page.waitForSelector('#modeSheet:not([hidden])');
+    check(await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('#modeSheetBody .mode-card')];
+      const names = cards.map(c => c.querySelector('b')?.textContent);
+      const descs = cards.map(c => c.querySelector('small')?.textContent || '');
+      return JSON.stringify(names) === JSON.stringify(['默认询问', '自动编辑', '规划模式', '完全权限']) &&
+        descs.every(d => /[\u4e00-\u9fff]/.test(d));
+    }), 'Antigravity 官方模式弹窗标题与说明全面中文化且保留原始模式顺序与 ID');
+    await tap('#modeSheetClose');
 
-    // Switch to Orchestrator -> locked crystal bar
+    // Switch to Orchestrator -> no variants, clean model list without effort bar
     await tap('#btnModel');
+    await tap('#effortModel');
     await page.locator('#modelList .model-option[data-value="orchestrator-neon"]').tap();
     await page.waitForFunction(() => !ACP.configPending && modelValue('model') === 'orchestrator-neon');
-    check(await page.evaluate(() => !!document.querySelector('#reasonList .prism-locked')),
-      '不可调档模型（Orchestrator）自动显示固定调度晶条');
+    check(await page.evaluate(() => !document.querySelector('#modelPicker').classList.contains('quick-effort') &&
+      document.querySelector('#reasonBar').hidden),
+      '不可调档模型（Orchestrator）自动收起思考强度栏并保持列表简洁');
     await tap('#modelClose');
 
     // 4. Open Plugin Center: toggle Obsidian Prism theme ON, toggle Effort Slider OFF

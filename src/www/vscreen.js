@@ -23,13 +23,14 @@ const VScreen = (() => {
   let frameDataUrl = '', frameNote = '', tryTrusted = true;
   let desiredOrientation = 'portrait';
   let activeTab = 'channel'; // 'channel' | 'apps' | 'safety'
-  let starting = false, autoRefresh = true, autoTimer = 0;
+  let starting = false, autoRefresh = true, autoTimer = 0, captureDelay = 0;
   let adbExpanded = null; // null = auto (collapse when root/shizuku active)
   let apps = [{ pkg: 'com.codexmobile.terminalapp', label: 'MossTerm 本应用' }];
   let dragStart = null;
 
   function discardFrame(note='') {
     session++;
+    clearTimeout(captureDelay); captureDelay = 0;
     dragStart=null;
     frameDataUrl='';
     frameNote=note;
@@ -48,6 +49,7 @@ const VScreen = (() => {
 
   function hide() {
     stopAutoTimer();
+    clearTimeout(captureDelay); captureDelay = 0;
     dragStart=null;
   }
 
@@ -295,7 +297,8 @@ const VScreen = (() => {
         const r = json(Codex.vscreenLaunch(pkg));
         if (r?.ok === false) return toast(r.error || '启动被拦截');
         syncFromNative();
-        setTimeout(capture, 350);
+        clearTimeout(captureDelay);
+        captureDelay = setTimeout(capture, 350);
       } catch (_) { return toast('无法启动应用'); }
     } else {
       if (/(settings|packageinstaller|permissioncontroller|alipay|wallet|bank)/i.test(pkg)) {
@@ -315,7 +318,8 @@ const VScreen = (() => {
         const r = json(Codex.vscreenAction(type, x, y, x2, y2, text));
         if (r?.ok === false) return toast(r.error || '操作被拦截');
         syncFromNative();
-        setTimeout(capture, 220);
+        clearTimeout(captureDelay);
+        captureDelay = setTimeout(capture, 220);
       } catch (_) { return toast('执行动作失败'); }
     } else {
       st.actionsUsed++;
@@ -403,8 +407,13 @@ const VScreen = (() => {
       return true;
     }
     if (kind === 'state') {
+      const prevNote = frameNote;
       applyState(data);
-      if (st.state !== 'RUNNING') { frameDataUrl=''; frameNote=''; stopAutoTimer(); }
+      if (st.state !== 'RUNNING') {
+        frameDataUrl = '';
+        frameNote = data.state === 'ERROR' && data.modeNote ? data.modeNote : prevNote;
+        stopAutoTimer();
+      }
       render();
       renderSummary();
     } else if (kind === 'frame') {
@@ -589,7 +598,7 @@ const VScreen = (() => {
   }
 
   /** Map pointer coordinates against the actual object-fit:contain rendered frame rect. */
-  function stageCoords(stage, clientX, clientY) {
+  function stageCoords(stage, clientX, clientY, clamp = false) {
     const rect = stage.getBoundingClientRect();
     let left = rect.left, top = rect.top, w = Math.max(1, rect.width), h = Math.max(1, rect.height);
     const img = stage.querySelector('img');
@@ -608,7 +617,7 @@ const VScreen = (() => {
         w = drawW;
       }
     }
-    if (clientX<left || clientY<top || clientX>left+w || clientY>top+h) return null;
+    if (!clamp && (clientX<left || clientY<top || clientX>left+w || clientY>top+h)) return null;
     const rx = Math.max(0, Math.min(1, (clientX - left) / Math.max(1, w)));
     const ry = Math.max(0, Math.min(1, (clientY - top) / Math.max(1, h)));
     return [Math.round(rx * (st.width-1)), Math.round(ry * (st.height-1))];
@@ -690,10 +699,13 @@ const VScreen = (() => {
       dragStart = null;
       try { if (stage.hasPointerCapture?.(startPt.id)) stage.releasePointerCapture(startPt.id); } catch (_) {}
       const dx = e.clientX - startPt.cx, dy = e.clientY - startPt.cy;
-      const endPt = stageCoords(stage,e.clientX,e.clientY);
+      const isSwipe = Math.hypot(dx, dy) >= 18;
+      // Swipes that began inside the frame clamp to the edge if the finger drifts into
+      // the letterbox bar; taps lifted outside the frame stay cancelled.
+      const endPt = stageCoords(stage, e.clientX, e.clientY, isSwipe);
       if (!endPt || panel!=='vscreenPanel') return;
       showRipple(stage, e.clientX, e.clientY);
-      if (Math.hypot(dx, dy) >= 18) {
+      if (isSwipe) {
         doAction('swipe', startPt.pt[0], startPt.pt[1], endPt[0], endPt[1]);
       } else {
         doAction('tap', startPt.pt[0], startPt.pt[1]);

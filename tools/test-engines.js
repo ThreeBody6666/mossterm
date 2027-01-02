@@ -164,7 +164,8 @@ async function main(){
     check(await el('#modelPicker').evaluate(e=>e.clientHeight<500) && await page.locator('#modelList [data-value]').count()===2,
       '两个模型的短列表随内容缩短，支持分组目录');
     await tap('#modelList [data-value=mock-b]');await page.waitForFunction(()=>!ACP.configPending);
-    await tap('#reasonList [data-value=high]');await page.waitForFunction(()=>!ACP.configPending);
+    await page.evaluate(()=>{const r=document.querySelector('#effortRange');r.value='1';r.dispatchEvent(new Event('input',{bubbles:true}));r.dispatchEvent(new Event('change',{bubbles:true}));});
+    await page.waitForFunction(()=>!ACP.configPending);
     check(await page.evaluate(()=>lab.config.map(o=>o.id).join()==='variant,budget' && lab.config.every(o=>o.connection===ACP.connectionId) &&
       modelValue('model')==='mock-b' && modelValue('reasoning_effort')==='high'),'按真实配置 ID 和连接设置模型及推理档位');
     await tap('#modelPrefs');

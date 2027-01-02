@@ -510,10 +510,11 @@ async function main() {
       await demo.waitForFunction(()=>state.engine==='antigravity' && ACP.phase==='ready');
       check(!await demo.inputValue('#inp') && await demo.evaluate(()=>modelValue('model')==='demo-a'),
         '演示切换至反重力后使用单独的示例模型和空白对话');
-      await demo.tap('#btnModel');await demo.fill('#modelQuery','示例 b');
+      await demo.tap('#btnModel');await demo.tap('#effortModel');await demo.fill('#modelQuery','示例 b');
       await demo.tap('#modelList [data-value=demo-b]');await demo.waitForFunction(()=>modelValue('model')==='demo-b');
-      await demo.tap('#reasonList [data-value=high]');await demo.waitForFunction(()=>modelValue('reasoning_effort')==='high');
-      await demo.tap('#modelClose');
+      await demo.evaluate(()=>{const r=document.querySelector('#effortRange');r.value=r.max;r.dispatchEvent(new Event('input',{bubbles:true}));r.dispatchEvent(new Event('change',{bubbles:true}));});
+      await demo.waitForFunction(()=>modelValue('reasoning_effort')==='high');
+      await demo.keyboard.press('Escape');await demo.waitForSelector('#modelPicker',{state:'hidden'});
       check(await demo.textContent('#modelLabel')==='反重力示例 B','演示按名称搜索模型并切换推理档位');
       await demo.fill('#inp','读懂项目');await demo.tap('#btnSend');await demo.waitForSelector('.assistant .macts');
       check(await demo.evaluate(()=>state.messages.at(-1).engine==='antigravity' && state.messages.at(-1).text.includes('订单金额计算器')),

@@ -310,13 +310,13 @@ async function main() {
       const result=await evalPage(fraction=>{
         const sheet=$('#actions'), grip=$('.sheet-grip',sheet);
         $('#btnAdd').click();
-        for (const a of [sheet,$('#scrim'),$('#app')].flatMap(n=>n.getAnimations())) {
+        for (const a of [sheet,$('#scrim')].flatMap(n=>n.getAnimations())) {
           a.pause();a.currentTime=fraction*a.effect.getTiming().duration;
         }
         const point=(type,y)=>grip.dispatchEvent(new PointerEvent(type,{
           bubbles:true,clientX:150,clientY:y,pointerType:'touch',pointerId:55,isPrimary:true
         }));
-        const read=()=>[sheet.getBoundingClientRect().top,getComputedStyle(sheet).clipPath,+getComputedStyle($('#scrim')).opacity];
+        const read=()=>[sheet.getBoundingClientRect().top,+getComputedStyle(sheet).opacity,+getComputedStyle($('#scrim')).opacity,getComputedStyle(sheet).clipPath,getComputedStyle($('#app')).transform];
         const from=read();
         point('pointerdown',250);
         const held=read();
@@ -326,12 +326,13 @@ async function main() {
         return {from,held,moved};
       },ratio);
       const {from,held,moved}=result;
-      check(Math.abs(from[0]-held[0])<1 && held[1]===from[1] && moved[1]===from[1] &&
-        Math.abs(held[2]-from[2])<.01 && Math.abs(moved[0]-held[0]-30)<1,
-        '加号展开到 '+ratio*100+'% 接手拖动保留圆角、缩放和遮罩',result);
+      check(Math.abs(from[0]-held[0])<1 && Math.abs(held[1]-from[1])<.01 && Math.abs(moved[1]-from[1])<.01 &&
+        Math.abs(held[2]-from[2])<.01 && Math.abs(moved[0]-held[0]-30)<1 &&
+        from[3]==='none' && from[4]==='none',
+        '加号展开到 '+ratio*100+'% 接手拖动使用纯 GPU 位移与透明，无 clip-path 与整屏缩放',result);
       await opened('actions');
       check(await evalPage(()=>!$('#actions').style.clipPath && !$('#actions').style.opacity &&
-        !$('#actions').style.transform && !$('#app').style.transform),'取消后不残留剪裁和缩放');
+        !$('#actions').style.transform && !$('#app').style.transform),'取消后不残留位移和透明样式');
       await evalPage(()=>closePanel());await settled();
     }
     const reveal=await evalPage(()=>{
@@ -339,15 +340,15 @@ async function main() {
       window.clickFeedback=[];
       Codex.touchFeedback=step=>clickFeedback.push(step);
       $('#btnAdd').click();
-      const anim=sheet.getAnimations().find(a=>a.transitionProperty==='clip-path');
+      const anim=sheet.getAnimations().find(a=>a.transitionProperty==='transform');
       if (!anim) return false;
       anim.pause();anim.currentTime=90;
-      const partial=getComputedStyle(sheet).clipPath;
+      const partial=getComputedStyle(sheet).transform;
       closePanel();
-      return partial.includes('inset') && getComputedStyle(sheet).clipPath===partial &&
+      return partial!=='none' && getComputedStyle(sheet).transform===partial &&
         !clickFeedback.length && sheet.inert;
     });
-    check(reveal,'添加面板沿加号展开，途中反向连续且程序触发不振动');
+    check(reveal,'添加面板沿纯 GPU 位移展开，途中反向连续且程序触发不振动');
     await settled();
     await tap('#btnAdd');await opened('actions');
     check(await evalPage(()=>clickFeedback.length===1 && !clickFeedback[0]),'触摸加号只请求一次系统触感');
@@ -356,12 +357,11 @@ async function main() {
     await touch('Start',gx,gy);
     for(let dy=15;dy<=60;dy+=15) await touch('Move',gx,gy+dy);
     await frame();
-    check(await evalPage(()=>sheetDrag?.offset>40 && $('#app').hasAttribute('data-held') &&
-      new DOMMatrixReadOnly(getComputedStyle($('#app')).transform).a>.96),
-      '拖拽短横线时底层页面跟手放大');
+    check(await evalPage(()=>sheetDrag?.offset>40 && getComputedStyle($('#app')).transform==='none'),
+      '拖拽短横线跟手下拉且保持底层页面不缩放');
     await touch('Cancel');await opened('actions');
-    check(await evalPage(()=>!sheetDrag && !$('#app').style.transform && !$('#app').hasAttribute('data-held')),
-      '系统取消拖拽时恢复页面层次');
+    check(await evalPage(()=>!sheetDrag && !$('#actions').style.transform && !$('#app').style.transform),
+      '系统取消拖拽时恢复面板位置');
     await evalPage(()=>{closePanel();document.documentElement.dataset.haptics='off';});
     await settled();
     await page.emulateMedia({reducedMotion:'reduce'});

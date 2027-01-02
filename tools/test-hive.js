@@ -484,8 +484,14 @@ async function main() {
       onNative('acp', 'acp_done', JSON.stringify({ mobileTurn: p.turnId, stopReason: 'end_turn' }), p.conn);
     }, pScroll);
     await page.waitForFunction(() => window.__hist.newTarget.dataset.status === 'done');
-    check(await page.evaluate(() => window.__hist.newTarget.isConnected && window.__hist.nodes.every(n => n.parentNode === window.__hist.feed)),
-      '流式收尾后新消息与历史节点身份保持稳定');
+    check(await page.evaluate(() => window.__hist.newTarget.isConnected && window.__hist.nodes.every(n => n.parentNode === window.__hist.feed) && !Hive.hasBusy()),
+      '流式收尾后新消息与历史节点身份保持稳定，且 hasBusy 归零');
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    check(await page.evaluate(() => {
+      const p = document.querySelector('#hivePanel');
+      return p.scrollWidth <= p.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1;
+    }), '蜂巢面板在 320px 窄屏无横向溢出');
 
     check(!errors.length, '蜂巢测试无页面异常或外部请求', errors);
     console.log('ALL PASS', passed);

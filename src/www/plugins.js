@@ -13,7 +13,7 @@ const Plugins = (() => {
       name: 'Antigravity 思考强度滑条',
       scope: 'Antigravity 插件',
       defaultOn: true,
-      desc: '自动聚合 Antigravity 的 Low / Medium / High / XHigh / Ultra / Persistent 变体为单行，在模型选择器内提供触感刻度滑条；关闭后立即还原原生列表。',
+      desc: '将 Antigravity 的 Low / Medium / High / XHigh / Ultra / Persistent 变体聚合为单行，并与 Codex 共用紧凑松绿流光思考滑条；关闭后还原原始模型列表。',
     },
     {
       id: 'quotaVial',
@@ -226,15 +226,54 @@ const Plugins = (() => {
     return 'normal';
   }
 
+  const MODE_ZH = {
+    'read-only': { name: '只读分析', pill: '只读', desc: '仅查看和搜索代码，不修改文件或执行写入命令。' },
+    'readonly': { name: '只读分析', pill: '只读', desc: '仅查看和搜索代码，不修改文件或执行写入命令。' },
+    'workspace-write': { name: '工作区可写', pill: '可写', desc: '允许修改当前项目文件，超出工作区时询问确认。' },
+    'default': { name: '默认询问', pill: '默认', desc: '按引擎默认策略执行，敏感或修改操作前询问确认。' },
+    'ask': { name: '审查询问', pill: '询问', desc: '修改文件与执行命令前逐次征求确认。' },
+    'ask-before-edits': { name: '审查询问', pill: '询问', desc: '修改文件与执行命令前逐次征求确认。' },
+    'review': { name: '审查模式', pill: '审查', desc: '按审查策略逐步确认修改与命令执行。' },
+    'review-driven': { name: '审查主导', pill: '审查', desc: '每步改动与命令前交由你审查确认。' },
+    'plan': { name: '规划模式', pill: '规划', desc: '先分析需求并输出分步方案，确认后再修改文件。' },
+    'plan-mode': { name: '规划模式', pill: '规划', desc: '先分析需求并输出分步方案，确认后再修改文件。' },
+    'planning': { name: '规划模式', pill: '规划', desc: '先分析需求并输出分步方案，确认后再修改文件。' },
+    'auto': { name: '自动授权', pill: '自动', desc: '工作区内自动读写并执行命令，越界操作前询问。' },
+    'full-auto': { name: '自动授权', pill: '自动', desc: '工作区内自动读写并执行命令，越界操作前询问。' },
+    'auto-edit': { name: '自动编辑', pill: '自动编辑', desc: '文件修改自动放行，执行终端命令前仍询问确认。' },
+    'autoedit': { name: '自动编辑', pill: '自动编辑', desc: '文件修改自动放行，执行终端命令前仍询问确认。' },
+    'accept-edits': { name: '自动编辑', pill: '自动编辑', desc: '文件修改自动放行，执行终端命令前仍询问确认。' },
+    'acceptedits': { name: '自动编辑', pill: '自动编辑', desc: '文件修改自动放行，执行终端命令前仍询问确认。' },
+    'agent': { name: '代理模式', pill: '代理', desc: '由模型自主规划并推进任务，关键操作前确认。' },
+    'agent-driven': { name: '代理主导', pill: '代理', desc: '由模型自主规划并推进任务，关键操作前确认。' },
+    'agent-assisted': { name: '协同辅助', pill: '协同', desc: '模型协同推进改动，重要节点交由你确认。' },
+    'fast': { name: '快速执行', pill: '快速', desc: '精简规划步骤，更快完成轻量问答与修改。' },
+    'full-access': { name: '完全权限', pill: '完全权限', desc: '可跨目录修改文件和执行命令，跳过逐次确认。' },
+    'agent-full-access': { name: '完全权限', pill: '完全权限', desc: '可跨目录修改文件和执行命令，跳过逐次确认。' },
+    'danger-full-access': { name: '完全权限', pill: '完全权限', desc: '可跨目录修改文件和执行命令，跳过逐次确认。' },
+    'yolo': { name: '完全权限', pill: '完全权限', desc: '自动批准文件修改与终端命令，无需逐次确认。' },
+    'bypass': { name: '完全权限', pill: '完全权限', desc: '跳过逐次权限确认，直接执行文件与命令操作。' },
+    'bypass-permissions': { name: '完全权限', pill: '完全权限', desc: '跳过逐次权限确认，直接执行文件与命令操作。' },
+    'bypasspermissions': { name: '完全权限', pill: '完全权限', desc: '跳过逐次权限确认，直接执行文件与命令操作。' },
+    'dont-ask': { name: '免询问', pill: '免询问', desc: '无需逐次确认，自动执行允许范围内的操作。' },
+    'dontask': { name: '免询问', pill: '免询问', desc: '无需逐次确认，自动执行允许范围内的操作。' },
+    'unrestricted': { name: '完全权限', pill: '完全权限', desc: '可跨目录修改文件和执行命令，跳过逐次确认。' },
+  };
+  function normModeKey(s) {
+    return String(s || '').trim().toLowerCase().replace(/[_\s]+/g, '-');
+  }
+  function hasCjk(s) { return /[\u4e00-\u9fff]/.test(String(s || '')); }
+
   function officialChoice(option) {
     const value = option.value || option.id;
     const raw = String(option.name || value).trim();
-    const desc = typeof option.description === 'string' ? option.description.trim() : '';
-    // Only translate known Codex options. Always send the original engine value.
-    const names = { 'Read Only':'只读分析', 'read-only':'只读分析', 'Workspace Write':'工作区可写',
-      'workspace-write':'工作区可写', 'Full Access':'完全权限', 'agent-full-access':'完全权限', 'full-access':'完全权限' };
-    const name = !Picker.anti() && Object.prototype.hasOwnProperty.call(names, raw) ? names[raw] : raw;
-    return { value, name, desc, risk:modeRisk(option) };
+    const rawDesc = typeof option.description === 'string' ? option.description.trim() : '';
+    // Translate known Codex & Antigravity official modes while always preserving the engine's exact ID.
+    const meta = MODE_ZH[normModeKey(raw)] || MODE_ZH[normModeKey(value)] || null;
+    const name = hasCjk(raw) ? raw : (meta ? meta.name : raw);
+    const desc = hasCjk(rawDesc) ? rawDesc : (meta ? meta.desc : rawDesc);
+    const pill = hasCjk(raw) ? '' : (meta ? meta.pill : '');
+    return { value, name, desc, pill, risk: modeRisk(option) };
   }
 
   function resolveOfficialModes() {
@@ -247,8 +286,12 @@ const Plugins = (() => {
     if (!viaConfig && (!modes || modes.availableModes.length < 2)) return null;
     const items = (viaConfig ? choices : modes.availableModes).map(officialChoice);
     if (!Picker.anti() && items.length === 3 && items.some(i => i.value === 'read-only') && items.some(i => i.value === 'agent-full-access')) {
-      const standard = items.find(i => i.value === 'default' && i.name === 'Default');
-      if (standard) standard.name = '工作区可写';
+      const standard = items.find(i => i.value === 'default' && !hasCjk(i.raw || '') && (i.name === 'Default' || i.name === '默认询问'));
+      if (standard) {
+        standard.name = '工作区可写';
+        standard.pill = '可写';
+        standard.desc = MODE_ZH['workspace-write'].desc;
+      }
     }
     const value = viaConfig ? modelValue('mode') : modes.currentModeId;
     const current = items.find(item => item.value === value);
@@ -281,7 +324,7 @@ const Plugins = (() => {
     btn.disabled = modeBlocked(info);
     btn.setAttribute('aria-label', cur ? '运行模式，当前为' + name : '运行模式');
     btn.title = cur ? '运行模式 · ' + name : '运行模式';
-    $('#modePillLabel').textContent = name === '工作区可写' ? '可写' : name === '只读分析' ? '只读' : name;
+    $('#modePillLabel').textContent = cur?.pill || (name === '工作区可写' ? '可写' : name === '只读分析' ? '只读' : name);
   }
 
   function openModeSheet() {

@@ -492,7 +492,10 @@ public class VirtualScreenController {
                 else readLocalFrame(reader, since, result);
             } catch (Throwable ex) {
                 result = new JSONObject();
-                try { result.put("ok", false).put("error", "截取失败：" + ex.getClass().getSimpleName()); }
+                String msg = ex.getMessage();
+                String detail = (msg != null && !msg.trim().isEmpty())
+                        ? msg.trim() : ("截取失败：" + ex.getClass().getSimpleName());
+                try { result.put("ok", false).put("error", detail); }
                 catch (Throwable ignored) {}
             } finally {
                 finishCapture(ticket, wanted, result);
@@ -504,6 +507,13 @@ public class VirtualScreenController {
         return "{\"status\":\"started\"}";
     }
 
+    static boolean isFatalCaptureError(String err) {
+        if (err == null || err.isEmpty()) return false;
+        return err.contains("Shizuku 已断开") || err.contains("虚拟屏已结束")
+                || err.contains("core unauthorized") || err.contains("ConnectException")
+                || err.contains("SocketException") || err.contains("RemoteException");
+    }
+
     // A late result cannot repaint or unlock a newer capture, even if Android
     // reuses a display ID after stop/start. Never hold the lock during I/O.
     private synchronized void finishCapture(Object ticket, int wanted, JSONObject result) {
@@ -511,8 +521,25 @@ public class VirtualScreenController {
         captureTicket = null;
         if (!enabled || state != State.RUNNING || wanted != displayId) return;
         try {
-            if (!optBool(result, "ok")) frameSeq = 0;
-            else if (!optBool(result, "unchanged")) frameSeq = optLong(result, "frameSeq", 0);
+            if (!optBool(result, "ok")) {
+                frameSeq = 0;
+                String err = result.optString("error", "");
+                if (isFatalCaptureError(err)) {
+                    closeCore();
+                    safeRelease();
+                    state = State.ERROR;
+                    width = height = dpi = 0;
+                    trusted = false;
+                    actionsUsed = 0;
+                    startedAt = 0;
+                    modeNote = "虚拟屏连接已断开：" + err;
+                    audit("disconnected " + err);
+                    CodexShellXX.emit("vscreen", "state", stateJson());
+                    return;
+                }
+            } else if (!optBool(result, "unchanged")) {
+                frameSeq = optLong(result, "frameSeq", 0);
+            }
             result.put("displayId", wanted);
             CodexShellXX.emit("vscreen", "frame", result.toString());
         } catch (Throwable ignored) { frameSeq = 0; }
