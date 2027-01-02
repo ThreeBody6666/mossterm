@@ -115,7 +115,7 @@ public class VirtualScreenController {
         return allowlist.contains(pkg);
     }
 
-    public void setEnabled(boolean value) {
+    public synchronized void setEnabled(boolean value) {
         enabled = value;
         if (!value && (state == State.RUNNING || state == State.ERROR)) stop();
     }
@@ -291,7 +291,8 @@ public class VirtualScreenController {
             trusted = optBool(res, "trusted");
             inputBackend = res.optString("inputBackend", "input_cmd");
             orientation = res.optString("orientation", orientation);
-            frameSeq = optLong(res, "frameSeq", 0);
+            // The creation response has no pixels. Always fetch the first frame.
+            frameSeq = 0;
             coreMode = "core"; state = State.RUNNING; actionsUsed = 0; startedAt = System.currentTimeMillis();
             modeNote = displayClient == null ? "后台虚拟屏" : "Shizuku · 独立后台屏";
             audit("start core " + w + "x" + h);
@@ -331,6 +332,7 @@ public class VirtualScreenController {
     }
 
     private void safeRelease() {
+        captureTicket = null;
         try { if (virtualDisplay != null) virtualDisplay.release(); } catch (Throwable ignored) {}
         try { if (imageReader != null) imageReader.close(); } catch (Throwable ignored) {}
         virtualDisplay = null; imageReader = null; displayId = -1;
@@ -471,66 +473,65 @@ public class VirtualScreenController {
      * Capture is asynchronous: the result arrives as an explicit ("vscreen","frame",json) event.
      * A fully black frame is treated as FLAG_SECURE and never worked around.
      */
-    public String capture() {
+    private Object captureTicket;
+
+    public synchronized String capture() {
         String guard = guardRunning();
         if (guard != null) return error(guard);
-        if ("core".equals(coreMode)) return captureCore();
+        if (captureTicket != null) return "{}";
+        final Object ticket = new Object();
+        captureTicket = ticket;
         final int wanted = displayId;
+        final ImageReader reader = imageReader;
+        final boolean core = "core".equals(coreMode);
+        final long since = frameSeq > 0 ? frameSeq : -1;
         Thread t = new Thread(() -> {
             JSONObject result = new JSONObject();
             try {
-                byte[] png = null;
-                if (imageReader != null) {
-                    Image image = null;
-                    try {
-                        image = imageReader.acquireLatestImage();
-                        if (image != null) {
-                            if (isAllBlack(image)) {
-                                result.put("ok", false).put("secureBlocked", true)
-                                        .put("error", "当前界面受 FLAG_SECURE 保护，已拒绝绕过");
-                                CodexShellXX.emit("vscreen", "frame", result.toString());
-                                return;
-                            }
-                            png = imageToPng(image);
-                        }
-                    } finally { if (image != null) image.close(); }
-                }
-                if (png == null) {
-                    PrivilegeBroker.ExecResult r = privilege.exec(
-                            new String[]{"screencap", "-d", String.valueOf(wanted), "-p"}, 5000);
-                    if (r.ok()) png = Base64.decode(r.stdout.trim(), Base64.NO_WRAP);
-                }
-                if (png == null) result.put("ok", false).put("error", "截取虚拟屏失败");
-                else result.put("ok", true).put("base64", Base64.encodeToString(png, Base64.NO_WRAP))
-                        .put("displayId", wanted).put("secureBlocked", false);
+                if (core) result = coreRequest("GET", "/frame?since=" + since, null);
+                else readLocalFrame(reader, since, result);
             } catch (Throwable ex) {
-                try { result.put("ok", false).put("error", "截取失败：" + ex.getClass().getSimpleName()); } catch (Throwable ignored) {}
+                result = new JSONObject();
+                try { result.put("ok", false).put("error", "截取失败：" + ex.getClass().getSimpleName()); }
+                catch (Throwable ignored) {}
+            } finally {
+                finishCapture(ticket, wanted, result);
             }
-            CodexShellXX.emit("vscreen", "frame", result.toString());
         }, "vscreen-capture");
-        t.setDaemon(true); t.start();
-        try { return new JSONObject().put("status", "started").toString(); }
-        catch (Throwable ignored) { return "{\"status\":\"started\"}"; }
+        t.setDaemon(true);
+        try { t.start(); }
+        catch (Throwable failure) { captureTicket = null; return error("无法启动副屏刷新"); }
+        return "{\"status\":\"started\"}";
     }
 
-    private final java.util.concurrent.atomic.AtomicBoolean capturing=new java.util.concurrent.atomic.AtomicBoolean();
-    private String captureCore() {
-        final int wanted=displayId;
-        if (!capturing.compareAndSet(false,true)) return "{}";
-        Thread t = new Thread(() -> {
-            JSONObject result = new JSONObject();
-            try {
-                result = coreRequest("GET", "/frame?since=" + frameSeq, null);
-                if (wanted!=displayId) return;
-                frameSeq = optLong(result, "frameSeq", frameSeq);
-            } catch (Throwable ex) {
-                try { result.put("ok", false).put("error", "截取失败：" + ex.getClass().getSimpleName()); } catch (Throwable ignored) {}
-            } finally { capturing.set(false); }
-            if (wanted==displayId) CodexShellXX.emit("vscreen", "frame", result.toString());
-        }, "vscreen-capture-core");
-        t.setDaemon(true); t.start();
-        try { return new JSONObject().put("status", "started").toString(); }
-        catch (Throwable ignored) { return "{\"status\":\"started\"}"; }
+    // A late result cannot repaint or unlock a newer capture, even if Android
+    // reuses a display ID after stop/start. Never hold the lock during I/O.
+    private synchronized void finishCapture(Object ticket, int wanted, JSONObject result) {
+        if (ticket != captureTicket) return;
+        captureTicket = null;
+        if (!enabled || state != State.RUNNING || wanted != displayId) return;
+        try {
+            if (!optBool(result, "ok")) frameSeq = 0;
+            else if (!optBool(result, "unchanged")) frameSeq = optLong(result, "frameSeq", 0);
+            result.put("displayId", wanted);
+            CodexShellXX.emit("vscreen", "frame", result.toString());
+        } catch (Throwable ignored) { frameSeq = 0; }
+    }
+
+    private void readLocalFrame(ImageReader reader, long since, JSONObject result) throws Exception {
+        // ImageReader produces no new buffer for a still surface. Keep the
+        // previous image instead of invoking a separate physical-display capture.
+        try (Image image = reader == null ? null : reader.acquireLatestImage()) {
+            if (image == null) {
+                if (since > 0) result.put("ok", true).put("unchanged", true).put("frameSeq", since);
+                else result.put("ok", false).put("error", "no frame");
+            } else if (isAllBlack(image)) {
+                result.put("ok", false).put("secureBlocked", true).put("error", "副屏画面全黑或受保护");
+            } else {
+                result.put("ok", true).put("base64", Base64.encodeToString(imageToPng(image), Base64.NO_WRAP))
+                        .put("frameSeq", Math.max(0, since) + 1).put("secureBlocked", false);
+            }
+        }
     }
 
     private boolean isAllBlack(Image image) {
@@ -549,12 +550,33 @@ public class VirtualScreenController {
     }
 
     private byte[] imageToPng(Image image) throws Exception {
-        ByteBuffer buf = image.getPlanes()[0].getBuffer();
+        Image.Plane plane = image.getPlanes()[0];
+        ByteBuffer buf = packedRgba(plane.getBuffer(), image.getWidth(), image.getHeight(),
+                plane.getPixelStride(), plane.getRowStride());
         Bitmap bmp = Bitmap.createBitmap(image.getWidth(), image.getHeight(), Bitmap.Config.ARGB_8888);
-        bmp.copyPixelsFromBuffer(buf);
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
-        return out.toByteArray();
+        try {
+            bmp.copyPixelsFromBuffer(buf);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, out)) throw new java.io.IOException("PNG");
+            return out.toByteArray();
+        } finally { bmp.recycle(); }
+    }
+
+    static ByteBuffer packedRgba(ByteBuffer source, int width, int height, int pixelStride, int rowStride) {
+        long row = (long) width * 4;
+        if (width <= 0 || height <= 0 || pixelStride != 4 || rowStride < row ||
+                (long) (height - 1) * rowStride + row > source.remaining())
+            throw new IllegalArgumentException("invalid RGBA plane");
+        ByteBuffer input = source.slice();
+        if (row == rowStride) return input;
+        ByteBuffer packed = ByteBuffer.allocate((int) row * height);
+        for (int y = 0; y < height; y++) {
+            int offset = y * rowStride;
+            input.limit(offset + (int) row).position(offset);
+            packed.put(input);
+        }
+        packed.flip();
+        return packed;
     }
 
     public String stateJson() {

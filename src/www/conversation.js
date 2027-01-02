@@ -763,7 +763,7 @@ function mdRenderList(lines, start, depth) {
   return { html: `<${tag}${isTask ? ' class="task-list"' : ''}>${items.join('')}</${tag}>`, next: i };
 }
 
-function mdBlocks(lines, depth) {
+function mdBlocks(lines, depth, starts, offset = 0) {
   if (depth > MD_MAX_DEPTH) {
     const text = lines.filter(s => s.trim()).map(s => mdInline(s)).join('<br>');
     return text ? '<p>' + text + '</p>' : '';
@@ -773,13 +773,14 @@ function mdBlocks(lines, depth) {
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) { i++; continue; }
+    if (starts) starts.push(i + offset);
     const f = mdFenceOpen(line);
     if (f) {
       const code = [];
       i++;
       while (i < lines.length && !mdFenceClose(lines[i], f)) code.push(lines[i++]);
       if (i < lines.length) i++;
-      blocks.push(`<div class="code"><div class="bar"><span>${esc(f.lang)}</span><button data-action="saveCode" aria-label="另存为项目文件">${icon('file')}另存</button><button data-action="code">${icon('copy')}复制</button></div><pre><code>${esc(code.join('\n'))}</code></pre></div>`);
+      blocks.push(`<div class="code"><div class="bar"><span>${esc(f.lang)}</span><button data-action="wrapCode" aria-label="自动换行" aria-pressed="false">${icon('wrap')}</button><button data-action="saveCode" aria-label="另存为项目文件">${icon('file')}另存</button><button data-action="code">${icon('copy')}复制</button></div><pre><code>${esc(code.join('\n'))}</code></pre></div>`);
       continue;
     }
     const h = mdHeading(line);
@@ -827,7 +828,20 @@ function mdBlocks(lines, depth) {
     }
     blocks.push('<p>' + text.join('<br>') + '</p>');
   }
-  return blocks.join('');
+  return starts ? blocks : blocks.join('');
+}
+
+// A trailing table separator can reinterpret the preceding line. Reparse the
+// last two blocks together, keeping earlier, already escaped markup intact.
+function streamMarkdown(raw, previous) {
+  const text = String(raw || '').replace(/\r\n?/g, '\n');
+  const lines = text.split('\n');
+  const keep = previous && text.startsWith(previous.text) ? Math.max(0, previous.starts.length - 2) : 0;
+  const from = keep ? previous.starts[keep] : 0;
+  const starts = keep ? previous.starts.slice(0,keep) : [];
+  const blocks = keep ? previous.blocks.slice(0,keep) : [];
+  const tail = mdBlocks(lines.slice(from), 0, starts, from);
+  return {text, starts, blocks:blocks.concat(tail), keep};
 }
 
 function md(raw) {

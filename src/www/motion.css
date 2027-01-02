@@ -63,8 +63,8 @@ body[data-panel=enginePicker] #btnEngine { background:var(--wash); color:var(--g
   }
 }
 @media(prefers-reduced-motion:no-preference) {
+  #actions[data-add] { transform-origin:var(--from-x) var(--from-y) }
   #actions[data-add]:not([data-pulled],[data-dragging]) {
-    transform-origin:var(--from-x) var(--from-y);
     clip-path:inset(0 round 30px);
     transition:clip-path var(--panel-in) var(--ease-enter),transform var(--panel-in) var(--ease-spring),opacity 150ms var(--ease-out);
   }
@@ -80,7 +80,10 @@ body[data-panel=enginePicker] #btnEngine { background:var(--wash); color:var(--g
   #actions[data-add][data-parked]:not([data-pulled]) > :is(.heading,#actionBody) {
     opacity:0; transform:translateY(14px); transition:opacity 130ms ease,transform 150ms ease;
   }
-  #actions[data-pulled][data-parked] { transform:translateY(calc(100% + var(--edge-bottom) + 28px)) }
+  #actions[data-pulled][data-parked] {
+    transform:translateY(calc(100% + var(--edge-bottom) + 28px)); clip-path:inset(0 round 30px);
+    transition:transform var(--panel-out) var(--ease-exit),clip-path var(--panel-out) var(--ease-out),opacity 150ms var(--ease-out);
+  }
   .panel[data-arrive][data-parked]:not(.quick-effort) { opacity:0; transform:translate3d(24px,0,0) scale(.985) }
   .panel[data-arrive=back][data-parked]:not(.quick-effort) { transform:translate3d(-18px,0,0) scale(.985) }
 }

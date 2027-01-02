@@ -245,7 +245,24 @@ public final class VirtualScreenTest {
                 changed.optLong("frameSeq") == 8, "stateJson 追加 coreMode/orientation/frameSeq");
     }
 
+    static void strideTests() {
+        java.nio.ByteBuffer plane = java.nio.ByteBuffer.wrap(new byte[]{
+                99, 1,2,3,4, 55,55,55,55, 5,6,7,8
+        });
+        plane.position(1);
+        java.nio.ByteBuffer pixels = VirtualScreenController.packedRgba(plane, 1, 2, 4, 8);
+        check(pixels.remaining() == 8 && pixels.get(0) == 1 && pixels.get(4) == 5 &&
+                pixels.get(7) == 8 && plane.position() == 1, "副屏按行移除填充，末行无需尾部填充");
+        java.nio.ByteBuffer flat = VirtualScreenController.packedRgba(plane, 1, 3, 4, 4);
+        check(flat.array() == plane.array() && flat.get(0) == 1, "连续像素共享输入缓冲区且保留起点");
+        try {
+            VirtualScreenController.packedRgba(plane, 1, 3, 4, 8);
+            throw new AssertionError("truncated plane accepted");
+        } catch (IllegalArgumentException expected) { check(true, "不显示截断的图像"); }
+    }
+
     public static void main(String[] args) throws Exception {
+        strideTests();
         probeTests();
         controllerTests();
         coreTests();

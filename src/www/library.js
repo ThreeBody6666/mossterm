@@ -320,6 +320,98 @@ const LocalEngine=(()=>{
     state.resuming=false;state.readOnly=true;
     engineStatus('stopped',Picker.direct()?'已断开纯聊天，仍可查看本地记录。':'本机引擎未启动，仍可查看本地记录。');
   }
+  // Run fixed probes in the phone's terminal, never in the active project or
+  // through the model. Ignore shell output other than the expected result codes.
+  let probe = null;
+  function acceptCheck(id,kind,text) {
+    if (!probe || probe.id !== id) return false;
+    if (kind === 'out') {
+      const match = /^moss:(cli|host|python|git|node|https):(ok|bad)$/.exec(text);
+      if (match) probe.result(match[1],match[2]);
+    } else if (kind === 'exit' || kind === 'error') {
+      probe.finish(kind === 'exit' && text === '0' ? '' : '命令中断，请检查本机引擎');
+    }
+    return true;
+  }
+  function checks(back = Workbench.features) {
+    const tests = [
+      ['cli','Codex CLI','读取版本','codex --version','请先启动本机 Codex'],
+      ['host','工具宿主','启动 Code Mode 宿主','/root/.codex-mobile/bin/codex-code-mode-host --help','重新连接本机 Codex 以补齐宿主'],
+      ['python','Python 3','写入并读回临时文件',`python3 -IB -c 'import pathlib, tempfile, ssl, sqlite3
+with tempfile.TemporaryDirectory() as d:
+ p = pathlib.Path(d) / "probe"
+ p.write_bytes(b"MossTerm")
+ if p.read_bytes() != b"MossTerm": raise OSError()'`,'检查存储空间，再重新连接本机 Codex'],
+      ['git','Git','读取版本','git --version','请在终端检查 Git 安装'],
+      ['node','Node.js','运行脚本','node -e "process.exit(0)"','请在终端检查 Node.js 安装'],
+      ['https','HTTPS','访问 example.com','curl -q -fsS --max-time 8 --connect-timeout 5 -o /dev/null https://example.com/','检查网络、curl 和系统时间']
+    ];
+    const demo = !!appInfo.demo;
+    const rows = tests.map(([key,title,note]) =>
+      '<div class="probe-row" data-check="'+key+'"><div><b>'+title+'</b><small>'+note+'</small></div><span>未检查</span></div>');
+    const stop = (message) => {
+      if (!probe) return;
+      const id = probe.id;
+      probe.finish(message);
+      try { Codex.kill(id); } catch (_) {}
+    };
+    Workbench.page('本机工具自检',{
+      body:'<section class="probe-card"><header>'+icon('term')+'<h3>手机上的 Ubuntu</h3></header>'+
+        '<p id="probeStatus" role="status">'+(demo?'离线演示不执行命令，请在应用内自检。':'在本机终端执行，不使用模型额度。')+'</p>'+
+        rows.slice(0,-1).join('')+'<button class="action full" id="probeLocal">检查本机工具</button></section>'+
+        '<section class="probe-card">'+rows.at(-1)+'<p id="networkStatus" role="status" hidden></p><button class="full" id="probeNetwork">检查联网</button></section>'+
+        Workbench.note('联网检查只访问 example.com。结果反映本机终端能力，模型能否搜索网页还取决于渠道与授权。'),
+      back, dispose:()=>stop('已停止')
+    });
+    const local = $('#probeLocal'), network = $('#probeNetwork');
+    const buttons = [local,network];
+    if (demo) { local.disabled = network.disabled = true; return; }
+    function start(button,items) {
+      if (probe) return stop('已停止');
+      const status = $(button === local ? '#probeStatus' : '#networkStatus');
+      status.hidden = false;
+      const pending = new Map(items.map(test=>[test[0],test]));
+      const paint = (test,state,label) => {
+        const row = $('[data-check="'+test[0]+'"]');
+        row.dataset.state = state;
+        $('span',row).textContent = label;
+        $('small',row).textContent = state === 'bad' ? test[4] : test[2];
+      };
+      let ok = 0;
+      const command = items.map(([key,,,cmd]) =>
+        'if '+cmd+' >/dev/null 2>&1; then echo moss:'+key+':ok; else echo moss:'+key+':bad; fi').join('\n');
+      let id;
+      try { id = Codex.exec(command); } catch (_) {}
+      if (!id || id === '-1') { status.textContent = '终端无法启动，请先连接本机引擎'; return; }
+      const title = button.textContent;
+      for (const b of buttons) b.disabled = button !== b;
+      button.textContent = '停止检查';
+      status.textContent = '正在检查…';
+      for (const test of items) paint(test,'run','检查中');
+      const timer = setTimeout(()=>stop('检查超时，请检查本机引擎'),20000);
+      probe = {
+        id,
+        result(key,state) {
+          const test = pending.get(key);
+          if (!test) return;
+          pending.delete(key);
+          if (state === 'ok') ok++;
+          paint(test,state,state === 'ok' ? '通过' : '未通过');
+        },
+        finish(message) {
+          clearTimeout(timer);
+          probe = null;
+          for (const test of pending.values()) paint(test,'idle','未完成');
+          button.textContent = title;
+          for (const b of buttons) b.disabled = false;
+          status.textContent = message || (pending.size ? '未收到完整结果，请重试' :
+            button === local ? '本机工具 · '+ok+' / '+items.length+' 项通过' : ok ? '网站可访问' : '网站不可达');
+        }
+      };
+    }
+    local.onclick = ()=>start(local,tests.slice(0,-1));
+    network.onclick = ()=>start(network,tests.slice(-1));
+  }
   function open(previous=Workbench.features){
     const info=nativeState();let app=appInfo;
     try{app={...appInfo,...json(Codex.info())};}catch(_){}
@@ -353,6 +445,7 @@ const LocalEngine=(()=>{
       body:`<div class="profile"><h3>${esc($('#engineStatus').textContent)}</h3><p>${esc(Picker.direct()?'纯聊天 · '+modelValue('model'):state.cwd)}</p><b>${esc(state.engine==='antigravity'?'Antigravity':state.channel?Workbench.profile()?.name||'渠道已移除':'Codex 默认')}</b></div>
         <div class="foot-row"><button id="runtimeRefresh">刷新</button><button id="runtimeStop" ${blocked?'disabled':''}>停止</button><button class="action" id="runtimeStart" ${busy || unavailable?'disabled':''}>${unavailable?'不可用':live?'重新连接':'启动'}</button></div>
         ${offerDirect?'<div class="engine-guide">'+Workbench.note(issue || '本机引擎未连接。可选择自定义 HTTPS 服务，只发送文字。')+'<button class="link" id="runtimeDirect">选择纯聊天渠道</button></div>':''}
+        <button class="row" id="runtimeChecks">${icon('term')}本机工具自检${icon('right')}</button>
         <label class="row"><input type="checkbox" id="runtimeAuto" ${autoStart()?'checked':''}>打开编程对话时自动启动本机引擎</label>`+
         Workbench.note('仅可停止空闲引擎。停止后仍保留项目和聊天记录，待发消息会暂停。手动选择会话时会尝试连接。')+
         '<h3 class="section-title">运行状态</h3><dl class="engine-list">'+details.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl>'+
@@ -361,6 +454,7 @@ const LocalEngine=(()=>{
       foot:'<button class="link full" id="runtimeCopy">复制诊断摘要</button>',back:previous
     });
     if(offerDirect)$('#runtimeDirect').onclick=()=>Workbench.go('direct');
+    $('#runtimeChecks').onclick=()=>checks(()=>open(previous));
     $('#runtimeRefresh').onclick=()=>open(previous);
     $('#runtimeAuto').onchange=e=>{
       try {storage.setItem(key,e.target.checked?'on':'off');}
@@ -376,5 +470,5 @@ const LocalEngine=(()=>{
       stopped();open(previous);
     };
   }
-  return {autoStart,askBeforeInstall,record,permissions,stopped,open,fullAccess,setFullAccess,permissionValue,permissionLabel,startupModes,applyStartupMode};
+  return {checks,acceptCheck,autoStart,askBeforeInstall,record,permissions,stopped,open,fullAccess,setFullAccess,permissionValue,permissionLabel,startupModes,applyStartupMode};
 })();

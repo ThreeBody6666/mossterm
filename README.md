@@ -2,7 +2,7 @@
 
 MossTerm（原 Codex Mobile）是一个独立的 Android 开源移动研发工作台，基于 WebView、Ubuntu / PRoot 和 ACP 桥，支持浏览编辑项目、与 Codex / 反重力 / 自定义模型商对话、查询官方订阅额度与运行本机终端命令。项目与 OpenAI、DeepSeek 和 Antigravity 均无隶属关系。
 
-**当前开发版本为 MossTerm 0.10.7（vc129）**。版本号由 [version.json](version.json) 管理。详见[更新记录](CHANGELOG.md)和[预览包升级说明](HANDOFF.md#当前开发包)。
+**当前开发版本为 MossTerm 0.10.8（vc130）**。版本号由 [version.json](version.json) 管理。详见[更新记录](CHANGELOG.md)和[预览包升级说明](HANDOFF.md#当前开发包)。
 
 从 [GitHub Releases](https://github.com/ThreeBody6666/mossterm/releases/latest) 下载带 ARM64 Ubuntu 运行时的完整 APK。
 
@@ -13,6 +13,18 @@ MossTerm（原 Codex Mobile）是一个独立的 Android 开源移动研发工�
 ![从左到右依次为旧版首页、0.10.7 首页和加号工具面板，画面来自离线演示](docs/assets/preview-home-107.webp)
 
 从左到右依次为旧版首页、0.10.7 首页和「＋」工具面板。另见[会话记录的浅色和深色对比](docs/assets/history-v94.webp)。
+
+### 0.10.8 会话与工具
+
+回复完成后，标题旁显示工具次数或失败数，点标题展开过程。点代码栏的换行图标可在当前代码块切换自动换行。阅读上文时收到新回复，点「新内容」回到底部。
+
+在「全部功能」搜索「自检」，点「检查本机工具」运行 Codex 版本、宿主启动、Python 临时文件读写、Git 和 Node.js 检查。「检查联网」另行访问 example.com。离线演示里两个按钮禁用。
+
+| 折叠与换行 | 展开执行过程 | 本机工具自检 |
+| --- | --- | --- |
+| ![深色会话](docs/assets/reading-108.png) | ![浅色过程卡](docs/assets/steps-108.png) | ![自检结果](docs/assets/checks-108.png) |
+
+会话图使用示例数据。自检图来自 Chromium 测试页，命令在 ARM64 隔离环境中执行，结果回传给界面。
 
 ## 免安装体验
 

@@ -286,10 +286,10 @@ stream_max_retries = 0
                        CLOUDSDK_CONFIG=str(home/'gcloud'), GOOGLE_CLOUD_DISABLE_GCE_CHECK='true',
                        GCE_METADATA_HOST='127.0.0.1:0', GCE_METADATA_IP='127.0.0.1:0',
                        DO_NOT_TRACK='1', CI='1', GRPC_PROXY=proxy, grpc_proxy=proxy)
-        cp = os.pathsep.join([str(build), str(android_json), str(sdk)])
+        cp = os.pathsep.join([str(build), str(android_json), str(sdk), str(repo/'vendor'/'shizuku'/'*')])
         try:
             subprocess.run(['javac','--release','8','-encoding','UTF-8','-classpath',cp,'-d',build,
-                            'src/CodexShellXX.java','src/HiveCoordinator.java','src/PrivilegeBroker.java','src/VirtualScreenController.java','src/MossVirtualScreenCore.java','src/MobileChannel.java','src/DirectChat.java','src/ProjectTransfer.java','src/ChatProtocol.java','src/TurnAlerts.java','src/AntigravityLogin.java','src/CodexLogin.java','src/QuotaQuery.java','src/McpConfigStore.java','src/SshHostStore.java','tools/test-native/Log.java','tools/test-native/android/util/Base64.java',
+                            'src/ImageTask.java','src/DisplayLink.java','src/shizuku/DisplayService.java','src/CodexShellXX.java','src/HiveCoordinator.java','src/PrivilegeBroker.java','src/VirtualScreenController.java','src/MossVirtualScreenCore.java','src/MobileChannel.java','src/DirectChat.java','src/ProjectTransfer.java','src/ChatProtocol.java','src/TurnAlerts.java','src/AntigravityLogin.java','src/CodexLogin.java','src/QuotaQuery.java','src/McpConfigStore.java','src/SshHostStore.java','tools/test-native/Log.java','tools/test-native/android/util/Base64.java',
                             'tools/test-native/OfflineSessionTest.java','tools/test-native/HiveCoordinatorTest.java','tools/test-native/VirtualScreenTest.java','tools/test-native/McpConfigStoreTest.java','tools/test-native/SshHostStoreTest.java'],
                            cwd=repo, check=True)
             subprocess.run([shutil.which('java'),'-cp',cp,'com.codexmobile.terminalapp.OfflineSessionTest'],

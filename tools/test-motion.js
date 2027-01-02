@@ -154,8 +154,18 @@ async function main() {
     check((await pos())[0]===0,'短距离拖动后停住再松手，回到展开位置');
     await touch('Start',300,600);await touch('Move',80,600);await frame();await touch('Cancel');await opened();
     check((await pos())[0]===0,'系统取消手势时不按距离误关');
-    await touch('Start',290,610);await touch('Move',45,610);await touch('Move',112,610);await touch('End');await opened();
-    check((await pos())[0]===0,'反向快速滑回时，即使过了距离阈值也保留抽屉');
+    // Host scheduling can stretch an immediate CDP release past the 50ms
+    // stationary threshold. Supply real event timestamps for both decisions.
+    const reversed=await evalPage(()=>{
+      const list=$('#sessionList');
+      for (const [type,x,t] of [['pointerdown',290,0],['pointermove',45,180],['pointermove',112,214],['pointerup',112,218]]) {
+        const e=new PointerEvent(type,{bubbles:true,pointerType:'touch',pointerId:58,isPrimary:true,clientX:x,clientY:610});
+        Object.defineProperty(e,'timeStamp',{value:t});list.dispatchEvent(e);
+      }
+      return panel==='drawer';
+    });
+    check(reversed,'反向快速滑回时，即使过了距离阈值也保留抽屉');
+    await opened();
     // Feed the browser a continuous drag. A 185px jump in one input sample is
     // interpreted as a fling even on an empty page and can consume the next tap.
     await touch('Start',300,610);
@@ -296,6 +306,34 @@ async function main() {
       press('pointerdown',20);press('pointermove',42);
       return quick && !button.hasAttribute('data-press');
     }),'短按有可见反馈，转为滚动时立即撤销');
+    for (const ratio of [.3,.7]) {
+      const result=await evalPage(fraction=>{
+        const sheet=$('#actions'), grip=$('.sheet-grip',sheet);
+        $('#btnAdd').click();
+        for (const a of [sheet,$('#scrim'),$('#app')].flatMap(n=>n.getAnimations())) {
+          a.pause();a.currentTime=fraction*a.effect.getTiming().duration;
+        }
+        const point=(type,y)=>grip.dispatchEvent(new PointerEvent(type,{
+          bubbles:true,clientX:150,clientY:y,pointerType:'touch',pointerId:55,isPrimary:true
+        }));
+        const read=()=>[sheet.getBoundingClientRect().top,getComputedStyle(sheet).clipPath,+getComputedStyle($('#scrim')).opacity];
+        const from=read();
+        point('pointerdown',250);
+        const held=read();
+        point('pointermove',280);
+        const moved=read();
+        point('pointercancel',280);
+        return {from,held,moved};
+      },ratio);
+      const {from,held,moved}=result;
+      check(Math.abs(from[0]-held[0])<1 && held[1]===from[1] && moved[1]===from[1] &&
+        Math.abs(held[2]-from[2])<.01 && Math.abs(moved[0]-held[0]-30)<1,
+        '加号展开到 '+ratio*100+'% 接手拖动保留圆角、缩放和遮罩',result);
+      await opened('actions');
+      check(await evalPage(()=>!$('#actions').style.clipPath && !$('#actions').style.opacity &&
+        !$('#actions').style.transform && !$('#app').style.transform),'取消后不残留剪裁和缩放');
+      await evalPage(()=>closePanel());await settled();
+    }
     const reveal=await evalPage(()=>{
       const sheet=$('#actions');
       window.clickFeedback=[];
@@ -338,7 +376,9 @@ async function main() {
       closePanel();return ok && $('#drawer').hidden && $('#scrim').hidden && !panelExit;
     });
     check(reduced,'减少动态效果下打开、切换分类与关闭均无位移动画');
-    await settled();check(!faults.length,'本地动效测试无页面故障或网络请求',faults);
+    await settled();
+    await require('./reading-cases')(page,check,capture);
+    check(!faults.length,'本地动效测试无页面故障或网络请求',faults);
     console.log('ALL PASS',passed);
   } finally { await b.close(); }
 }

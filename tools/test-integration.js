@@ -66,7 +66,7 @@ async function test() {
         try { return await route.fulfill({json:{value:await call(params.method,params)}}); }
         catch(e) { errors.push(String(e));return route.fulfill({status:500}); }
       }
-      if (url.origin===base && /^\/(index\.html|(?:app|workbench|picker|hive|vscreen|mcp|ssh|plugins)\.(js|css)|conversation\.js|workspace\.js|project\.js|library\.js|(?:studio|chat)\.svg)$/.test(url.pathname)) {
+      if (url.origin===base && /^\/(index\.html|(?:app|workbench|picker|hive|vscreen|mcp|ssh|plugins)\.(js|css)|conversation\.js|workspace\.js|project\.js|library\.js|art\.js|motion\.css|(?:studio|chat)\.svg)$/.test(url.pathname)) {
         return route.fulfill({path:path.join(assets,url.pathname.slice(1))});
       }
       errors.push(url.href);return route.abort();

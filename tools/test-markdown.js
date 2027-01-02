@@ -21,6 +21,24 @@ function check(name, cond, extra = '') {
   if (!cond) fail++;
 }
 
+const streamMarkdown = vm.runInContext('streamMarkdown', sandbox);
+for (const sample of [
+  '前言\r\n\r\n### 标题\n\n第一行\n列一 | 列二\n---|---\nA|B\n\n结尾',
+  '开头\n\n1. 项目\n    - 子项\n2. 第二项\n\n> 引用\n> ~~~js\n> let n = 0;\n> ~~~\n\n完成',
+  '甲\n\n乙\n\n丙\n\n```js\nconst x = "<tag>";\n```\n\n[链接](https://example.com)',
+  '开头\n\n短句\n\n列一|列二\n-----|----\n1|2\n\n- [ ] 待办\n- [x] 已做',
+]) {
+  let prev, mismatch = -1;
+  for (let i=0;i<=sample.length;i++) {
+    const prefix = sample.slice(0,i);
+    prev = streamMarkdown(prefix,prev);
+    if (prev.blocks.join('') !== md(prefix)) { mismatch = i; break; }
+  }
+  const reset = streamMarkdown('改写回复',prev);
+  check('逐字流式解析与整段结果一致，改写后重置 '+sample.slice(0,2),mismatch < 0 &&
+    reset.keep === 0 && reset.blocks.join('') === md('改写回复'),mismatch < 0 ? '' : 'at '+mismatch);
+}
+
 console.log('=== 1. GFM 表格 ===');
 {
   const out = md('|列|值|\n|---|---|\n|项目|42|');

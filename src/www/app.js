@@ -813,8 +813,15 @@ function openSettings() {
 /* Message rendering. Update only the active row at most once per frame. */
 const messageNodes = new WeakMap();
 let scrollQueued = false;
+function showNewContent(unread) {
+  const jump = $('#jump');
+  if (jump.classList.contains('unread') === unread) return;
+  jump.classList.toggle('unread',unread);
+  jump.setAttribute('aria-label',unread ? '有新内容，回到最新消息' : '回到最新消息');
+}
 function setJumpVisible(show) {
   const j = $('#jump');
+  if (!show) showNewContent(false);
   j.classList.toggle('show', !!show);
   j.setAttribute('aria-hidden', String(!show));
   j.tabIndex = show ? 0 : -1;
@@ -1045,6 +1052,10 @@ function syncTurnHead(m, liveLabel) {
 function messageHTML(m) {
   const user = m.role === 'user';
   const head = m.tool || m.commentary || user || m._hasTurnHead ? '' : `<div class="mhead"><span class="mark">${icon(Picker.direct()?'chat':Picker.anti()?'orbit':'run')}</span>${Picker.label()}<span class="stamp">${esc(displayModelName(m.model))}</span></div>`;
+  return head + '<div class="mbody">' + msgBodyHTML(m) + '</div>' + messageActionsHTML(m);
+}
+function messageActionsHTML(m) {
+  const user = m.role === 'user';
   let actions = '';
   if (!m.tool && !m.commentary && !m.pending && !m.streaming) {
     if (m.text) actions += `<button data-action="copy" aria-label="复制消息">${icon('copy')}</button>`;
@@ -1052,7 +1063,7 @@ function messageHTML(m) {
     if (m.text) actions += Workbench.messageActions(m);
     if (!user && (m.error || m.stopped || m.interrupted)) actions += '<button data-action="restore">重新编辑问题</button>';
   }
-  return head + `<div class="mbody">${msgBodyHTML(m)}</div>` + (actions ? `<div class="macts">${actions}</div>` : '');
+  return actions ? '<div class="macts">' + actions + '</div>' : '';
 }
 function messageNode(m) {
   const node = document.createElement('article');
@@ -1065,6 +1076,12 @@ function messageNode(m) {
     if (!button) return;
     if (button.dataset.action?.startsWith('art')) return Artwork.action(button.dataset.action,m);
     switch (button.dataset.action) {
+      case 'wrapCode': {
+        const block = button.closest('.code');
+        const wrap = block.classList.toggle('wrap');
+        button.setAttribute('aria-pressed',String(wrap));
+        break;
+      }
       case 'code': copyText(button.closest('.code').querySelector('code').textContent); break;
       case 'copy': copyText(m.text); break;
       case 'edit': editPrompt(m); break;
@@ -1122,6 +1139,56 @@ function render() {
   else feed.scrollTop = 0;
 }
 const scheduled = new WeakSet(), renderedAt = new WeakMap(), deferredRender = new WeakMap();
+// Preserve selection, focus, horizontal scroll and per-block wrapping during a
+// stream. Only parse changed HTML into DOM nodes. Keep one cache per live body.
+const liveMarkdown = new WeakMap();
+function patchBlock(old, fresh) {
+  if (old.nodeType === 3 && fresh.nodeType === 3 && fresh.data.startsWith(old.data)) {
+    old.appendData(fresh.data.slice(old.length));
+    return;
+  }
+  const wrapped = old.nodeType === 1 && fresh.nodeType === 1 &&
+    old.matches('.code.wrap') && fresh.matches('.code');
+  if (old.nodeType !== 1 || fresh.nodeType !== 1 || old.tagName !== fresh.tagName ||
+      (!wrapped && (old.attributes.length !== fresh.attributes.length ||
+       Array.from(fresh.attributes).some(attr => old.getAttribute(attr.name) !== attr.value)))) {
+    old.replaceWith(fresh);
+    return;
+  }
+  if (old.matches('.code')) {
+    const lang = $('.bar span',fresh);
+    if ($('.bar span',old).textContent !== lang.textContent) $('.bar span',old).replaceWith(lang);
+    patchBlock($('code',old),$('code',fresh));
+    return;
+  }
+  const nodes = Array.from(fresh.childNodes);
+  while (old.childNodes.length > nodes.length) old.lastChild.remove();
+  for (let i=0;i<nodes.length;i++) {
+    const current = old.childNodes[i];
+    if (!current) old.appendChild(nodes[i]);
+    else if (!current.isEqualNode(nodes[i])) patchBlock(current,nodes[i]);
+  }
+}
+function patchAnswer(node,m) {
+  const body = $('.mbody',node);
+  const prev = liveMarkdown.get(body);
+  const next = streamMarkdown(m.text,prev);
+  const fragment = document.createElement('template');
+  if (!prev) body.replaceChildren();
+  while (body.children.length > next.blocks.length) body.lastElementChild.remove();
+  for (let i=next.keep;i<next.blocks.length;i++) {
+    if (prev?.blocks[i] === next.blocks[i]) continue;
+    fragment.innerHTML = next.blocks[i];
+    const fresh = fragment.content.firstElementChild;
+    if (!body.children[i]) body.appendChild(fresh);
+    else patchBlock(body.children[i],fresh);
+  }
+  if (m.streaming) liveMarkdown.set(body,next);
+  else {
+    liveMarkdown.delete(body);
+    node.insertAdjacentHTML('beforeend',messageActionsHTML(m));
+  }
+}
 function patchMsg(m, follow = true) {
   // Long streams should leave room for touch input. Always flush a completed turn immediately.
   if (!m.streaming && deferredRender.has(m)) {
@@ -1149,16 +1216,18 @@ function patchMsg(m, follow = true) {
       if (follow) scrollBottom();
       return;
     }
-    const scrollers='.table-scroll,.code pre';
-    const offsets=$$(scrollers,node).map(el=>el.scrollLeft);
-    node.innerHTML = messageHTML(m);
-    if (m.art) Artwork.watch(node);
+    if (m._hasTurnHead && !m.error && !m.stopped && !m.interrupted && !m.art &&
+        (m.streaming || liveMarkdown.has($('.mbody',node))) && node.insertAdjacentHTML) {
+      patchAnswer(node,m);
+    } else {
+      node.innerHTML = messageHTML(m);
+      if (m.art) Artwork.watch(node);
+    }
     if (m._hasTurnHead) {
       node.classList.toggle('empty-turn', !String(m.text || '').trim() && !m.error && !m.stopped && !m.interrupted);
       syncTurnHead(m);
     }
     renderedAt.set(m,Date.now());
-    if (offsets.some(Boolean)) $$(scrollers,node).forEach((el,i)=>{if(offsets[i])el.scrollLeft=offsets[i];});
     if (follow) scrollBottom();
   });
 }
@@ -1475,6 +1544,7 @@ function handleAcpEvent(kind, text) {
 function appendChunk(text) {
   const m = state.acpMsg;
   if (!m || state.stopping || typeof text !== 'string' || !text) return;
+  if (!stickBottom) showNewContent(true);
   const firstDirectChunk = !m.text && m.engine === 'direct';
   if (m.boundary && m.text) m.text += '\n\n';
   m.boundary = false; m.pending = false; m.status = ''; m.text += text;
@@ -1573,6 +1643,7 @@ function upsertAcpTool(u) {
     $('#feed').insertBefore(node,messageNodes.get(state.acpMsg));
   }
   const t = m.tool;
+  if (!stickBottom) showNewContent(true);
   const prevStatus = t.status;
   if (u.kind) t.kind = String(u.kind);
   const cmd = u.rawInput?.command || u.rawInput?.cmd;
@@ -1589,13 +1660,16 @@ function upsertAcpTool(u) {
   if (diff) { t.diff = diff; t.diffStats = diffStats(diff); }
   const code = toolExitCode(u);
   if (code !== null) t.exitCode = code;
+  // ACP completion acknowledges the call. A command may still exit unsuccessfully.
+  if (t.status === 'ok' && t.kind === 'execute' && Number.isFinite(t.exitCode) && t.exitCode !== 0) t.status = 'bad';
   const duration = u.rawOutput?.durationMs ?? u.rawInput?.durationMs;
   if (typeof duration === 'number' && Number.isFinite(duration)) t.durationMs = duration;
   else if (prevStatus === 'run' && t.status !== 'run' && t.startedAt && t.durationMs == null) t.durationMs = Math.max(0, Date.now() - t.startedAt);
   if (t.status === 'bad' && prevStatus !== 'bad') t.open = true;
   if (state.acpMsg) {
-    const label = t.status === 'run'
-      ? '执行中'
+    const running = Object.values(state.acpTools).filter(item => item.tool.status === 'run').length;
+    const label = running
+      ? running > 1 ? '正在执行 ' + running + ' 项' : '执行中'
       : t.status === 'bad' ? '工具失败' : '处理中…';
     syncTurnHead(state.acpMsg, label);
   }
@@ -2010,6 +2084,7 @@ window.onNative = function (id,kind,text,connectionId,turnId) {
   if (id === 'acp' && (connectionId || ACP.connectionId) && connectionId !== ACP.connectionId) return;
   if (id === 'acp' && turnId && turnId !== state.acpMsg?.turnId) return;
   if (id === 'acp') return handleAcpEvent(kind,text);
+  if (LocalEngine.acceptCheck(id,kind,text)) return;
   if (Workbench.native(id,kind,text) || Project.accept(id,kind,text)) return;
   if (httpBridge && id === httpBridge.job) return acceptBridgeOutput(httpBridge,kind,text);
   if (files?.accept(id,kind,text)) return;
@@ -2085,6 +2160,8 @@ function resetSheetDrag() {
   if (!d?.tracking) return;
   const sheet=d.node, shade=$('#scrim');
   if (sheet.hasAttribute('data-add')) {
+    sheet.style.removeProperty('clip-path');
+    sheet.style.removeProperty('opacity');
     const app=$('#app');
     delete app.dataset.held;
     app.style.removeProperty('transform');
@@ -2172,10 +2249,16 @@ function bindSheetDrag() {
       const ratio=d.offset<d.start ?
         d.opacity+(1-d.opacity)*(d.start-d.offset)/Math.max(.01,d.start) :
         d.opacity*(d.travel-d.offset)/Math.max(.01,d.travel-d.start);
-      sheet.style.transform='translate3d(0,'+d.offset.toFixed(1)+'px,0)';
+      sheet.style.transform='translate3d(0,'+d.offset.toFixed(1)+'px,0)'+d.scale;
       const progress=Math.max(0,Math.min(1,ratio));
       shade.style.opacity=String(progress);
-      if (sheet.hasAttribute('data-add') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (d.reveal) {
+        // Keep the current reveal mask and origin when a finger catches the
+        // plus animation. Release resumes from this exact painted surface.
+        if (d.clip) {
+          sheet.style.clipPath=d.clip;
+          sheet.style.opacity=d.alpha;
+        }
         const app=$('#app');
         app.dataset.held='';
         app.style.transform='scale('+(1-.04*progress)+')';
@@ -2191,11 +2274,15 @@ function bindSheetDrag() {
       if (!inHead && (sheet.scrollTop>0 || (scroller!==sheet && scroller.scrollTop>0))) return;
       const rect=sheet.getBoundingClientRect();
       if (!rect.height) return;
-      const transform=getComputedStyle(sheet).transform;
-      const start=transform==='none' ? 0 : Math.max(0,new DOMMatrixReadOnly(transform).m42);
+      const painted=getComputedStyle(sheet);
+      const matrix=new DOMMatrixReadOnly(painted.transform==='none' ? undefined : painted.transform);
+      const start=Math.max(0,matrix.m42);
+      const reveal=sheet.hasAttribute('data-add') && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const catching=reveal && sheet.getAnimations?.().some(a=>a.transitionProperty==='clip-path');
       sheetDrag={node:sheet,id:e.pointerId,x:e.clientX,y:e.clientY,time:e.timeStamp,last:e.clientY,velocity:0,
+        reveal,clip:catching?painted.clipPath:'',alpha:painted.opacity,scale:catching?' scale('+matrix.a+')':'',
         start,offset:start,travel:rect.height+20,opacity:+getComputedStyle(shade).opacity};
-      if (start>.5) track(sheetDrag,start);
+      if (start>.5 || catching) track(sheetDrag,start);
     });
     sheet.addEventListener('pointermove',e=>{
       const d=sheetDrag;
@@ -2284,6 +2371,7 @@ function hidePanel(swap=false) {
   if (panel==='modelPicker') Picker.cancelDrag();
   if (!panel) return;
   if (panel==='drawer') resetDrawerDrag();
+  if (panel==='vscreenPanel') VScreen.hide();
   if (sheetDrag?.moving) sheetDrag.node.dataset.pulled='';
   if (sheetDrag) resetSheetDrag();
   const clear=panel==='files' ? files.close() :

@@ -28,11 +28,34 @@ const VScreen = (() => {
   let apps = [{ pkg: 'com.codexmobile.terminalapp', label: 'MossTerm 本应用' }];
   let dragStart = null;
 
+  function discardFrame(note='') {
+    session++;
+    dragStart=null;
+    frameDataUrl='';
+    frameNote=note;
+    clearProposal();
+    if (typeof Hive!=='undefined') Hive.attachFrame?.(null);
+  }
+
+  function applyState(next) {
+    if (!next || typeof next!=='object' || !('state' in next)) return;
+    const merged = Object.assign({},st,next);
+    if (merged.state!=='RUNNING' || ['displayId','width','height','orientation'].some(k=>merged[k]!==st[k])) {
+      discardFrame();
+    }
+    st=merged;
+  }
+
+  function hide() {
+    stopAutoTimer();
+    dragStart=null;
+  }
+
   function syncFromNative() {
     if (!has('vscreenState')) return;
     try {
       const next = json(Codex.vscreenState());
-      if (next && typeof next === 'object' && 'state' in next) st = Object.assign({}, st, next);
+      applyState(next);
       if (st.orientation === 'landscape' || st.orientation === 'portrait') desiredOrientation = st.orientation;
     } catch (_) {}
   }
@@ -61,7 +84,7 @@ const VScreen = (() => {
 
   function updateAutoTimer() {
     stopAutoTimer();
-    if (autoRefresh && st.state === 'RUNNING' && panel === 'vscreenPanel') {
+    if (!document.hidden && autoRefresh && st.state === 'RUNNING' && panel === 'vscreenPanel') {
       autoTimer = setInterval(() => {
         if (panel !== 'vscreenPanel' || st.state !== 'RUNNING') return stopAutoTimer();
         capture();
@@ -103,7 +126,7 @@ const VScreen = (() => {
     if (has('vscreenSetEnabled')) {
       try {
         const r = json(Codex.vscreenSetEnabled(st.enabled));
-        if (r && 'state' in r) st = Object.assign({}, st, r);
+        applyState(r);
       } catch (_) {}
     } else if (!st.enabled) {
       st.state = 'IDLE';
@@ -223,7 +246,7 @@ const VScreen = (() => {
   }
 
   function stop() {
-    stopAutoTimer();
+    hide(); discardFrame();
     if (has('vscreenStop')) {
       try { Codex.vscreenStop(); syncFromNative(); } catch (_) {}
     } else {
@@ -237,7 +260,7 @@ const VScreen = (() => {
   }
 
   function emergencyStop() {
-    stopAutoTimer();
+    hide(); discardFrame();
     if (has('vscreenEmergencyStop')) {
       try { Codex.vscreenEmergencyStop(); syncFromNative(); } catch (_) {}
     } else {
@@ -303,12 +326,12 @@ const VScreen = (() => {
   }
 
   function capture() {
-    if (st.state !== 'RUNNING') return;
+    if (panel!=='vscreenPanel' || document.hidden || st.state !== 'RUNNING') return;
     if (has('vscreenCapture')) {
       try {
         const r=json(Codex.vscreenCapture());
-        if (r?.error) { syncFromNative(); frameNote=r.error; frameDataUrl=''; render(); }
-      } catch (_) { toast('无法刷新副屏'); }
+        if (r?.error) { syncFromNative(); discardFrame(r.error); render(); }
+      } catch (_) { discardFrame('无法刷新副屏'); render(); }
     } else {
       frameDataUrl = makeSimFrame('MossTerm 虚拟屏 #' + st.displayId, '动作数 ' + st.actionsUsed + '/' + st.maxActions);
       render();
@@ -380,29 +403,21 @@ const VScreen = (() => {
       return true;
     }
     if (kind === 'state') {
-      if (data.displayId!==st.displayId || data.state!=='RUNNING') {
-        session++; dragStart=null; clearProposal(); frameDataUrl=''; frameNote='';
-        if (typeof Hive!=='undefined') Hive.attachFrame?.(null);
-      }
-      st = Object.assign({}, st, data);
+      applyState(data);
       if (st.state !== 'RUNNING') { frameDataUrl=''; frameNote=''; stopAutoTimer(); }
       render();
       renderSummary();
     } else if (kind === 'frame') {
-      if (st.state!=='RUNNING') return true;
+      if (st.state!=='RUNNING' || (data.displayId!=null && data.displayId!==st.displayId)) return true;
       if (data.ok && data.unchanged) return true;
       if (data.ok && data.base64) {
         const mime = data.mime === 'image/jpeg' ? 'image/jpeg' : 'image/png';
         frameDataUrl = `data:${mime};base64,${data.base64}`;
         frameNote = '';
       } else if (data.secureBlocked) {
-        dragStart=null;
-        clearProposal();
-        frameDataUrl = '';
-        frameNote = data.error || '当前界面受 FLAG_SECURE 保护，已拒绝绕过';
-      } else if (data.error) {
-        dragStart=null;
-        frameDataUrl=''; frameNote = data.error==='no frame'?'请选择下方应用投屏':data.error;
+        discardFrame(data.error || '当前界面受 FLAG_SECURE 保护');
+      } else {
+        discardFrame(data.error==='no frame'?'请选择下方应用投屏':data.error || '无法读取副屏画面');
       }
       render();
     }
@@ -593,9 +608,10 @@ const VScreen = (() => {
         w = drawW;
       }
     }
+    if (clientX<left || clientY<top || clientX>left+w || clientY>top+h) return null;
     const rx = Math.max(0, Math.min(1, (clientX - left) / Math.max(1, w)));
     const ry = Math.max(0, Math.min(1, (clientY - top) / Math.max(1, h)));
-    return [Math.round(rx * (st.width || 720)), Math.round(ry * (st.height || 1280))];
+    return [Math.round(rx * (st.width-1)), Math.round(ry * (st.height-1))];
   }
 
   function bind() {
@@ -615,7 +631,7 @@ const VScreen = (() => {
     $('#vsSearch').oninput=render;
     document.addEventListener('visibilitychange',()=>{
       if (panel!=='vscreenPanel') return;
-      if (document.hidden) stopAutoTimer();
+      if (document.hidden) hide();
       else if (st.state==='RUNNING') { capture(); updateAutoTimer(); }
       else if (['auto','shizuku'].includes(st.privilege.preferred)) probe(true);
     });
@@ -660,8 +676,10 @@ const VScreen = (() => {
     stage.onpointerdown = e => {
       if (e.target.closest('[data-vs-quick-enable]')) return;
       if (st.state !== 'RUNNING' || !frameDataUrl || !e.isPrimary || e.button!==0) return;
+      const pt=stageCoords(stage,e.clientX,e.clientY);
+      if (!pt || panel!=='vscreenPanel') return;
       try { stage.setPointerCapture?.(e.pointerId); } catch (_) {}
-      dragStart = { id: e.pointerId, cx: e.clientX, cy: e.clientY, pt: stageCoords(stage, e.clientX, e.clientY) };
+      dragStart = { id: e.pointerId, cx: e.clientX, cy: e.clientY, pt };
     };
     stage.onpointercancel = stage.onlostpointercapture = e => {
       if (dragStart?.id === e.pointerId) dragStart = null;
@@ -672,9 +690,10 @@ const VScreen = (() => {
       dragStart = null;
       try { if (stage.hasPointerCapture?.(startPt.id)) stage.releasePointerCapture(startPt.id); } catch (_) {}
       const dx = e.clientX - startPt.cx, dy = e.clientY - startPt.cy;
+      const endPt = stageCoords(stage,e.clientX,e.clientY);
+      if (!endPt || panel!=='vscreenPanel') return;
       showRipple(stage, e.clientX, e.clientY);
       if (Math.hypot(dx, dy) >= 18) {
-        const endPt = stageCoords(stage, e.clientX, e.clientY);
         doAction('swipe', startPt.pt[0], startPt.pt[1], endPt[0], endPt[1]);
       } else {
         doAction('tap', startPt.pt[0], startPt.pt[1]);
@@ -692,7 +711,9 @@ const VScreen = (() => {
       const rect = stage.getBoundingClientRect();
       const cx = e.detail ? e.clientX : rect.left + rect.width / 2;
       const cy = e.detail ? e.clientY : rect.top + rect.height / 2;
-      const [x, y] = stageCoords(stage, cx, cy);
+      const pt = stageCoords(stage, cx, cy);
+      if (!pt || panel!=='vscreenPanel') return;
+      const [x,y] = pt;
       showRipple(stage, cx, cy);
       doAction('tap', x, y);
     };
@@ -707,5 +728,5 @@ const VScreen = (() => {
     renderSummary();
   }
 
-  return { open, bind, accept, suggest, renderSummary, setTab, emergencyStop, state: () => st };
+  return { open, hide, bind, accept, suggest, renderSummary, setTab, emergencyStop, state: () => st };
 })();

@@ -312,11 +312,17 @@ public final class MossVirtualScreenCore {
                         if (img != null) {
                             try {
                                 Image.Plane plane = img.getPlanes()[0];
-                                int stride = plane.getRowStride() / plane.getPixelStride();
-                                Bitmap padded = Bitmap.createBitmap(stride, img.getHeight(), Bitmap.Config.ARGB_8888);
-                                padded.copyPixelsFromBuffer(plane.getBuffer());
-                                Bitmap b = Bitmap.createBitmap(padded,0,0,img.getWidth(),img.getHeight());
-                                if (lastFrame == null || !lastFrame.sameAs(b)) { lastFrame = b; frameSeq++; }
+                                Bitmap b = Bitmap.createBitmap(img.getWidth(), img.getHeight(), Bitmap.Config.ARGB_8888);
+                                b.copyPixelsFromBuffer(VirtualScreenController.packedRgba(plane.getBuffer(),
+                                        img.getWidth(), img.getHeight(), plane.getPixelStride(), plane.getRowStride()));
+                                synchronized (this) {
+                                    if (!frameRunning || !running || (lastFrame != null && lastFrame.sameAs(b))) b.recycle();
+                                    else {
+                                        if (lastFrame != null) lastFrame.recycle();
+                                        lastFrame = b;
+                                        frameSeq++;
+                                    }
+                                }
                             } finally { img.close(); }
                         }
                         Thread.sleep(100);
@@ -334,16 +340,24 @@ public final class MossVirtualScreenCore {
                 if (kv.length == 2 && "since".equals(kv[0])) try { since = Long.parseLong(kv[1]); } catch (Exception ignored) {}
             }
             JSONObject o = new JSONObject();
-            if (lastFrame != null && since >= 0 && frameSeq == since) { o.put("ok", true).put("unchanged", true).put("frameSeq", frameSeq); return o.toString(); }
-            Bitmap f = lastFrame;
+            // handle() holds the same lock as the frame publisher.
+            final Bitmap f = lastFrame;
+            final long sequence = frameSeq;
+            if (f != null && since >= 0 && sequence == since) {
+                return o.put("ok", true).put("unchanged", true).put("frameSeq", sequence).toString();
+            }
             if (f == null) { o.put("ok", false).put("error", "no frame"); return o.toString(); }
             if (isBlack(f)) { o.put("ok", false).put("secureBlocked", true).put("error", SECURE_BLOCKED); return o.toString(); }
             int bw = f.getWidth(), bh = f.getHeight(), scale = Math.max(bw, bh) > 720 ? 720 : 0;
             Bitmap out = scale > 0 ? Bitmap.createScaledBitmap(f, Math.max(1, bw * 720 / Math.max(bw, bh)),
                     Math.max(1, bh * 720 / Math.max(bw, bh)), true) : f;
             ByteArrayOutputStream bo = new ByteArrayOutputStream();
-            out.compress(Bitmap.CompressFormat.JPEG, 65, bo);
-            o.put("ok", true).put("frameSeq", frameSeq).put("unchanged", false).put("width", out.getWidth())
+            try {
+                if (!out.compress(Bitmap.CompressFormat.JPEG, 65, bo)) throw new java.io.IOException("JPEG");
+            } finally {
+                if (out != f) out.recycle();
+            }
+            o.put("ok", true).put("frameSeq", sequence).put("unchanged", false).put("width", out.getWidth())
                     .put("height", out.getHeight()).put("mime", "image/jpeg")
                     .put("base64", Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP));
             return o.toString();
@@ -352,7 +366,7 @@ public final class MossVirtualScreenCore {
         private static boolean isBlack(Bitmap b) {
             for (int y = 0; y < b.getHeight(); y += Math.max(1, b.getHeight() / 16))
                 for (int x = 0; x < b.getWidth(); x += Math.max(1, b.getWidth() / 16))
-                    if (b.getPixel(x, y) != 0) return false;
+                    if ((b.getPixel(x, y) & 0x00ffffff) != 0) return false;
             return true;
         }
 
@@ -401,7 +415,9 @@ public final class MossVirtualScreenCore {
         private static String esc(String s) { return s == null ? "" : s.replace("\\", "\\\\").replace("\"", "\\\""); }
 
         private synchronized void closeInternal() {
-            running = false; frameRunning = false; active = false; lastFrame = null;
+            running = false; frameRunning = false; active = false;
+            if (lastFrame != null) lastFrame.recycle();
+            lastFrame = null;
             try { if (virtualDisplay != null) virtualDisplay.release(); } catch (Throwable ignored) {}
             try { if (imageReader != null) imageReader.close(); } catch (Throwable ignored) {}
             virtualDisplay = null; imageReader = null; displayId = -1;

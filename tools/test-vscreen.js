@@ -105,6 +105,19 @@ async function main() {
       document.querySelector('#vsStatus').textContent.includes('#3')),
       '授权后可启动虚拟屏并渲染捕获画面');
 
+    check(await page.evaluate(()=>{
+      const img=$('#vsStage img'),src=img.src;
+      onNative('vscreen','frame',JSON.stringify({displayId:5,ok:false,error:'stale'}));
+      onNative('vscreen','frame',JSON.stringify({displayId:5,ok:true,base64:'stale'}));
+      return img.isConnected && img.src===src;
+    }), '旧副屏画面与错误均不能覆盖当前帧');
+    check(await page.evaluate(()=>{
+      const stage=$('#vsStage'),r=stage.getBoundingClientRect();
+      const point={bubbles:true,isPrimary:true,button:0,pointerId:17,clientX:r.left-2,clientY:r.top+6};
+      for (const type of ['pointerdown','pointerup']) stage.dispatchEvent(new PointerEvent(type,point));
+      return vsLab.actionsUsed===0;
+    }), '画面以外的触摸不会投射到边缘像素');
+
     // 4. Touch-through tap on virtual screen stage & Back key
     const box = await page.locator('#vsStage').boundingBox();
     await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
@@ -119,7 +132,9 @@ async function main() {
     check(await page.evaluate(() => {
       const stage = document.querySelector('#vsStage');
       const base64 = stage.querySelector('img').src.split(',')[1];
-      const event = { bubbles:true, pointerId:23, isPrimary:true, button:0 };
+      const rect=stage.getBoundingClientRect();
+      const event = { bubbles:true, pointerId:23, isPrimary:true, button:0,
+        clientX:rect.left+rect.width/2,clientY:rect.top+rect.height/2 };
       stage.dispatchEvent(new PointerEvent('pointerdown', event));
       onNative('vscreen','frame',JSON.stringify({ok:false,secureBlocked:true}));
       onNative('vscreen','frame',JSON.stringify({ok:true,base64}));

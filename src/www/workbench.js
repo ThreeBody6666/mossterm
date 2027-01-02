@@ -605,7 +605,10 @@ const Workbench = (() => {
     if (index<0) return;
     const lastQuestion=state.messages.slice(0,index).reverse().find(item=>item.role==='user');
     switch (key) {
-      case 'star': m.starred=!m.starred; patchMsg(m,false); saveCurrent(); toast(m.starred?'已收藏，可在会话记录中查看':'已取消收藏'); break;
+      case 'star': m.starred=!m.starred;
+        button.setAttribute('aria-pressed',String(m.starred));
+        button.setAttribute('aria-label',m.starred?'取消收藏':'收藏消息');
+        saveCurrent(); toast(m.starred?'已收藏，可在会话记录中查看':'已取消收藏'); break;
       case 'share': share(state,m); break;
       case 'quote': inputText(Transcript.excerpt([m],4000)+'\n\n',{append:true}); break;
       case 'speak': speak(m); break;
@@ -734,7 +737,17 @@ const Workbench = (() => {
         stopped ? '<span class="step-stop">已中断</span>' : '';
       section.innerHTML = `<summary><span class="step-label">${label}</span>${badge}${icon('down')}</summary>`;
       feed.insertBefore(section, hasHead ? head : steps[0]);
-      if (hasHead) section.firstElementChild.prepend(head);
+      if (hasHead) {
+        const summary = section.firstElementChild;
+        summary.prepend(head);
+        if (calls.length && !bad && !stopped) {
+          const count = document.createElement('span');
+          count.className = 'step-count';
+          count.setAttribute('aria-hidden','true');
+          count.innerHTML = icon('term') + calls.length;
+          summary.insertBefore(count,summary.lastElementChild);
+        }
+      }
       for (const step of steps) section.appendChild(step);
       // Let the same interruptible disclosure transition handle automatic and
       // manual collapse. History and readers who scrolled up keep their anchor.
@@ -1467,12 +1480,14 @@ const Workbench = (() => {
       ['记录与设置','ssh','ssh','SSH 远程主机','手机安全遥控电脑与云服务器（0600 私钥存储）',supports('sshList')],
       ['记录与设置','settings','gear','会话设置','登录、连接和上下文用量'],
       ['记录与设置','alerts','bell','后台任务提醒','通知完成、失败或待授权的任务',supports('alertState') && supports('setAlerts')],
+      ['记录与设置','checks','term','本机工具自检','检查 Python 读写、Codex 工具宿主、Git、Node.js 和联网',supports('exec')],
       ['记录与设置','engine','run','本机引擎','查看运行环境、启动或停止空闲引擎',supports('acpStopIdle')],
       ['记录与设置','help','info','使用帮助','附件、排队、权限和存储说明'],
       ['入口','features','grid','全部功能','查找可用操作和快捷指令'],
     ].filter(item=>item[5]!==false && !(Picker.direct() && (item[0]==='项目' || item[1]==='plan')));
   }
   const aliases={changes:'git status diff commit log branch 提交 版本 历史',zip:'归档 压缩 解压 打包 zip',channels:'api key token base url 服务商 密钥 接口 responses chat completions',
+    checks:'诊断 工具 自检 python shell CLI code mode host 网络 https',
     mcp:'mcp server toml json 工具 服务 扩展 context7 github stdio sse',
     ssh:'ssh remote host server 远程 主机 电脑 服务器 密钥 私钥 遥控',
     engine:'连接 诊断 状态 ubuntu 关机 启动',permission:'授权 审批 只读 沙箱 权限',appearance:'暗色 深色 浅色 主题 字体 键盘 快捷键 enter',
@@ -1548,6 +1563,7 @@ const Workbench = (() => {
       case 'channels': return channels();
       case 'context': return contextSettings();
       case 'direct': return channels('direct');
+      case 'checks': return LocalEngine.checks();
       case 'engine': return LocalEngine.open();
       case 'alerts': return alerts();
       case 'permission':return LocalEngine.permissions();
