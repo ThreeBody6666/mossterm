@@ -1,6 +1,6 @@
 # MossTerm 交接记录
 
-更新于 2027-01-01。日常开发以 `main` 为基线，版本号由 [version.json](version.json) 管理。
+更新于 2027-01-02。日常开发以 `main` 为基线，版本号由 [version.json](version.json) 管理。
 
 ## 当前发布
 
@@ -10,6 +10,36 @@
 - 正式签名证书 SHA-256 为 `7bcb9029b8fcfc7616cac26bc79411767544d424b5739ad64a857dc3b9a87209`。签名库在仓库所有者的 GitHub 私有备份仓库中加密保存，解锁口令通过限定仓库范围的个人 Codespaces secret 注入。恢复步骤见私有仓库说明。后续正式包验签时核对上述指纹。
 
 ## 当前开发包
+
+### 当前总目标与验收标准
+
+0.10.8（vc130，代码 [f593d59](https://github.com/ThreeBody6666/mossterm/commit/f593d59)）要让手机端工具执行有可核对的结果，阅读长输出时焦点和选区稳定，副屏不接受过期画面。验收包含两种 APK、离线浏览器、真实 ARM64 运行时的本地回环、安装后的手机操作。
+
+### 已完成改动清单
+
+- [会话渲染](src/www/app.js) 的 patchAnswer、patchBlock 和 [streamMarkdown](src/www/conversation.js) 保留前文及代码换行状态。上翻时显示新内容提示。upsertAcpTool 区分命令非零退出和工具调用结束。bindSheetDrag 接手加号展开中的裁剪与缩放。
+- [过程卡](src/www/workbench.js) 的 foldSteps 增加工具计数。收藏就地更新。[工具检查](src/www/library.js) 的 checks 和 acceptCheck 接收固定格式回执，退出页面时终止检查。入口、换行图标和状态样式见 src/www/index.html、app.css、motion.css、workbench.css。
+- [虚拟屏前端](src/www/vscreen.js) 的 applyState、discardFrame、stageCoords 丢弃过期帧和越界触摸。src/VirtualScreenController.java 通过 finishCapture 绑定截图任务，packedRgba 按行去除填充。src/MossVirtualScreenCore.java 在同一锁内更新帧与序号，释放已替换的位图。
+- 测试更新涉及 tools/reading-cases.js、test-motion.js、test-markdown.js、test-vscreen.js、test-native/VirtualScreenTest.java、test-offline.py 和 test-integration.js。版本、变更及示例图见 version.json、CHANGELOG.md、README.md、docs/assets/*-108.png。
+
+### 已运行验证与真实结果
+
+- 15 组 Node 和浏览器测试共 1,090 项通过，含动效与阅读 76 项、虚拟屏 16 项、蜂巢 30 项。用带 Android JSON 的 bash tools/test-native.sh 验证 JVM，502 条 PASS。早期回归发现集成脚本缺少 Shizuku、生图及网页资源，已补齐。回滑测试使用固定时间戳避免宿主调度延迟被误判为停顿。
+- 在独立目录从缺少宿主和 Python 开始运行 src/runtime-tools.sh，退出码依次为 43、0、0。使用底包 Codex 0.177.3、匹配宿主和 Python 3.12.16，由本地模拟 Responses 服务发出 Code Mode 调用，命令成功读回临时文件并获取 example.com HTML。未验证真实模型的网页搜索。自检截图使用 Chromium 测试桥转交隔离环境的实际命令回执。
+- [源码 CI](https://github.com/ThreeBody6666/mossterm/actions/runs/53244240292) 通过，包括 Android DEX 编译。用 tools/build-release.js --preview 构建了完整包和 Lite，均通过内容、对齐、V2/V3 签名校验。两包、离线演示及三幅截图已复制到手机「下载/DSH-Go」并比对 SHA-256。
+- 将 WEB_ASSETS 指向 APK 解出的 assets/www，再次运行 node tools/test-motion.js 和 node tools/test-vscreen.js，分别通过 76 和 16 项。python3 tools/test-offline.py <运行时 bin 目录> --browser 输出 135 条 PASS，无失败和跳过。覆盖真实 ACP 握手、工具参数分段、工具结果回传、取消、重载和断流，服务端使用本地测试服务。
+
+### 未完成事项与下一步第一条指令
+
+1. 用同签名 0.10.8 预览包在手机覆盖安装，打开「全部功能 → 本机工具自检」，检查本机和联网两组结果。
+2. 已登录 Codex 的新会话执行临时文件读写与公开网页搜索，查看命令输出、搜索来源和过程收起。再验证 Shizuku 副屏旋转、黑边、急停与重开。
+3. 核对手机上加号拖拽、系统触感和高刷新率下阅读手感，记录仍可复现的问题。
+
+### 关键约束与已排雷结论
+
+包名 com.codexmobile.terminalapp.preview，沿用 0.10.7 预览证书。完整包 SHA-256 为 9b5b5ad55ce4c513a5665dd15c4f2c7679e736e8c49a92145237c073b60415aa，Lite 为 6a117c74c55ef748ee004929e3b88be57c1a4288fe714f8ad94700eddb566275。首次安装用完整包。未替用户安装、未发布 GitHub Release。不要在历史产物路径上改写已有 APK。正式签名只按私有备份流程恢复。
+
+## 0.10.7 开发记录
 
 - `0.10.7`（版本代码 `129`）为本地预览版，包名 `com.codexmobile.terminalapp.preview`。完整包用于首次安装，Lite 仅供已经初始化运行环境的预览版升级。GitHub 正式版保持 v0.10.0。
 - [动效样式](src/www/motion.css) 同时注册在 APK 与离线演示。加号面板从实际按钮位置展开，下拉时背景、遮罩和面板随手指移动。[手势处理](src/www/app.js) 覆盖反向操作、取消和系统返回。Android 触感遵守系统设置，可在「外观与输入」单独关闭。
