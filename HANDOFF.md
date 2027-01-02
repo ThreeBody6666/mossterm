@@ -2,6 +2,86 @@
 
 更新于 2027-01-02。日常开发以 `main` 为基线，版本号由 [version.json](version.json) 管理。
 
+## 反重力接手入口
+
+**开发已暂停。下一步先查手机版本。** 0.10.10 的安装命令已提交一次，但没有拿到最终回执。最后确认装好并跑过真实会话的是 0.10.9。先核对系统里实际安装的版本，再决定是否需要更新。以下计划在恢复开发后执行。历史记录里的“待办”以本节为准。
+
+| 位置 | 交接时的状态 |
+| --- | --- |
+| GitHub | [main](https://github.com/ThreeBody6666/mossterm/tree/main) 上最近的应用提交为 [8548658](https://github.com/ThreeBody6666/mossterm/commit/8548658)，0.10.10，版本代码 132。[该提交的 CI](https://github.com/ThreeBody6666/mossterm/actions/runs/53249326917) 已通过。 |
+| 本机 | 仓库相对工作区的路径为 `codexmobile/out/release-src-v0.10.0`。目录名沿用早期版本，实际版本看 `version.json`。本地分支 `feat/green-effort` 已推至远端 `main`。 |
+| 云电脑 | 家目录下的 `mossterm` 已快进至应用提交 `8548658`。交接后先检查工作区和远端最新文档。 |
+| 手机 | 预览包名 `com.codexmobile.terminalapp.preview`。完整包、Lite、离线演示和搜索样图在 `/sdcard/Download/DSH-Go/`，文件名前缀为 `MossTerm-0.10.10-`。 |
+| 公开发行 | [最新正式版](https://github.com/ThreeBody6666/mossterm/releases/latest) 为 v0.10.0。0.10.10 仅交付预览包，未创建 GitHub Release。 |
+
+### 当前总目标与验收标准
+
+让手机上的 Agent 能真实执行任务，让用户一屏看清进度、调用和结果。先验收 0.10.10 的搜索卡，再按实测问题安排下一版。
+
+- **信息密度**。参考 DSH Go 的比例。375 × 833 CSS 像素下，默认正文 14 px，工具行 32 px，连续 7 条不超过 230 px。保留手选字号。输入区完整显示常用模型名，键盘弹出时仍能发送、停止和切换模式。
+- **工具可信度**。执行中能辨认操作和目标，失败有原因，结束后思考和过程默认收成一行。点开能核对命令、输出、耗时和来源。已上翻阅读时保持位置。旧会话只存工具状态，详细验收使用新会话。
+- **既定外观**。保留松绿、电脑插画、四角星芒和 A2 过程卡。思考强度只放模型选择器，外层显示运行权限。Ultra 和 ∞ 延用绿色流光。加号从按钮展开，允许中途拖回、反向、取消和减少动态效果。
+
+### 已完成改动清单
+
+- [1c9ea63](https://github.com/ThreeBody6666/mossterm/commit/1c9ea63) 完成会话比例、五档字号、工具回执和蜂巢分席位授权。核心为 `src/www/app.js` 的 `mergeAcpTool`、`commandSummary`、`toggleTool`，`workbench.js` 的 `appearance`、`foldSteps`，`hive.js` 的 `renderReceipts`、`updatePerms`。[布局对比](docs/assets/density-109.png)使用相同模拟消息。
+- [8548658](https://github.com/ThreeBody6666/mossterm/commit/8548658) 修复六条长来源横向溢出。`renderWebReceipt` 默认显示两条，余下按需展开。`src/www/app.css` 限制网格宽度，`workbench.css` 处理展开动画，`tools/reading-cases.js` 补了窄屏回归。[搜索样图](docs/assets/search-110.png)来自浏览器。
+
+### 已运行验证与真实结果
+
+| 范围 | 结果与边界 |
+| --- | --- |
+| 0.10.9 真机 | 已登录 Codex，14 秒完成两次调用。Python 读回 `MOSS_109`，输出 `removed True`，退出码 0。网页工具返回 6 条官方文档来源，自动折叠、手动回看和收起有效。发现长标题溢出。 |
+| 0.10.10 解包检查 | 对 APK 提取的 `assets/www` 跑 `node tools/test-motion.js` 通过 88 项，搭配离线演示跑 `node tools/test-ui.js` 通过 111 项。375 px 视口下内容宽度从 577 px 降到可用的 327 px，320 px 视口下为 277 px。 |
+| 0.10.10 构建 | 完整包和 Lite 均通过内容、对齐、V2/V3 签名与文件校验。两包网页资源与仓库一致。云端会话及 Markdown 检查通过。手机上的安装结果和修复后真实搜索仍待确认。 |
+
+### 未完成事项与下一步第一条指令
+
+1. **只读核对版本**。在终端执行 `git status -sb` 和 `git log -3 --oneline`。在已获准的 Android Shell 执行下方命令。有 132 就直接验收。若仍为 131，先看原安装任务是否结束，确认未更新后再用同签名完整包覆盖。若查不到包，先核对用户空间、包名与安装记录。保留现有数据，避免重复安装。
+2. **在 132 新会话复测**。发送下方短请求。核对工具详情里的真实查询、来源和回答中的引用。多于两条时展开、收起两次，检查标题、箭头、返回最新按钮是否遮挡内容。来源不足三条时用六条固定样本补测，记录真机未覆盖的部分。
+3. **交付验收结果**。记录版本、屏宽、来源数、实际失败点和脱敏截图。先给用户看同屏前后对比。通过后再排后续任务，仅在有改动可供试用时递增版本并打包。
+
+```sh
+dumpsys package com.codexmobile.terminalapp.preview | grep -E 'versionCode=|versionName='
+```
+
+> 请实际搜索 Python 官方 tempfile 文档，给出可点击的文档链接和一句用途说明。不要读取本地文件。
+
+#### 后续优先级与验收
+
+| 优先级 | 任务与入口 | 完成条件 |
+| --- | --- | --- |
+| P0 | 工具执行与错误恢复，`src/runtime-tools.sh`、`src/www/library.js`、`app.js` | 本机自检 5 项和 HTTPS 分开记录。核对 Codex 与已登录反重力各自的命令、临时文件、网页能力。失败、取消、断线和重连有真实回执，旧事件不会结束新请求。 |
+| P1 | 会话阅读与动效，`app.css`、`motion.css`、`picker.js` | 320、360、375 px 和横屏看浅深色，检查长命令、复制缩进、失败行、上翻、输入法、快速连点及折叠。重点观察回到底部悬钮是否挡住下一行。先用 HTML 演示调整，定稿后合并打包。 |
+| P1 | 蜂巢，`src/www/hive.js`、`src/HiveCoordinator.java` | 用两个真实席位验证冷启动排队、双答授权、停止重试、断线重连、指挥席委派和轮次上限。折叠后权限仍可操作，同 ID 回执不串席位，主会话草稿与焦点保留。 |
+| P1 | 虚拟屏，`src/www/vscreen.js`、`src/shizuku/DisplayService.java`、`src/MossVirtualScreenCore.java` | 用授权的 Shizuku 副屏验证旋转、黑边坐标、点按滑动、掉权、急停、重开。旧帧不能触发输入，主屏不误触。评估 SKYDIVE 适配前先确认可用接口。 |
+| P2 | 图像创作，`src/www/art.js`、`src/ImageTask.java` | 用已授权且支持图像的渠道验证生成、单图编辑、停止、失败重试、保存和导出。确认文件可打开。此前仅模拟验证，Codex 登录不代表已有 Images API 权限。 |
+| P2 | 性能与发行 | 比较长会话持续流式输出、切后台恢复和低内存重载时的滚动与输入延迟。正式发布前复测全新安装及同签名覆盖升级，核对附件和校验和。 |
+
+#### 开发与复现
+
+先读 [AGENTS.md](AGENTS.md) 和 [README.md](README.md)。修改随包加载的 `src/www/`。在 Node.js 22、Playwright 与 Chromium 可用的仓库根目录运行以下相关命令。完整环境见 [CI 配置](.github/workflows/ci.yml)。
+
+```sh
+node tools/make-demo.js out/MossTerm-demo.html
+WEB_DEMO=out/MossTerm-demo.html node tools/test-ui.js
+node tools/test-motion.js
+node tools/test-insets.js
+node tools/test-hive.js
+node tools/test-vscreen.js
+```
+
+Java 改动用 JDK 21，设置 `ANDROID_JAR` 与 `ANDROID_JSON_JAR` 后运行 `bash tools/test-native.sh`。ARM64 离线联调用 `python3 tools/test-offline.py <解包后的运行时bin目录> --browser`。该测试使用本地模拟服务。若需复查安装包中的界面，先将 `WEB_ASSETS` 指向解包后的 `assets/www`。
+
+### 关键约束与已排雷结论
+
+- 网页查询可能晚于首条事件，需合并 `rawOutput.action.queries`。引擎有时在 `completedAtMs` 已出现时仍报告 `in_progress`。回答链接与工具来源分开标注。终端摘要可省略 PATH 前缀，复制命令要保留缩进。
+- 若出现 `codex-code-mode-host` 找不到，先核对 `tools/codex-host.json` 与运行时版本，再检查宿主补齐流程。凭据、签名库、真实日志和私有截图不入库。
+- 本轮仅更新交接文档。后续打包前查 `version.json`，若基线未变，下一包建议 0.10.11（133）。更新 CHANGELOG、README、HANDOFF，随改动推到 `main`。正式发布时使用原正式证书和正式包名，按项目要求直接发正式版。预览包仅供本地试用。
+- 为避免重复劳动，按模块分工。反重力负责集成和验收，DSH 可独立负责复现与测试夹具。涉及同一文件时先明确归属。用户说停即暂停开发和设备操作。
+
+---
+
 ## 当前发布
 
 - [v0.10.0 正式版](https://github.com/ThreeBody6666/mossterm/releases/tag/v0.10.0)已公开，Android 版本代码为 `122`，包名为 `com.codexmobile.terminalapp`。发布标签指向 `5fe0300`。
@@ -27,7 +107,7 @@
 
 ### 未完成事项与下一步第一条指令
 
-1. 在新回合核对网页工具的实际来源和收起状态。多条来源的布局可用 tools/test-motion.js 独立复现。
+1. 先按顶部「反重力接手入口」确认手机是否已装 132，再用新回合核对网页工具的实际来源和收起状态。多条来源的布局可用 tools/test-motion.js 独立复现。
 2. 后续独立验收副屏旋转、急停与重开。
 
 ### 关键约束与已排雷结论
@@ -54,7 +134,7 @@
 
 ### 未完成事项与下一步第一条指令
 
-1. 在 320 和 375 px 宽度复现真实搜索返回六条长文档标题时的横向溢出。收紧来源列表，按需展开。
+1. 长文档标题横向溢出已在 0.10.10 修复，320 和 375 px 浏览器验证通过，真机待确认。
 2. 副屏旋转、急停与重开仍需独立实测。
 
 ### 关键约束与已排雷结论
