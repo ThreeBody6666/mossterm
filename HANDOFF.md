@@ -95,10 +95,10 @@ Java 改动用 JDK 21，设置 `ANDROID_JAR` 与 `ANDROID_JSON_JAR` 后运行 `b
 
 ### 0.10.11（vc133）产物与校验
 
-预览版沿用同一预览签名，包名 `com.codexmobile.terminalapp.preview`，首次安装用完整包，覆盖升级保留原数据：
+预览版沿用与 0.10.7–0.10.10 相同的预览证书（`CN=Android Debug`，证书 SHA-256 `093d89aed8462dde33048214110ca37f02a1c121bbf7c0ee104015eb5dbc4c5b`），包名 `com.codexmobile.terminalapp.preview`，首次安装用完整包，已有 0.10.10 可直接用完整包或 Lite 包同签名覆盖升级并保留原数据：
 
-- 完整包 `MossTerm-0.10.11-preview.apk`（294,650,927 字节）：SHA-256 `c3d66b2524634dd286969c8cf2b599ea912ce4f77c287dcfcf196b51d551119d`
-- 轻量包 `MossTerm-0.10.11-preview-lite.apk`（56,234,975 字节）：SHA-256 `a771478426f9059f5289e11c6cd919aa0183b4c5fa10361e296fd466417e8b06`
+- 完整包 `MossTerm-0.10.11-preview.apk`（294,650,929 字节）：SHA-256 `7f46fa5a437181db644ee52c2cd9f7917b52aab77437073f65de51b8f5569469`
+- 轻量包 `MossTerm-0.10.11-preview-lite.apk`（56,234,977 字节）：SHA-256 `d7a413f78304415b84c0bfb4ec6d6fd134ff94e150573d1b8cf3e15828241533`
 - 离线演示 `MossTerm-0.10.11-demo.html`（882,302 字节）：SHA-256 `96b9e34f8dec85de63b26933931cf6e25f6b94a604f8b96455a5174e18f9a8a5`
 
 ## 0.10.10 开发记录
