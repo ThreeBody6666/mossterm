@@ -332,19 +332,26 @@ h1 { text-align:center; font-size:clamp(25px,7vw,32px); font-weight:680; letter-
 .tool-h > svg:last-child { width:14px; height:14px; stroke-width:1.9; color:var(--faint); flex:none; transform:rotate(-90deg); transition:transform 180ms var(--ease-out) }
 .tool-h[aria-expanded=true] > svg:last-child { transform:none }
 .tool-slot { display:flow-root; overflow:clip }
-.tool-web { display:grid; gap:7px; line-height:1.5 }
+.tool-web { display:grid; grid-template-columns:minmax(0,1fr); gap:5px; line-height:1.45 }
 .tool-web:is(:has(+ .tool-diff:not([hidden])),:has(~ .tool-out:not([hidden]))) { margin-bottom:10px }
-.tool-query,.tool-web a { display:flex; gap:8px; align-items:flex-start; overflow-wrap:anywhere }
+.tool-query,.tool-web a { display:flex; gap:7px; align-items:flex-start; min-width:0; overflow-wrap:anywhere }
+.tool-query span,.tool-more { min-width:0 }
 .tool-query { color:var(--ink); font-size:13px; user-select:text }
 .tool-web svg { width:15px; height:15px; flex:none; margin-top:2px; color:var(--green) }
 .tool-source-label { font-size:11.5px; font-weight:560; color:var(--hint); margin-top:2px }
-.tool-web a { align-items:center; min-height:48px; padding:9px 10px; color:var(--ink); background:var(--surface); border-radius:12px; text-decoration:none }
+.tool-web a { align-items:center; min-height:44px; padding:6px 8px; color:var(--ink); background:var(--surface); border-radius:9px; text-decoration:none }
 .tool-web a:active { background:var(--wash) }
 .tool-web a span { flex:1; min-width:0 }
-.tool-web a b,.tool-web a small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.tool-web a b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .tool-web a b { color:var(--green); font-weight:600 }
-.tool-web a small { color:var(--hint); font-size:12px }
+.tool-web a small { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; color:var(--hint); font-size:12px }
 .tool-web a svg:last-child { color:var(--faint) }
+.tool-more summary { display:flex; align-items:center; justify-content:center; gap:5px; cursor:pointer; min-height:34px; color:var(--green); font-size:12px; border-radius:8px }
+.tool-more summary:active { background:var(--wash) }
+.tool-more summary::-webkit-details-marker,.tool-more:not([open]) summary span + span,.tool-more[open] summary span:first-child { display:none }
+.tool-more summary svg { margin:0; transition:transform 180ms var(--ease-out) }
+.tool-more[open] summary svg { transform:rotate(180deg) }
+.tool-more a + a { margin-top:5px }
 .tool-b,.moss-thought-body {
   margin:1px 7px 7px; padding:9px 10px; background:var(--muted); border-radius:10px;
   overflow:auto; color:var(--body); font-size:12.5px;

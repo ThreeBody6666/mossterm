@@ -13,6 +13,31 @@
 
 ### 当前总目标与验收标准
 
+0.10.10（vc132）修复 0.10.9 真机搜索卡横向溢出。320 和 375 px 窄屏显示长查询与文档标题时无需左右拖动。先显示两条来源，其他来源可以展开和收起。
+
+### 已完成改动清单
+
+- src/www/app.js 的 renderWebReceipt 将第 3 至第 6 条来源放进可展开列表，并保留更新前的展开状态。src/www/app.css 限制网格最小宽度并允许标题换行。src/www/workbench.css 复用展开动效。
+- tools/reading-cases.js 增加六条长标题的窄屏回归用例。版本和说明见 version.json、CHANGELOG.md、README.md、docs/assets/search-110.png。
+
+### 已运行验证与真实结果
+
+- 375 px 视口的详情区可用宽度 327 px。修复前内容宽 577 px，修复后展开和收起均为 327 px。320 px 视口下均为 277 px。node tools/test-motion.js 通过全部 88 项。
+- 仅调整网页前端，复用 0.10.9 的 classes2.dex，通过 tools/repack.js 生成两种 APK，已通过 tools/test-apk.py、zipalign 和 V2/V3 校验。完整包、Lite 和离线演示复制到下载目录并比对 SHA-256。
+
+### 未完成事项与下一步第一条指令
+
+1. 在新回合核对网页工具的实际来源和收起状态。多条来源的布局可用 tools/test-motion.js 独立复现。
+2. 后续独立验收副屏旋转、急停与重开。
+
+### 关键约束与已排雷结论
+
+预览版沿用同一签名，首次安装用完整包。完整包 SHA-256 为 247defa6a6394c2ef7a688fc37537294daa2e23e000cedece7b0a0ce9dd8daf5，Lite 为 5b28708f399ac9613826af00ecf706f226d617648b9b50ebd0c62a14972b79ea。GitHub 正式版仍为 v0.10.0。
+
+## 0.10.9 开发记录
+
+### 当前总目标与验收标准
+
 0.10.9（vc131）让 375 px 宽的会话一屏容纳更多正文。7 条工具记录占用不超过 230 px，单条能展开，回复完成后整组收成一行。真机需能核对终端输出和网页来源。
 
 ### 已完成改动清单

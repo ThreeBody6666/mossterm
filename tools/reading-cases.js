@@ -120,6 +120,27 @@ module.exports = async function readingCases(page,check,capture) {
     return $('.tool-query',box).textContent==='Example' && $$('a',box).length===1 && $('a',box).host==='example.org' && !$('small b',box) &&
       $('small',box).textContent==='<b>source</b>' && $('.tool-source-label',box).textContent==='工具返回的来源';
   }),'来源链接限定为无凭据的 HTTP(S)，标题仅作文本并去重');
+  await page.setViewportSize({width:320,height:710});
+  await run(()=>{
+    const t=newTool();
+    mergeAcpTool(t,{kind:'fetch',status:'completed',rawOutput:{type:'webSearch',
+      query:'site:docs.python.org/zh-cn/3/library/tempfile.html tempfile',
+      sources:Array.from({length:6},(_,i)=>({url:'https://docs.python.org/3.'+(10+i)+'/library/tempfile.html',
+        title:'tempfile — Generate temporary files and directories — Python documentation'}))}});
+    renderWebReceipt($$('.activity .tool-web').at(-1),t);
+  });
+  const more=group.locator('.tool-more');
+  check(await run(()=>{
+    const box=$$('.activity .tool-b').at(-1);
+    return box.scrollWidth<=box.clientWidth+1 && $$('.tool-web > a',box).length===2 &&
+      $('.tool-more:not([open])',box) && $$('.tool-more a',box).length===4;
+  }),'320px 长搜索标题不撑宽卡片，首屏显示两条来源');
+  await more.locator('summary').tap();
+  check(await run(()=>{
+    const box=$$('.activity .tool-b').at(-1);
+    return !!$('.tool-more[open]',box) && box.scrollWidth<=box.clientWidth+1;
+  }),'展开全部来源后仍能在窄屏内阅读');
+  await more.locator('summary').tap();
   await group.locator('.tool-h').first().tap();
   check(await run(()=>{
     const row=$('.activity',$$('.step-group').at(-1));

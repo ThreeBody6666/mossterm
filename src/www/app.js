@@ -1824,9 +1824,15 @@ function renderWebReceipt(box,t) {
   const links = web.target ? webLinks([web.target]) : web.links.length ? web.links : web.answer || [];
   if (links.length) {
     lines.push('<div class="tool-source-label">'+(web.target?'访问地址':web.links.length?'工具返回的来源':'回答中的链接')+'</div>');
-    for (const {url,host,title} of links) {
-      lines.push('<a href="'+esc(url)+'" rel="noreferrer noopener">'+icon('globe')+'<span><b>'+esc(host)+'</b><small>'+
-        esc(title || url)+'</small></span>'+icon('right')+'</a>');
+    const rows = links.map(({url,host,title}) =>
+      '<a href="'+esc(url)+'" rel="noreferrer noopener">'+icon('globe')+'<span><b>'+esc(host)+'</b><small>'+
+      esc(title || url)+'</small></span>'+icon('right')+'</a>');
+    lines.push(...rows.slice(0,2));
+    if (rows.length > 2) {
+      const open = box.querySelector('.tool-more')?.open ? ' open' : '';
+      const label = web.links.length ? '来源' : '链接';
+      lines.push('<details class="tool-more"'+open+'><summary><span>查看其余 '+(rows.length-2)+' 条'+label+'</span>'+
+        '<span>收起更多'+label+'</span>'+icon('down')+'</summary>'+rows.slice(2).join('')+'</details>');
     }
   }
   box.hidden = !lines.length;
